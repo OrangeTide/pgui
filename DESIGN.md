@@ -138,11 +138,15 @@ Core, no SDL, no OS:
   `Shift-Tab` move it between the widgets that take focus (a widget overrides
   `AcceptsFocus`; disabled and hidden ones are skipped), the focused control draws
   a focus ring, and `Space` or `Return` presses a focused button. `TLabel` and
-  `TButton` are in. `TSlider`, `TItemSlot`, `TItemGrid`, `TTabBar`, `TScrollView`,
-  `TPopupMenu`, and drag-and-drop are the next widgets to add. The model comes
-  from the game GUI this toolkit grows out of, with LCL naming as inspiration. It
-  draws only through `pgcanvas` and `pgtheme`, so it names no backend; the shell
-  binds it to a host window.
+  `TButton` are in. `TPopupMenu` is a floating context menu shown at a point with
+  `ShowAt`: while open the window routes all input to it as a modal, a click or
+  the keyboard chooses an item and fires its command, and a click outside or
+  `Escape` dismisses it. It reuses the menu item model from `pgmenu`, so a bar and
+  a popup share one model, and draws its panel through the theme. `TSlider`,
+  `TItemSlot`, `TItemGrid`, `TTabBar`, `TScrollView`, and drag-and-drop are the
+  next widgets to add. The model comes from the game GUI this toolkit grows out
+  of, with LCL naming as inspiration. It draws only through `pgcanvas` and
+  `pgtheme`, so it names no backend; the shell binds it to a host window.
 - `pgtheme` -- the chrome seam and the System 7 theme. The abstract `TTheme`
   draws from a plain `TWindowChrome` descriptor, not a widget, so it serves both
   backends and is usable before the widget tree exists. It also reports chrome

@@ -32,9 +32,9 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config fontfind menukbd focus rendertext hostwin menubar \
-        widgets app menuapp examples install uninstall clean
+        widgets popup app menuapp examples install uninstall clean
 
-all: smoke config fontfind menukbd focus rendertext hostwin menubar widgets app menuapp examples
+all: smoke config fontfind menukbd focus rendertext hostwin menubar widgets popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -67,6 +67,9 @@ menubar: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 widgets: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/widgets.pas
 
+popup: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/popup.pas
+
 app: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/app.pas
 
@@ -89,17 +92,19 @@ run-%: example-%
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: smoke config fontfind menukbd focus rendertext hostwin menubar widgets app menuapp examples
+check: smoke config fontfind menukbd focus rendertext hostwin menubar widgets popup app menuapp examples
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
 	$(BUILDDIR)/fontfind
 	$(BUILDDIR)/menukbd
 	$(BUILDDIR)/focus
+	$(BUILDDIR)/popup
 	xvfb-run -a $(BUILDDIR)/rendertext
 	xvfb-run -a $(BUILDDIR)/hostwin --shot
 	xvfb-run -a $(BUILDDIR)/menubar frame --shot
 	xvfb-run -a $(BUILDDIR)/menubar top --shot
 	xvfb-run -a $(BUILDDIR)/widgets --shot
+	xvfb-run -a $(BUILDDIR)/popup --shot
 	xvfb-run -a $(BUILDDIR)/app --shot
 	xvfb-run -a $(BUILDDIR)/menuapp frame --shot
 	xvfb-run -a $(BUILDDIR)/menuapp top --shot

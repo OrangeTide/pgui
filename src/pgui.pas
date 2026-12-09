@@ -25,7 +25,7 @@ unit pgui;
 interface
 
 uses
-  pgcanvas, pgtheme;
+  pgcanvas, pgtheme, pgmenu;
 
 type
   TUIEventKind = (
@@ -52,10 +52,12 @@ const
   { The key codes the widget layer reads from a uiKeyDown, the USB HID usage ids
     the host reports in Key. Tab moves focus; Space and Return press a focused
     button. The host seam carries the same values (see pghost). }
-  UIKeyReturn = 40;
-  UIKeyEscape = 41;
-  UIKeyTab    = 43;
-  UIKeySpace  = 44;
+  UIKeyReturn    = 40;
+  UIKeyEscape    = 41;
+  UIKeyTab       = 43;
+  UIKeySpace     = 44;
+  UIKeyArrowDown = 81;
+  UIKeyArrowUp   = 82;
 
 type
 
@@ -145,6 +147,8 @@ type
     property Pressed: Boolean read FPressed;
   end;
 
+  TPopupMenu = class;
+
   {** The top-level window: chrome plus a content tree, and its own event pump.
 
     Build it at the host window's size, add widgets to Content, Paint it into the
@@ -161,6 +165,7 @@ type
     FCapture:   TWidget;
     FFocus:     TWidget;
     FFocusVisible: Boolean;
+    FPopup:     TPopupMenu;   { the open modal popup, or nil }
     FMenuInset: LongInt;
     FOnClose:   TNotifyProc;
     FOnZoom:    TNotifyProc;
@@ -177,6 +182,11 @@ type
     {** move keyboard focus to the next focusable widget in tree order, or the
       previous one when backward, wrapping. Tab and Shift-Tab call this. }
     procedure FocusNext(backward: Boolean);
+    {** register the modal popup the window routes events to, or nil to clear it.
+      A popup calls this from ShowAt and Close; a caller rarely needs it. }
+    procedure SetPopup(p: TPopupMenu);
+    {** the open modal popup, or nil. }
+    property ActivePopup: TPopupMenu read FPopup;
     {** the host window resized: take the new pixel size. }
     procedure Resize(w, h: LongInt);
     procedure SetTitle(const s: String);
@@ -200,6 +210,53 @@ type
     property MenuInset: LongInt read FMenuInset write SetMenuInset;
     property OnClose:   TNotifyProc read FOnClose write FOnClose;
     property OnZoom:    TNotifyProc read FOnZoom write FOnZoom;
+    property OnCommand: TMenuCommandProc read FOnCommand write FOnCommand;
+  end;
+
+  {** A popup (context) menu: a floating list of items shown at a point.
+
+    Build it with AddItem and AddSeparator, then ShowAt(window, x, y) to pop it
+    up, for example from a right-click or a menu button. While it is open the
+    window routes all input to it: a click or Return on an enabled item fires its
+    command through OnCommand and closes it, the arrow keys and the pointer move
+    the highlight, and a click outside or Escape dismisses it. It draws its panel
+    through the theme, the same look as a menu bar's dropped panel, over the
+    window content. It reuses the menu item model (`TMenu`), so a bar and a popup
+    share one model. }
+  TPopupMenu = class(TWidget)
+  private
+    FMenu:     TMenu;         { owned; holds the items }
+    FTheme:    TTheme;
+    FWin:      TWindow;       { the window it is shown in, while open }
+    FOpen:     Boolean;
+    FHot:      LongInt;       { highlighted item, or -1 }
+    FAnchor:   TPoint;        { where ShowAt placed the top-left }
+    FMeasured: Boolean;
+    FPanelW:   LongInt;
+    FOnCommand: TMenuCommandProc;
+    procedure DoLayout(cv: TCanvas);
+    function ItemRect(i: LongInt): TRect;
+    function HotItemAt(mx, my: LongInt): LongInt;
+    function StepHot(from, dir: LongInt): LongInt;
+    procedure Fire;
+  public
+    constructor Create(ATheme: TTheme);
+    destructor Destroy; override;
+    function AddItem(const caption: String; command: LongInt;
+                     aEnabled: Boolean = True): TMenuItem;
+    function AddSeparator: TMenuItem;
+    {** pop up at a window point (window pixels); the window routes input here. }
+    procedure ShowAt(win: TWindow; x, y: LongInt);
+    procedure Close;
+    function IsOpen: Boolean;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    { the window calls these while the popup is the active modal. Each returns
+      True when the popup consumed the event. }
+    function MouseDown(mx, my: LongInt): Boolean;
+    function MouseMove(mx, my: LongInt): Boolean;
+    function MouseUp(mx, my: LongInt): Boolean;
+    function KeyPress(k: TMenuKey): Boolean;
+    property Items: TMenu read FMenu;
     property OnCommand: TMenuCommandProc read FOnCommand write FOnCommand;
   end;
 
@@ -468,6 +525,13 @@ begin
   cv.SetClip(cr);                 { keep content inside the frame }
   FContent.Paint(cv, theme);
   cv.ClearClip;
+  { the modal popup floats over everything, unclipped }
+  if (FPopup <> nil) and FPopup.IsOpen then FPopup.Draw(cv, theme);
+end;
+
+procedure TWindow.SetPopup(p: TPopupMenu);
+begin
+  FPopup := p;
 end;
 
 procedure TWindow.FocusNext(backward: Boolean);
@@ -507,7 +571,30 @@ procedure TWindow.Dispatch(var e: TUIEvent);
 var
   hit: TWidget;
   wc: TWindowChrome;
+  mk: TMenuKey;
 begin
+  { a modal popup swallows every event while it is open }
+  if (FPopup <> nil) and FPopup.IsOpen then begin
+    case e.Kind of
+      uiMouseDown: FPopup.MouseDown(e.Pos.X, e.Pos.Y);
+      uiMouseMove: FPopup.MouseMove(e.Pos.X, e.Pos.Y);
+      uiMouseUp:   FPopup.MouseUp(e.Pos.X, e.Pos.Y);
+      uiKeyDown:
+        begin
+          case e.Key of
+            UIKeyArrowUp:   mk := mkUp;
+            UIKeyArrowDown: mk := mkDown;
+            UIKeyReturn:    mk := mkEnter;
+            UIKeyEscape:    mk := mkEscape;
+          else
+            mk := mkPass;
+          end;
+          FPopup.KeyPress(mk);
+        end;
+    end;
+    e.Handled := True;
+    exit;
+  end;
   case e.Kind of
     uiMouseDown:
       begin
@@ -553,6 +640,202 @@ begin
         e.Handled := True;
       end else if FFocus <> nil then
         FFocus.OnKeyDown(e);
+  end;
+end;
+
+{ ---- TPopupMenu ---- }
+
+const
+  PopupTextPad  = 14;   { left inset of an item's text, room for a mark }
+  PopupRightPad = 20;   { right inset past the widest item's text }
+  PopupSep      = 7;    { height of a separator row }
+
+constructor TPopupMenu.Create(ATheme: TTheme);
+begin
+  inherited Create(nil);     { standalone, so AbsRect is window-absolute }
+  FTheme := ATheme;
+  FMenu := TMenu.Create;
+  FWin := nil;
+  FOpen := False;
+  FVisible := False;
+  FHot := -1;
+  FMeasured := False;
+  FOnCommand := nil;
+end;
+
+destructor TPopupMenu.Destroy;
+begin
+  FMenu.Free;
+  inherited Destroy;
+end;
+
+function TPopupMenu.AddItem(const caption: String; command: LongInt;
+  aEnabled: Boolean): TMenuItem;
+begin
+  AddItem := FMenu.AddItem(caption, command, aEnabled);
+end;
+
+function TPopupMenu.AddSeparator: TMenuItem;
+begin
+  AddSeparator := FMenu.AddSeparator;
+end;
+
+procedure TPopupMenu.ShowAt(win: TWindow; x, y: LongInt);
+begin
+  FWin := win;
+  FAnchor := Pt(x, y);
+  FOpen := True;
+  FVisible := True;
+  FHot := -1;
+  FMeasured := False;
+  FBounds := Rect(x, y, x, y);
+  if win <> nil then win.SetPopup(Self);
+end;
+
+procedure TPopupMenu.Close;
+begin
+  if not FOpen then exit;
+  FOpen := False;
+  FVisible := False;
+  if FWin <> nil then FWin.SetPopup(nil);
+  FWin := nil;
+end;
+
+function TPopupMenu.IsOpen: Boolean;
+begin
+  IsOpen := FOpen;
+end;
+
+procedure TPopupMenu.DoLayout(cv: TCanvas);
+var
+  i, w, tw, h: LongInt;
+begin
+  w := 0;
+  for i := 0 to FMenu.Count - 1 do
+    if not FMenu.Items[i].Separator then begin
+      tw := cv.TextWidth(FMenu.Items[i].Caption);
+      if tw > w then w := tw;
+    end;
+  FPanelW := w + PopupTextPad + PopupRightPad;
+  h := 0;
+  for i := 0 to FMenu.Count - 1 do
+    if FMenu.Items[i].Separator then h := h + PopupSep
+    else h := h + FTheme.MenuItemHeight;
+  FBounds := Rect(FAnchor.X, FAnchor.Y, FAnchor.X + FPanelW, FAnchor.Y + h + 2);
+  FMeasured := True;
+end;
+
+function TPopupMenu.ItemRect(i: LongInt): TRect;
+var
+  y, j: LongInt;
+begin
+  y := FBounds.Top + 1;   { inside the top frame }
+  for j := 0 to i - 1 do
+    if FMenu.Items[j].Separator then y := y + PopupSep
+    else y := y + FTheme.MenuItemHeight;
+  if FMenu.Items[i].Separator then
+    ItemRect := Rect(FBounds.Left + 1, y, FBounds.Right - 1, y + PopupSep)
+  else
+    ItemRect := Rect(FBounds.Left + 1, y, FBounds.Right - 1, y + FTheme.MenuItemHeight);
+end;
+
+function TPopupMenu.HotItemAt(mx, my: LongInt): LongInt;
+var
+  j: LongInt;
+begin
+  HotItemAt := -1;
+  for j := 0 to FMenu.Count - 1 do
+    if (not FMenu.Items[j].Separator) and FMenu.Items[j].Enabled then
+      if PtInRect(ItemRect(j), Pt(mx, my)) then exit(j);
+end;
+
+function TPopupMenu.StepHot(from, dir: LongInt): LongInt;
+var
+  n, i, idx: LongInt;
+begin
+  StepHot := -1;
+  n := FMenu.Count;
+  if n = 0 then exit;
+  idx := from;
+  for i := 0 to n - 1 do begin
+    idx := idx + dir;
+    if idx < 0 then idx := n - 1;
+    if idx >= n then idx := 0;
+    if (not FMenu.Items[idx].Separator) and FMenu.Items[idx].Enabled then exit(idx);
+  end;
+end;
+
+procedure TPopupMenu.Fire;
+var
+  cmd: LongInt;
+begin
+  if (FHot < 0) or (FHot >= FMenu.Count) then exit;
+  if FMenu.Items[FHot].Separator or (not FMenu.Items[FHot].Enabled) then exit;
+  cmd := FMenu.Items[FHot].Command;
+  Close;   { close first, so the handler may open another popup }
+  if Assigned(FOnCommand) then FOnCommand(Self, cmd);
+end;
+
+procedure TPopupMenu.Draw(cv: TCanvas; theme: TTheme);
+var
+  i: LongInt;
+  it: TMenuItem;
+  r: TRect;
+begin
+  if not FOpen then exit;
+  DoLayout(cv);
+  theme.DrawMenuPanel(cv, FBounds);
+  for i := 0 to FMenu.Count - 1 do begin
+    it := FMenu.Items[i];
+    r := ItemRect(i);
+    theme.DrawMenuItem(cv, r, it.Caption, it.Enabled, i = FHot, it.Separator);
+  end;
+end;
+
+function TPopupMenu.MouseDown(mx, my: LongInt): Boolean;
+begin
+  MouseDown := False;
+  if not FOpen then exit;
+  MouseDown := True;
+  if not FMeasured then exit;         { no layout yet; the first paint sets it }
+  if PtInRect(FBounds, Pt(mx, my)) then
+    FHot := HotItemAt(mx, my)
+  else
+    Close;                            { a press outside dismisses }
+end;
+
+function TPopupMenu.MouseMove(mx, my: LongInt): Boolean;
+begin
+  MouseMove := False;
+  if not FOpen then exit;
+  MouseMove := True;
+  if FMeasured then FHot := HotItemAt(mx, my);
+end;
+
+function TPopupMenu.MouseUp(mx, my: LongInt): Boolean;
+var
+  h: LongInt;
+begin
+  MouseUp := False;
+  if not FOpen then exit;
+  MouseUp := True;
+  if not FMeasured then exit;
+  h := HotItemAt(mx, my);
+  if h >= 0 then begin
+    FHot := h;
+    Fire;
+  end else if not PtInRect(FBounds, Pt(mx, my)) then
+    Close;
+end;
+
+function TPopupMenu.KeyPress(k: TMenuKey): Boolean;
+begin
+  KeyPress := True;   { modal: a key never leaks past an open popup }
+  case k of
+    mkDown:   FHot := StepHot(FHot, 1);
+    mkUp:     FHot := StepHot(FHot, -1);
+    mkEnter:  Fire;
+    mkEscape: Close;
   end;
 end;
 
