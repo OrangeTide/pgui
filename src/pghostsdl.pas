@@ -18,7 +18,7 @@ unit pghostsdl;
 interface
 
 uses
-  ctypes, sdl3, sdl3util, pgcanvas, pgfont, pgcanvassdl, pghost;
+  ctypes, sdl3, sdl3util, pgcanvas, pgfont, pgcanvassdl, pghost, pgfontfind;
 
 type
   TSdlWindowRec = record
@@ -44,7 +44,10 @@ type
   public
     {** start SDL, mask the FPU exceptions SDL would otherwise trap, and open the
       shared font face. Check Ready before opening windows. }
-    constructor Create(const fontPath: String; fontSize: LongInt);
+    constructor Create(const fontPath: String; fontSize: LongInt); overload;
+    {** as above, but find a default font through PgFindFont, so a caller needs
+      no font path. Ready is False if no usable font turns up. }
+    constructor Create(fontSize: LongInt); overload;
     destructor Destroy; override;
     property Ready: Boolean read FReady;
 
@@ -119,6 +122,20 @@ begin
     exUnderflow, exPrecision]);
   FReady := SDL_Init(SDL_INIT_VIDEO);
   FFace := TFontFace.CreateFromFile(fontPath, fontSize);
+end;
+
+constructor TSdlHost.Create(fontSize: LongInt);
+var
+  path: String;
+begin
+  path := PgFindFont('');
+  if path = '' then begin
+    { no font found: construct but leave Ready False, as a bad path would. }
+    inherited Create;
+    FReady := False;
+    Exit;
+  end;
+  Create(path, fontSize);
 end;
 
 destructor TSdlHost.Destroy;
