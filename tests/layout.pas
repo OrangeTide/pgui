@@ -162,6 +162,59 @@ begin
   root.Free;
 end;
 
+{ ---- per-side padding ---- }
+procedure TestPerSidePad;
+var
+  root, box, a: TWidget;
+begin
+  root := TWidget.Create(nil);
+  box := TBox.Create(root, bdColumn);
+  box.AlignFill := True;
+  TBox(box).PadLeft := 2;
+  TBox(box).PadTop := 20;
+  TBox(box).PadRight := 4;
+  TBox(box).PadBottom := 6;
+  a := Leaf(box, 10, 10);   { stretched across the minor axis }
+  root.Arrange(Rect(0, 0, 100, 60), cv);
+  Check((a.Bounds.Left = 2) and (a.Bounds.Right = 96), 'per-side pad: left and right insets differ');
+  Check(a.Bounds.Top = 20, 'per-side pad: top inset reserved');
+  root.Free;
+end;
+
+{ ---- a group box reserves a caption band and insets its content ---- }
+procedure TestGroupBox;
+var
+  root: TWidget;
+  gb: TGroupBox;
+  a: TWidget;
+begin
+  { GroupInset is 10 and the caption band is 20 in pgui }
+  root := TWidget.Create(nil);
+  gb := TGroupBox.Create(root, 'Options');
+  gb.AlignFill := True;
+  a := Leaf(gb, 10, 10);
+  root.Arrange(Rect(0, 0, 100, 60), cv);
+  Check((a.Bounds.Left = 10) and (a.Bounds.Right = 90), 'groupbox: content inset by the frame on left and right');
+  Check(a.Bounds.Top = 20, 'groupbox: content starts below the caption band');
+  root.Free;
+end;
+
+{ ---- a panel lays out like a box ---- }
+procedure TestPanel;
+var
+  root: TWidget;
+  p: TPanel;
+  a: TWidget;
+begin
+  root := TWidget.Create(nil);
+  p := TPanel.Create(root, bdColumn);
+  p.AlignFill := True;
+  a := Leaf(p, 10, 10);
+  root.Arrange(Rect(0, 0, 50, 50), cv);
+  Check((a.Bounds.Left = 0) and (a.Bounds.Right = 50), 'panel: lays out its child like a box');
+  root.Free;
+end;
+
 { ---- Measure reports the preferred size ---- }
 procedure TestMeasure;
 var
@@ -218,6 +271,9 @@ begin
   TestGrow;
   TestColumnStretch;
   TestNested;
+  TestPerSidePad;
+  TestGroupBox;
+  TestPanel;
   TestMeasure;
   TestLabelMeasure;
   TestAbsoluteUntouched;

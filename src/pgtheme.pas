@@ -71,6 +71,8 @@ type
     { the keyboard-focus marker a focused control draws inside its rect }
     procedure DrawFocusRing(cv: TCanvas; const r: TRect); virtual; abstract;
     procedure DrawPanel(cv: TCanvas; const r: TRect); virtual; abstract;
+    { an etched frame with a caption set into the top edge }
+    procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); virtual; abstract;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); virtual; abstract;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); virtual; abstract;
     procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); virtual; abstract;
@@ -106,6 +108,7 @@ type
                          pressed, isDefault, enabled: Boolean); override;
     procedure DrawFocusRing(cv: TCanvas; const r: TRect); override;
     procedure DrawPanel(cv: TCanvas; const r: TRect); override;
+    procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); override;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); override;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); override;
     procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); override;
@@ -328,6 +331,26 @@ procedure TSystem7Theme.DrawPanel(cv: TCanvas; const r: TRect);
 begin
   cv.FillRect(r, clLtGray);
   cv.FrameRect(r, clBlack);
+end;
+
+procedure TSystem7Theme.DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String);
+var
+  capH, midY, tw: LongInt;
+  fr: TRect;
+begin
+  { an etched rectangle whose top edge runs through the middle of the caption,
+    with the caption text breaking the line at the top-left }
+  capH := cv.TextHeight;
+  if capH <= 0 then capH := 12;
+  midY := r.Top + capH div 2;
+  fr := Rect(r.Left, midY, r.Right, r.Bottom);
+  cv.FrameRect(fr, clGray);
+  if caption <> '' then begin
+    tw := cv.TextWidth(caption);
+    { clear the frame's top line behind the caption, then draw it }
+    cv.FillRect(Rect(r.Left + 8, midY, r.Left + 12 + tw, midY + 1), clWhite);
+    cv.DrawText(r.Left + 10, r.Top, caption, clBlack);
+  end;
 end;
 
 procedure TSystem7Theme.DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean);

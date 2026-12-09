@@ -157,7 +157,10 @@ Core, no SDL, no OS:
   layout each frame (and `PerformLayout` exposes it for a test), so a box settles
   without the app asking. This fixes the gap noted in `ROADMAP.md`: unlike the
   study toolkit, the tree has a measure pass, so a content-sized widget such as a
-  scroll view can size itself from its children.
+  scroll view can size itself from its children. `TPanel` is a box that draws a
+  themed surface, and `TGroupBox` is a box that draws an etched frame with a
+  caption set into the top edge and reserves a caption band through per-side
+  padding.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the

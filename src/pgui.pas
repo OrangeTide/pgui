@@ -177,19 +177,48 @@ type
   TBox = class(TWidget)
   private
     FDir:   TBoxDir;
-    FPad:   LongInt;
+    FPadL, FPadT, FPadR, FPadB: LongInt;
     FGap:   LongInt;
     FPack:  TBoxPack;
     FAlign: TBoxAlign;
+    function GetPad: LongInt;
+    procedure SetPad(v: LongInt);
   public
     constructor Create(AParent: TWidget; ADir: TBoxDir);
     function Measure(cv: TCanvas): TPoint; override;
     procedure Arrange(const r: TRect; cv: TCanvas); override;
     property Dir:   TBoxDir   read FDir   write FDir;
-    property Pad:   LongInt   read FPad   write FPad;
+    { Pad sets the inset on all four sides at once; the per-side properties set
+      one edge, for a container that reserves room on one side, like a caption. }
+    property Pad:       LongInt read GetPad write SetPad;
+    property PadLeft:   LongInt read FPadL  write FPadL;
+    property PadTop:    LongInt read FPadT  write FPadT;
+    property PadRight:  LongInt read FPadR  write FPadR;
+    property PadBottom: LongInt read FPadB  write FPadB;
     property Gap:   LongInt   read FGap   write FGap;
     property Pack:  TBoxPack  read FPack  write FPack;
     property Align: TBoxAlign read FAlign write FAlign;
+  end;
+
+  {** A plain panel: a layout box that draws a themed background and frame. Set
+    Transparent to use it only to group and lay out, drawing nothing itself. }
+  TPanel = class(TBox)
+  private
+    FTransparent: Boolean;
+  public
+    constructor Create(AParent: TWidget; ADir: TBoxDir);
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    property Transparent: Boolean read FTransparent write FTransparent;
+  end;
+
+  {** A group box: a captioned, etched frame around a column of children. It
+    reserves a caption band at the top and insets the content inside the frame,
+    so children added to it stack below the caption. }
+  TGroupBox = class(TBox)
+  public
+    Caption: String;
+    constructor Create(AParent: TWidget; const ACaption: String);
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
   end;
 
   {** A push button. OnClick fires on a release inside the button. }
@@ -532,10 +561,20 @@ constructor TBox.Create(AParent: TWidget; ADir: TBoxDir);
 begin
   inherited Create(AParent);
   FDir := ADir;
-  FPad := 0;
+  FPadL := 0; FPadT := 0; FPadR := 0; FPadB := 0;
   FGap := 0;
   FPack := bpStart;
   FAlign := baStretch;
+end;
+
+function TBox.GetPad: LongInt;
+begin
+  GetPad := FPadL;   { the common case sets all four the same }
+end;
+
+procedure TBox.SetPad(v: LongInt);
+begin
+  FPadL := v; FPadT := v; FPadR := v; FPadB := v;
 end;
 
 function TBox.Measure(cv: TCanvas): TPoint;
@@ -558,17 +597,17 @@ begin
     Inc(n);
   end;
   if n > 0 then mainT := mainT + FGap * (n - 1);
-  mainT := mainT + 2 * FPad;
-  crossM := crossM + 2 * FPad;
-  if row then Measure := Pt(mainT, crossM)
-         else Measure := Pt(crossM, mainT);
+  if row then
+    Measure := Pt(mainT + FPadL + FPadR, crossM + FPadT + FPadB)
+  else
+    Measure := Pt(crossM + FPadL + FPadR, mainT + FPadT + FPadB);
   if FMinW > Measure.X then Measure.X := FMinW;
   if FMinH > Measure.Y then Measure.Y := FMinH;
 end;
 
 procedure TBox.Arrange(const r: TRect; cv: TCanvas);
 var
-  i, n, mainAvail, crossAvail: LongInt;
+  i, n, mainAvail, crossAvail, padMain, padCross: LongInt;
   total, grows, extra, pos: LongInt;
   cmain, ccross, crossPos: LongInt;
   sz: TPoint;
@@ -577,11 +616,11 @@ begin
   FBounds := r;    { a box owns its children's bounds; no inherited absolute pass }
   row := FDir = bdRow;
   if row then begin
-    mainAvail := RectW(r) - 2 * FPad;
-    crossAvail := RectH(r) - 2 * FPad;
+    mainAvail := RectW(r) - FPadL - FPadR;  padMain := FPadL;
+    crossAvail := RectH(r) - FPadT - FPadB; padCross := FPadT;
   end else begin
-    mainAvail := RectH(r) - 2 * FPad;
-    crossAvail := RectW(r) - 2 * FPad;
+    mainAvail := RectH(r) - FPadT - FPadB;  padMain := FPadT;
+    crossAvail := RectW(r) - FPadL - FPadR; padCross := FPadL;
   end;
 
   { first pass: total preferred main extent and the grow weights }
@@ -600,11 +639,11 @@ begin
   if extra < 0 then extra := 0;
 
   { place the group along the main axis; when nothing grows, Pack moves it }
-  pos := FPad;
+  pos := padMain;
   if (grows = 0) and (extra > 0) then
     case FPack of
-      bpCenter: pos := FPad + extra div 2;
-      bpEnd:    pos := FPad + extra;
+      bpCenter: pos := padMain + extra div 2;
+      bpEnd:    pos := padMain + extra;
     end;
 
   { second pass: size and place each child }
@@ -616,18 +655,18 @@ begin
       cmain := cmain + extra * FChildren[i].FGrow div grows;
 
     case FAlign of
-      baStretch: begin ccross := crossAvail; crossPos := FPad; end;
+      baStretch: begin ccross := crossAvail; crossPos := padCross; end;
       baCenter:  begin
                    if row then ccross := sz.Y else ccross := sz.X;
-                   crossPos := FPad + (crossAvail - ccross) div 2;
+                   crossPos := padCross + (crossAvail - ccross) div 2;
                  end;
       baEnd:     begin
                    if row then ccross := sz.Y else ccross := sz.X;
-                   crossPos := FPad + (crossAvail - ccross);
+                   crossPos := padCross + (crossAvail - ccross);
                  end;
     else { baStart }
       if row then ccross := sz.Y else ccross := sz.X;
-      crossPos := FPad;
+      crossPos := padCross;
     end;
 
     if row then
@@ -636,6 +675,40 @@ begin
       FChildren[i].Arrange(Rect(crossPos, pos, crossPos + ccross, pos + cmain), cv);
     pos := pos + cmain + FGap;
   end;
+end;
+
+{ ---- TPanel ---- }
+
+constructor TPanel.Create(AParent: TWidget; ADir: TBoxDir);
+begin
+  inherited Create(AParent, ADir);
+  FTransparent := False;
+end;
+
+procedure TPanel.Draw(cv: TCanvas; theme: TTheme);
+begin
+  if not FTransparent then theme.DrawPanel(cv, AbsRect);
+end;
+
+{ ---- TGroupBox ---- }
+
+const
+  GroupInset   = 10;   { inset of the content inside the frame on three sides }
+  GroupCapBand = 20;   { height reserved at the top for the caption }
+
+constructor TGroupBox.Create(AParent: TWidget; const ACaption: String);
+begin
+  inherited Create(AParent, bdColumn);
+  Caption := ACaption;
+  PadLeft := GroupInset;
+  PadRight := GroupInset;
+  PadBottom := GroupInset;
+  PadTop := GroupCapBand;
+end;
+
+procedure TGroupBox.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawGroupBox(cv, AbsRect, Caption);
 end;
 
 { ---- TButton ---- }
