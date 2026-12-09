@@ -10,6 +10,16 @@ SRCDIR   := src
 CSRCDIR  := csrc
 BUILDDIR := build
 
+# Install location. Override for a user install: make install PREFIX=$(HOME)/.local
+# DESTDIR stages the install tree for packaging. The baked-in prefix a consumer
+# builds against is PREFIX, not DESTDIR.
+PREFIX  ?= /usr/local
+DESTDIR ?=
+DATADIR  := $(PREFIX)/share/pgui
+LIBDIR   := $(PREFIX)/lib/pgui
+BINDIR   := $(PREFIX)/bin
+INSTALL  ?= install
+
 # Locate SDL3 and FreeType through pkg-config, so no machine path is baked in.
 SDL_LIBDIR := $(shell pkg-config --variable=libdir sdl3)
 FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
@@ -22,7 +32,7 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config fontfind rendertext hostwin menubar widgets \
-        app menuapp examples clean
+        app menuapp examples install uninstall clean
 
 all: smoke config fontfind rendertext hostwin menubar widgets app menuapp examples
 
@@ -90,6 +100,39 @@ check: smoke config fontfind rendertext hostwin menubar widgets app menuapp exam
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
+
+# ---- install ----
+#
+# PGUI installs as source units, since an FPC .ppu is tied to one compiler
+# version. A consumer compiles the units into its own build with the flags that
+# pgui-flags prints: the unit path, the prebuilt C glue object, and the SDL
+# library path and rpath (resolved from pkg-config when pgui-flags runs). The
+# C glue links FreeType through a {$LINKLIB} in the units, so no flag is needed
+# for it. See "Consuming PGUI" in DESIGN.md.
+install: $(BUILDDIR)/pgfont_ft.o
+	$(INSTALL) -d $(DESTDIR)$(DATADIR)/src $(DESTDIR)$(DATADIR)/csrc \
+	    $(DESTDIR)$(DATADIR)/assets/fonts $(DESTDIR)$(LIBDIR) $(DESTDIR)$(BINDIR)
+	$(INSTALL) -m 644 $(SRCDIR)/*.pas $(DESTDIR)$(DATADIR)/src/
+	$(INSTALL) -m 644 $(CSRCDIR)/* $(DESTDIR)$(DATADIR)/csrc/
+	$(INSTALL) -m 644 assets/fonts/* $(DESTDIR)$(DATADIR)/assets/fonts/
+	$(INSTALL) -m 644 $(BUILDDIR)/pgfont_ft.o $(DESTDIR)$(LIBDIR)/
+	@printf '%s\n' \
+	    '#!/bin/sh' \
+	    '# Print the FPC flags to build a program against installed PGUI.' \
+	    'prefix=$(PREFIX)' \
+	    'libdir=$$(pkg-config --variable=libdir sdl3 2>/dev/null)' \
+	    'flags="-Fu$$prefix/share/pgui/src -Fo$$prefix/lib/pgui"' \
+	    'if [ -n "$$libdir" ]; then' \
+	    '  flags="$$flags -Fl$$libdir -k-rpath -k$$libdir"' \
+	    'fi' \
+	    'printf "%s\\n" "$$flags"' \
+	    > $(DESTDIR)$(BINDIR)/pgui-flags
+	chmod 755 $(DESTDIR)$(BINDIR)/pgui-flags
+	@echo "installed PGUI to $(DESTDIR)$(PREFIX); build with: fpc \$$(pgui-flags) app.pas"
+
+uninstall:
+	rm -rf $(DESTDIR)$(DATADIR) $(DESTDIR)$(LIBDIR)
+	rm -f $(DESTDIR)$(BINDIR)/pgui-flags
 
 clean:
 	rm -rf $(BUILDDIR)

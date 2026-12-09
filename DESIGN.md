@@ -246,6 +246,36 @@ PGUI installs three ways, selected at build time by a `PREFIX`.
 - **Vendored.** Copied into a project's source tree and built with it, no
   install step. This is how a game consumes the embedded backend.
 
+## Consuming PGUI
+
+PGUI is distributed as source units. An FPC `.ppu` is tied to one compiler
+version, so the sources are authoritative: a consumer compiles the units into its
+own build. `make install` lays them out under `PREFIX`:
+
+- `share/pgui/src` -- the `.pas` units.
+- `share/pgui/csrc` -- the C glue source and header.
+- `lib/pgui/pgfont_ft.o` -- the prebuilt FreeType glue object.
+- `share/pgui/assets/fonts` -- the bundled font, found at run time by the font
+  discovery (see `pgfontfind`) when no `PGUI_FONT` or system font is set.
+- `bin/pgui-flags` -- a script that prints the FPC flags to build against the
+  install: the unit path (`-Fu`), the glue object path (`-Fo`), and the SDL
+  library path and rpath, resolved from `pkg-config` each time it runs. The glue
+  links FreeType through a `{$LINKLIB}` in the units, so that needs no flag.
+
+Build a program against an install, giving your own output directory so your
+units land there and not in the read-only install:
+
+```
+fpc $(pgui-flags) -FUbuild -FEbuild myapp.pas
+```
+
+A user install goes the same way with `make install PREFIX=$HOME/.local`, with
+`$HOME/.local/bin` on `PATH` so `pgui-flags` is found. `DESTDIR` stages the tree
+for a package. `make uninstall` removes it.
+
+To vendor instead, copy `src` and `csrc` into the project and build the units
+with it, mirroring the flags in this repo's `Makefile`.
+
 ## Build
 
 FreePascal and GNU Make. The version string derives from the git tag. A build
@@ -253,7 +283,12 @@ flag selects the host backend, so the native shell and an embedded game build
 from the same core without touching the widget code. SDL3 is a dependency of the
 native backend only.
 
-`TBD`: exact target names and the backend flag spelling.
+`make` builds the tests and examples; `make check` runs them (headless, under a
+virtual framebuffer). `make examples` builds just the hand-run examples, and
+`make run-<name>` launches one. `make install` installs for consumption; see
+"Consuming PGUI" above.
+
+`TBD`: the backend-select flag spelling, once the embedded backend lands.
 
 ## First Milestone
 
