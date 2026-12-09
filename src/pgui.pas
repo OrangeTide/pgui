@@ -70,6 +70,19 @@ type
   {** A menu command, delivered to the window whose menu fired it. }
   TMenuCommandProc = procedure(sender: TWidget; command: LongInt);
 
+  {** A box lays its children along one axis: a left-to-right row, or a
+    top-to-bottom column. }
+  TBoxDir = (bdRow, bdColumn);
+
+  {** Where a box places the children as a group along its main axis when they
+    do not fill it and none of them grows. }
+  TBoxPack = (bpStart, bpCenter, bpEnd);
+
+  {** How a box sizes and places each child across its minor axis. baStretch
+    fills the minor axis; the others keep the child's preferred minor size and
+    pin it to the start, the centre, or the end. }
+  TBoxAlign = (baStart, baCenter, baEnd, baStretch);
+
   {** The base widget: ownership, bounds, hit testing, painting, and events. }
   TWidget = class
   protected
@@ -78,6 +91,10 @@ type
     FBounds:   TRect;       { parent-relative }
     FVisible:  Boolean;
     FEnabled:  Boolean;
+    FMinW:     LongInt;     { preferred width, 0 means use the current bounds }
+    FMinH:     LongInt;     { preferred height, 0 means use the current bounds }
+    FGrow:     LongInt;     { share of a box's leftover main-axis space, 0 none }
+    FAlignFill: Boolean;    { fill the parent's box rather than keep own bounds }
     function GetChild(i: LongInt): TWidget;
   public
     { caller data, e.g. a back-reference the shell stashes so a plain callback
@@ -104,6 +121,19 @@ type
     {** whether this widget is the focus of its window, for a focus ring. }
     function IsFocused: Boolean;
 
+    {** the widget's preferred size for layout. The base reports the explicit
+      preferred size, or the current bounds size where that is unset. A box and
+      a text-measuring widget override it. }
+    function Measure(cv: TCanvas): TPoint; virtual;
+    {** place the widget into the parent-relative rect r and lay out its
+      children. The base takes r and leaves each child where it sits (absolute
+      placement), except a child marked AlignFill, which it stretches to fill.
+      A layout container like a box overrides this to position its children. }
+    procedure Arrange(const r: TRect; cv: TCanvas); virtual;
+    {** set the preferred size a box reads through Measure. Zero on an axis
+      falls back to the current bounds extent on that axis. }
+    procedure SetPreferred(w, h: LongInt);
+
     procedure Paint(cv: TCanvas; theme: TTheme); virtual;  { self then children }
     procedure Draw(cv: TCanvas; theme: TTheme); virtual;   { self only; default none }
 
@@ -118,6 +148,13 @@ type
     property Visible: Boolean read FVisible write FVisible;
     property Enabled: Boolean read FEnabled write FEnabled;
     property Parent:  TWidget read FParent;
+    { preferred size a box reads; read-only, set through SetPreferred. }
+    property MinW: LongInt read FMinW;
+    property MinH: LongInt read FMinH;
+    { share of a box's leftover main-axis space; 0 keeps the preferred size. }
+    property Grow: LongInt read FGrow write FGrow;
+    { stretch to fill the parent's box rather than keep the set bounds. }
+    property AlignFill: Boolean read FAlignFill write FAlignFill;
   end;
 
   {** A line of static text. }
@@ -126,7 +163,33 @@ type
     Caption:   String;
     TextColor: TColor;
     constructor Create(AParent: TWidget; const ACaption: String; l, t: LongInt);
+    function Measure(cv: TCanvas): TPoint; override;
     procedure Draw(cv: TCanvas; theme: TTheme); override;
+  end;
+
+  {** A layout container: it arranges its children along one axis, a row or a
+    column, sizing them from their preferred sizes and sharing the leftover
+    space among the children that grow. Pad is the inset on every side, Gap is
+    the space between children, Pack places the group along the main axis when
+    nothing grows, and Align sizes and places each child across the minor axis.
+    Mark a box AlignFill to have it fill its parent, the usual way to pin a
+    layout to a window's content area. }
+  TBox = class(TWidget)
+  private
+    FDir:   TBoxDir;
+    FPad:   LongInt;
+    FGap:   LongInt;
+    FPack:  TBoxPack;
+    FAlign: TBoxAlign;
+  public
+    constructor Create(AParent: TWidget; ADir: TBoxDir);
+    function Measure(cv: TCanvas): TPoint; override;
+    procedure Arrange(const r: TRect; cv: TCanvas); override;
+    property Dir:   TBoxDir   read FDir   write FDir;
+    property Pad:   LongInt   read FPad   write FPad;
+    property Gap:   LongInt   read FGap   write FGap;
+    property Pack:  TBoxPack  read FPack  write FPack;
+    property Align: TBoxAlign read FAlign write FAlign;
   end;
 
   {** A push button. OnClick fires on a release inside the button. }
@@ -190,6 +253,10 @@ type
     {** the host window resized: take the new pixel size. }
     procedure Resize(w, h: LongInt);
     procedure SetTitle(const s: String);
+    {** lay out the content tree into the current content area. Paint calls this
+      each frame, so a box fills and arranges without the app asking; call it
+      directly when a layout must settle before a paint, such as in a test. }
+    procedure PerformLayout(cv: TCanvas);
 
     {** the content area, below the title bar and any menu-bar inset. }
     function ContentRect: TRect;
@@ -270,6 +337,10 @@ begin
   FVisible := True;
   FEnabled := True;
   FBounds := Rect(0, 0, 0, 0);
+  FMinW := 0;
+  FMinH := 0;
+  FGrow := 0;
+  FAlignFill := False;
   FParent := AParent;
   if AParent <> nil then AParent.AddChild(Self);
 end;
@@ -315,6 +386,42 @@ end;
 procedure TWidget.SetBounds(l, t, r, b: LongInt);
 begin
   FBounds := Rect(l, t, r, b);
+end;
+
+procedure TWidget.SetPreferred(w, h: LongInt);
+begin
+  FMinW := w;
+  FMinH := h;
+end;
+
+function TWidget.Measure(cv: TCanvas): TPoint;
+var
+  mw, mh: LongInt;
+begin
+  mw := FMinW;
+  if mw = 0 then mw := RectW(FBounds);
+  mh := FMinH;
+  if mh = 0 then mh := RectH(FBounds);
+  Measure := Pt(mw, mh);
+end;
+
+procedure TWidget.Arrange(const r: TRect; cv: TCanvas);
+var
+  i: LongInt;
+  cr: TRect;
+begin
+  { base placement is absolute: take our rect, then let each child keep its own
+    bounds, or fill our local box when it asks to. Recurse so a nested layout
+    container arranges its own children. }
+  FBounds := r;
+  for i := 0 to High(FChildren) do begin
+    if not FChildren[i].FVisible then continue;
+    if FChildren[i].FAlignFill then
+      cr := Rect(0, 0, RectW(r), RectH(r))
+    else
+      cr := FChildren[i].FBounds;
+    FChildren[i].Arrange(cr, cv);
+  end;
 end;
 
 function TWidget.AbsRect: TRect;
@@ -397,12 +504,138 @@ begin
   SetBounds(l, t, l + 100, t + 16);
 end;
 
+function TLabel.Measure(cv: TCanvas): TPoint;
+var
+  w, h: LongInt;
+begin
+  w := FMinW;
+  if w = 0 then w := cv.TextWidth(Caption);
+  h := FMinH;
+  if h = 0 then begin
+    h := cv.TextHeight;
+    if h = 0 then h := 16;
+  end;
+  Measure := Pt(w, h);
+end;
+
 procedure TLabel.Draw(cv: TCanvas; theme: TTheme);
 var
   r: TRect;
 begin
   r := AbsRect;
   cv.DrawText(r.Left, r.Top, Caption, TextColor);
+end;
+
+{ ---- TBox ---- }
+
+constructor TBox.Create(AParent: TWidget; ADir: TBoxDir);
+begin
+  inherited Create(AParent);
+  FDir := ADir;
+  FPad := 0;
+  FGap := 0;
+  FPack := bpStart;
+  FAlign := baStretch;
+end;
+
+function TBox.Measure(cv: TCanvas): TPoint;
+var
+  i, n, mainT, crossM, cmain, ccross: LongInt;
+  sz: TPoint;
+  row: Boolean;
+begin
+  row := FDir = bdRow;
+  mainT := 0;
+  crossM := 0;
+  n := 0;
+  for i := 0 to High(FChildren) do begin
+    if not FChildren[i].FVisible then continue;
+    sz := FChildren[i].Measure(cv);
+    if row then begin cmain := sz.X; ccross := sz.Y; end
+            else begin cmain := sz.Y; ccross := sz.X; end;
+    mainT := mainT + cmain;
+    if ccross > crossM then crossM := ccross;
+    Inc(n);
+  end;
+  if n > 0 then mainT := mainT + FGap * (n - 1);
+  mainT := mainT + 2 * FPad;
+  crossM := crossM + 2 * FPad;
+  if row then Measure := Pt(mainT, crossM)
+         else Measure := Pt(crossM, mainT);
+  if FMinW > Measure.X then Measure.X := FMinW;
+  if FMinH > Measure.Y then Measure.Y := FMinH;
+end;
+
+procedure TBox.Arrange(const r: TRect; cv: TCanvas);
+var
+  i, n, mainAvail, crossAvail: LongInt;
+  total, grows, extra, pos: LongInt;
+  cmain, ccross, crossPos: LongInt;
+  sz: TPoint;
+  row: Boolean;
+begin
+  FBounds := r;    { a box owns its children's bounds; no inherited absolute pass }
+  row := FDir = bdRow;
+  if row then begin
+    mainAvail := RectW(r) - 2 * FPad;
+    crossAvail := RectH(r) - 2 * FPad;
+  end else begin
+    mainAvail := RectH(r) - 2 * FPad;
+    crossAvail := RectW(r) - 2 * FPad;
+  end;
+
+  { first pass: total preferred main extent and the grow weights }
+  total := 0;
+  grows := 0;
+  n := 0;
+  for i := 0 to High(FChildren) do begin
+    if not FChildren[i].FVisible then continue;
+    sz := FChildren[i].Measure(cv);
+    if row then total := total + sz.X else total := total + sz.Y;
+    grows := grows + FChildren[i].FGrow;
+    Inc(n);
+  end;
+  if n > 0 then total := total + FGap * (n - 1);
+  extra := mainAvail - total;
+  if extra < 0 then extra := 0;
+
+  { place the group along the main axis; when nothing grows, Pack moves it }
+  pos := FPad;
+  if (grows = 0) and (extra > 0) then
+    case FPack of
+      bpCenter: pos := FPad + extra div 2;
+      bpEnd:    pos := FPad + extra;
+    end;
+
+  { second pass: size and place each child }
+  for i := 0 to High(FChildren) do begin
+    if not FChildren[i].FVisible then continue;
+    sz := FChildren[i].Measure(cv);
+    if row then cmain := sz.X else cmain := sz.Y;
+    if (FChildren[i].FGrow > 0) and (grows > 0) then
+      cmain := cmain + extra * FChildren[i].FGrow div grows;
+
+    case FAlign of
+      baStretch: begin ccross := crossAvail; crossPos := FPad; end;
+      baCenter:  begin
+                   if row then ccross := sz.Y else ccross := sz.X;
+                   crossPos := FPad + (crossAvail - ccross) div 2;
+                 end;
+      baEnd:     begin
+                   if row then ccross := sz.Y else ccross := sz.X;
+                   crossPos := FPad + (crossAvail - ccross);
+                 end;
+    else { baStart }
+      if row then ccross := sz.Y else ccross := sz.X;
+      crossPos := FPad;
+    end;
+
+    if row then
+      FChildren[i].Arrange(Rect(pos, crossPos, pos + cmain, crossPos + ccross), cv)
+    else
+      FChildren[i].Arrange(Rect(crossPos, pos, crossPos + ccross, pos + cmain), cv);
+    pos := pos + cmain + FGap;
+  end;
 end;
 
 { ---- TButton ---- }
@@ -515,6 +748,11 @@ begin
   FTitle := s;
 end;
 
+procedure TWindow.PerformLayout(cv: TCanvas);
+begin
+  FContent.Arrange(ContentRect, cv);
+end;
+
 procedure TWindow.Paint(cv: TCanvas; theme: TTheme);
 var
   cr: TRect;
@@ -522,6 +760,7 @@ begin
   if not FVisible then exit;
   theme.DrawWindow(cv, Chrome);
   cr := ContentRect;              { below the title bar and any menu inset }
+  PerformLayout(cv);             { settle the layout before drawing content }
   cv.SetClip(cr);                 { keep content inside the frame }
   FContent.Paint(cv, theme);
   cv.ClearClip;

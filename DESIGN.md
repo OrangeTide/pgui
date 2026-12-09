@@ -142,10 +142,26 @@ Core, no SDL, no OS:
   `ShowAt`: while open the window routes all input to it as a modal, a click or
   the keyboard chooses an item and fires its command, and a click outside or
   `Escape` dismisses it. It reuses the menu item model from `pgmenu`, so a bar and
-  a popup share one model, and draws its panel through the theme. The widgets
-  still to add, grouped into arcs toward a rich-text area and a Finder-style
-  file window, are planned in `ROADMAP.md`. The model comes from the game GUI
-  this toolkit grows out
+  a popup share one model, and draws its panel through the theme.
+
+  Layout is two-phase and optional. A widget reports a preferred size through
+  `Measure`, and a parent places it with `Arrange`, which takes a parent-relative
+  rect and lays out the children. The base `Arrange` is absolute: it leaves each
+  child at the bounds it was built with, so a widget positioned by hand stays put,
+  and only a child marked `AlignFill` stretches to fill its parent. `TBox` is the
+  layout container: it arranges its children along a row or a column from their
+  preferred sizes, insets by `Pad`, spaces by `Gap`, shares the leftover main-axis
+  space among the children whose `Grow` is set, packs a non-growing group with
+  `Pack`, and sizes each child across the minor axis with `Align`. A box marked
+  `AlignFill` pins a layout to the window content area. `TWindow.Paint` runs the
+  layout each frame (and `PerformLayout` exposes it for a test), so a box settles
+  without the app asking. This fixes the gap noted in `ROADMAP.md`: unlike the
+  study toolkit, the tree has a measure pass, so a content-sized widget such as a
+  scroll view can size itself from its children.
+
+  The widgets still to add, grouped into arcs toward a rich-text area and a
+  Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
+  game GUI this toolkit grows out
   of, with LCL naming as inspiration. It draws only through `pgcanvas` and
   `pgtheme`, so it names no backend; the shell binds it to a host window.
 - `pgtheme` -- the chrome seam and the System 7 theme. The abstract `TTheme`
