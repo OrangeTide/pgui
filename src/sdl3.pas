@@ -227,6 +227,7 @@ const
   SDL_SCANCODE_TAB       = 43;
   SDL_SCANCODE_SPACE     = 44;
   SDL_SCANCODE_F1        = 58;
+  SDL_SCANCODE_F10       = 67;
   SDL_SCANCODE_F12       = 69;
   SDL_SCANCODE_HOME      = 74;
   SDL_SCANCODE_PAGEUP    = 75;
@@ -310,6 +311,7 @@ procedure SDL_DestroySurface(surface: PSDL_Surface); cdecl; external 'SDL3';
 { ---- events and text input ---- }
 procedure SDL_PumpEvents; cdecl; external 'SDL3';
 function SDL_PollEvent(event: PSDL_Event): ByteBool; cdecl; external 'SDL3';
+function SDL_PushEvent(event: PSDL_Event): ByteBool; cdecl; external 'SDL3';
 function SDL_StartTextInput(window: PSDL_Window): ByteBool; cdecl; external 'SDL3';
 function SDL_StopTextInput(window: PSDL_Window): ByteBool; cdecl; external 'SDL3';
 

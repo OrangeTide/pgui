@@ -67,8 +67,13 @@ type
     property Count: LongInt read GetCount;
   end;
 
-  {** What a pointer call did, so the caller knows whether to redraw or act. }
+  {** What a pointer or key call did, so the caller knows whether to redraw or
+    act. }
   TMenuAction = (maNone, maRedraw, maCommand);
+
+  {** A key the menu understands, mapped by the caller from a host key code. The
+    bar reads only these, so it stays free of any backend's scancodes. }
+  TMenuKey = (mkPass, mkLeft, mkRight, mkUp, mkDown, mkEnter, mkEscape);
 
   {** Lays out, draws, and hit-tests a bar and its dropped menu on one canvas.
 
@@ -87,8 +92,11 @@ type
     FTitleRects: array of TRect;
     FPanelW:     array of LongInt;
     FMeasured:   Boolean;
+    FKbd:        Boolean;       { keyboard navigation is active }
+    FSel:        LongInt;       { keyboard-highlighted title, or -1 }
     procedure DoLayout(cv: TCanvas);
     function HotItemAt(mx, my: LongInt): LongInt;
+    function StepEnabled(menu, from, dir: LongInt): LongInt;
   public
     constructor Create(bar: TMenuBar; theme: TTheme);
     { point the view at another bar, or nil, closing any open menu. A top strip
@@ -109,6 +117,18 @@ type
     function MouseDown(mx, my: LongInt): TMenuAction;
     function MouseMove(mx, my: LongInt): TMenuAction;
     function MouseUp(mx, my: LongInt): TMenuAction;
+    { ---- keyboard navigation ----
+      Activate focuses the bar on its first title without dropping a menu. While
+      active, feed keys to KeyDown: Left/Right move between titles (and switch the
+      dropped menu when one is open), Down opens the selected menu or steps down
+      its items, Up steps up, Enter fires the highlighted item, Escape closes an
+      open menu or, with none open, deactivates. KbdSelected is the highlighted
+      title, for a test or a caller that wants it. }
+    procedure KbdActivate;
+    procedure KbdDeactivate;
+    function KbdActive: Boolean;
+    function KbdSelected: LongInt;
+    function KeyDown(k: TMenuKey): TMenuAction;
     property LastCommand: LongInt read FLastCmd;
     property Bounds: TRect read FBounds;
   end;
@@ -223,6 +243,8 @@ begin
   FHot := -1;
   FLastCmd := 0;
   FMeasured := False;
+  FKbd := False;
+  FSel := -1;
 end;
 
 procedure TMenuView.SetBar(bar: TMenuBar);
@@ -231,6 +253,8 @@ begin
   FOpen := -1;
   FHot := -1;
   FMeasured := False;
+  FKbd := False;
+  FSel := -1;
 end;
 
 procedure TMenuView.SetBounds(const r: TRect);
@@ -338,7 +362,10 @@ begin
   DoLayout(cv);
   FTheme.DrawMenuBar(cv, FBounds);
   for i := 0 to FBar.Count - 1 do
-    FTheme.DrawMenuTitle(cv, FTitleRects[i], FBar.Menus[i].Title, i = FOpen);
+    { a title shows highlighted when its menu is dropped, or when the keyboard
+      has focused it with no menu open yet }
+    FTheme.DrawMenuTitle(cv, FTitleRects[i], FBar.Menus[i].Title,
+                         (i = FOpen) or (FKbd and (FOpen < 0) and (i = FSel)));
 
   if FOpen >= 0 then begin
     FTheme.DrawMenuPanel(cv, PanelRect(FOpen));
@@ -395,6 +422,28 @@ begin
         HotItemAt := j;
         exit;
       end;
+end;
+
+{ The next selectable item of a menu from index `from`, stepping by dir (+1 or
+  -1) and wrapping, skipping separators and disabled items. -1 if none. Pass
+  from = -1 with dir +1 for the first item, or dir -1 for the last. }
+function TMenuView.StepEnabled(menu, from, dir: LongInt): LongInt;
+var
+  m: TMenu;
+  n, i, idx: LongInt;
+begin
+  StepEnabled := -1;
+  if (menu < 0) or (menu >= FBar.Count) then exit;
+  m := FBar.Menus[menu];
+  n := m.Count;
+  if n = 0 then exit;
+  idx := from;
+  for i := 0 to n - 1 do begin
+    idx := idx + dir;
+    if idx < 0 then idx := n - 1;
+    if idx >= n then idx := 0;
+    if (not m.Items[idx].Separator) and m.Items[idx].Enabled then exit(idx);
+  end;
 end;
 
 function TMenuView.MouseDown(mx, my: LongInt): TMenuAction;
@@ -463,6 +512,100 @@ begin
     { a release off the bar and off any item dismisses the menu }
     CloseMenu;
     MouseUp := maRedraw;
+  end;
+end;
+
+{ ---- keyboard navigation ---- }
+
+procedure TMenuView.KbdActivate;
+begin
+  if (FBar = nil) or (FBar.Count = 0) then exit;
+  FKbd := True;
+  if FOpen >= 0 then FSel := FOpen else FSel := 0;
+end;
+
+procedure TMenuView.KbdDeactivate;
+begin
+  FKbd := False;
+  FSel := -1;
+  CloseMenu;
+end;
+
+function TMenuView.KbdActive: Boolean;
+begin
+  KbdActive := FKbd;
+end;
+
+function TMenuView.KbdSelected: LongInt;
+begin
+  KbdSelected := FSel;
+end;
+
+function TMenuView.KeyDown(k: TMenuKey): TMenuAction;
+begin
+  KeyDown := maNone;
+  if (not FKbd) or (FBar = nil) or (FBar.Count = 0) then exit;
+  case k of
+    mkLeft, mkRight:
+      begin
+        if k = mkLeft then begin
+          Dec(FSel);
+          if FSel < 0 then FSel := FBar.Count - 1;
+        end else begin
+          Inc(FSel);
+          if FSel >= FBar.Count then FSel := 0;
+        end;
+        { a dropped menu follows the selection to the new title }
+        if FOpen >= 0 then begin
+          FOpen := FSel;
+          FHot := StepEnabled(FOpen, -1, 1);
+        end;
+        KeyDown := maRedraw;
+      end;
+    mkDown:
+      begin
+        if FOpen < 0 then begin
+          FOpen := FSel;
+          FHot := StepEnabled(FOpen, -1, 1);
+        end else
+          FHot := StepEnabled(FOpen, FHot, 1);
+        KeyDown := maRedraw;
+      end;
+    mkUp:
+      begin
+        if FOpen < 0 then begin
+          FOpen := FSel;
+          FHot := StepEnabled(FOpen, -1, -1);   { open onto the last item }
+        end else
+          FHot := StepEnabled(FOpen, FHot, -1);
+        KeyDown := maRedraw;
+      end;
+    mkEnter:
+      begin
+        if FOpen < 0 then begin
+          FOpen := FSel;
+          FHot := StepEnabled(FOpen, -1, 1);
+          KeyDown := maRedraw;
+        end else if (FHot >= 0) and FBar.Menus[FOpen].Items[FHot].Enabled then begin
+          FLastCmd := FBar.Menus[FOpen].Items[FHot].Command;
+          FKbd := False;
+          FSel := -1;
+          CloseMenu;
+          KeyDown := maCommand;
+        end else
+          KeyDown := maRedraw;
+      end;
+    mkEscape:
+      begin
+        if FOpen >= 0 then begin
+          FSel := FOpen;        { keep focus on the title whose menu just closed }
+          CloseMenu;
+        end else begin
+          FKbd := False;
+          FSel := -1;
+        end;
+        KeyDown := maRedraw;
+      end;
   end;
 end;
 

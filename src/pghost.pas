@@ -65,6 +65,20 @@ type
     what that point means. user is the context the chrome registered. }
   TPgHitTest = function(x, y, w, h: LongInt; user: Pointer): TPgHitKind;
 
+const
+  { Key codes an event's Key field carries, the USB HID usage ids a key press
+    maps to. The seam promises these few, enough to drive menus from the
+    keyboard; a backend reports the same values. }
+  PgKeyReturn = 40;
+  PgKeyEscape = 41;
+  PgKeyF10    = 67;
+  PgKeyRight  = 79;
+  PgKeyLeft   = 80;
+  PgKeyDown   = 81;
+  PgKeyUp     = 82;
+
+type
+
   {** The abstract window host. }
   TWindowHost = class
   public

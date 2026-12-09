@@ -12,14 +12,18 @@ program menuapp;
 
   Usage: menuapp [frame|top] [--shot]
 
-  With no --shot it runs interactively under Xephyr. With --shot it sets the
-  label through a command and paints; in frame mode it saves the window as
-  build/menuapp.bmp, in top mode it saves the strip as build/menuapp-top.bmp. }
+  With no --shot it runs interactively under Xephyr. In top mode F10 focuses the
+  shared strip and the arrows, Enter, and Escape drive its menus from the
+  keyboard. With --shot it sets the label through a command and paints; in frame
+  mode it saves the window as build/menuapp.bmp, in top mode it drives the bar by
+  keyboard (F10 then Down) to drop a menu, then saves the strip as
+  build/menuapp-top.bmp. }
 
 {$mode objfpc}{$H+}
 
 uses
-  pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgmenu, pgapp, SysUtils;
+  pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgmenu, pgapp,
+  sdl3, SysUtils;
 
 const
   cmdNew   = 1;
@@ -56,6 +60,21 @@ begin
     cmdClear:
       lbl.Caption := '(cleared)';
   end;
+end;
+
+{ Push a key-down into the SDL queue, targeted at a window, so --shot can drive
+  the menu by keyboard through the same pump the interactive path uses. }
+procedure PushKey(win: TPgWindowId; scancode: LongWord);
+var
+  e: TSDL_Event;
+begin
+  FillChar(e, SizeOf(e), 0);
+  e.Etype := SDL_EVENT_KEY_DOWN;
+  e.Key.Etype := SDL_EVENT_KEY_DOWN;
+  e.Key.WindowID := win;
+  e.Key.Scancode := scancode;
+  e.Key.Down := 1;
+  SDL_PushEvent(@e);
 end;
 
 procedure BuildMenu(w: TWindow);
@@ -117,6 +136,16 @@ begin
     { top mode: capture the shared strip, which shows the window's bar. frame
       mode: capture the window, with the bar below its title. }
     if topMode then begin
+      { drive the strip from the keyboard: F10 focuses the bar, Down drops the
+        active window's first menu. The keys go through the real SDL queue and
+        the app pump, so the shot proves the whole keyboard path headless. The
+        drop resizes the strip; the renderer follows a resize a frame late, so
+        pump once more to let the resize settle, then repaint before the read. }
+      PushKey(theApp.MenuStripId, SDL_SCANCODE_F10);
+      PushKey(theApp.MenuStripId, SDL_SCANCODE_DOWN);
+      theApp.Pump;
+      theApp.Pump;
+      theApp.PaintAll;
       shotPath := 'build/menuapp-top.bmp';
       shotId := theApp.MenuStripId;
     end else begin

@@ -104,6 +104,16 @@ to hold a dropped panel, and delivers a chosen command to that window's
 no screen-width query, the strip is `StripWidth` wide (default 640) rather than
 the full screen, the single-window stand-in for a desktop-spanning bar.
 
+The top strip takes the keyboard too. `F10` focuses the bar on its first title;
+then `Left` and `Right` move between titles, `Down` drops the selected menu (or
+steps through its items), `Up` steps the other way, `Enter` chooses the
+highlighted item, and `Escape` closes an open menu or, with none open, drops the
+focus. The keys arrive at whichever window holds OS focus, usually the active
+document, so the app routes them to the strip without the strip needing focus of
+its own. The bar reads only an abstract `TMenuKey`, so `pgmenu` stays free of any
+backend's scancodes; the app maps the host key codes (`PgKey*` in `pghost`) to
+it.
+
 ### Module layout
 
 Core, no SDL, no OS:

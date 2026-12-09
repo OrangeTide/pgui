@@ -80,6 +80,7 @@ type
     procedure SetActiveMenu(aw: TAppWindow);
     procedure FitStrip;
     function StripHandle(const ue: TUIEvent): Boolean;
+    function MenuKeyDown(scancode: LongInt): Boolean;
     procedure PaintStrip;
   public
     constructor Create(host: TWindowHost; theme: TTheme);
@@ -100,6 +101,10 @@ type
     procedure Invalidate(w: TWindow);
     {** run the shared event pump until no window remains or Quit is called. }
     procedure Run;
+    {** drain the pending events once and repaint what changed, without looping.
+      For a host that drives its own loop, or a one-off capture that needs queued
+      events delivered before the shot. Run does this each frame. }
+    procedure Pump;
     procedure Quit;
 
     {** paint every window now, for a host that drives its own loop or a one-off
@@ -366,6 +371,8 @@ begin
     case e.Kind of
       peWindowExpose, peWindowResized:
         FStripDirty := True;
+      peKeyDown:
+        MenuKeyDown(e.Key);
     else
       if ToUI(e, ue) then StripHandle(ue);
     end;
@@ -373,6 +380,11 @@ begin
   end;
   aw := Find(e.Window);
   if aw = nil then exit;
+  { in top mode the menu bar answers the keyboard even while a document window
+    holds focus, since that is where the key event lands. F10 focuses the bar;
+    once focused it swallows the navigation keys before the content tree. }
+  if (FMenuMode = mmTop) and (e.Kind = peKeyDown) and MenuKeyDown(e.Key) then
+    exit;
   case e.Kind of
     peWindowClose:
       DoClose(aw);
@@ -537,6 +549,47 @@ begin
   end;
 end;
 
+{ Drive the top strip's menu from the keyboard. F10 toggles the bar's focus;
+  while focused, the arrows, Enter, and Escape navigate it and a chosen command
+  goes to the active window's OnCommand. Returns True when the key was consumed,
+  so the caller keeps it from the content tree. The owner window keeps its focus
+  throughout, since the keys arrive there and the strip never needs to. }
+function TApp.MenuKeyDown(scancode: LongInt): Boolean;
+var
+  mk: TMenuKey;
+  act: TMenuAction;
+begin
+  MenuKeyDown := False;
+  if (FMenuMode <> mmTop) or (FStripView = nil) then exit;
+  if scancode = PgKeyF10 then begin
+    if FStripView.KbdActive then
+      FStripView.KbdDeactivate
+    else if (FActive <> nil) and (FActive.FMenu <> nil) then
+      FStripView.KbdActivate;
+    FitStrip;
+    FStripDirty := True;
+    MenuKeyDown := True;
+    exit;
+  end;
+  if not FStripView.KbdActive then exit;
+  mk := mkPass;
+  case scancode of
+    PgKeyLeft:   mk := mkLeft;
+    PgKeyRight:  mk := mkRight;
+    PgKeyUp:     mk := mkUp;
+    PgKeyDown:   mk := mkDown;
+    PgKeyReturn: mk := mkEnter;
+    PgKeyEscape: mk := mkEscape;
+  end;
+  if mk = mkPass then exit;   { a stray key while focused: leave it for the window }
+  act := FStripView.KeyDown(mk);
+  if (act = maCommand) and (FActive <> nil) and Assigned(FActive.FWin.OnCommand) then
+    FActive.FWin.OnCommand(FActive.FWin, FStripView.LastCommand);
+  FitStrip;
+  FStripDirty := True;
+  MenuKeyDown := True;
+end;
+
 procedure TApp.PaintStrip;
 var
   cv: TCanvas;
@@ -589,21 +642,26 @@ begin
   end;
 end;
 
-procedure TApp.Run;
+procedure TApp.Pump;
 var
   i: LongInt;
   e: TPgEvent;
 begin
+  while FHost.PollEvent(e) do HandleEvent(e);
+  ReapClosed;
+  for i := 0 to High(FWindows) do
+    if (FWindows[i] <> nil) and FWindows[i].FDirty then begin
+      PaintWindow(FWindows[i]);
+      FWindows[i].FDirty := False;
+    end;
+  if FStripDirty then begin PaintStrip; FStripDirty := False; end;
+end;
+
+procedure TApp.Run;
+begin
   FRunning := True;
   while FRunning and (WindowCount > 0) do begin
-    while FHost.PollEvent(e) do HandleEvent(e);
-    ReapClosed;
-    for i := 0 to High(FWindows) do
-      if FWindows[i].FDirty then begin
-        PaintWindow(FWindows[i]);
-        FWindows[i].FDirty := False;
-      end;
-    if FStripDirty then begin PaintStrip; FStripDirty := False; end;
+    Pump;
     Sleep(FIdleMs);
   end;
 end;
