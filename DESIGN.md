@@ -94,9 +94,12 @@ of windows, picks the menu-bar mode at startup, routes the menu bar to the
 active window, and runs the shared event pump across every window.
 
 This is the `pgapp` module. `TApp` owns the windows, the shared pump, and the
-host binding today. Routing the menu bar to the active window is the piece still
-to add: it will own a `TMenuBar` per window (or one shared bar in `top` mode) and
-draw and dispatch it through the existing `pgmenu`.
+host binding. It routes a `frame`-mode menu bar to each window: the bar draws
+below that window's title bar and its commands go to that window. The `top`-mode
+integration, one shared strip window pinned to the screen top that reflects the
+active window's menus, is the piece still to add; `pgmenu` already renders `top`
+mode standalone, so this is wiring it into the shell's window set and focus
+tracking.
 
 ### Module layout
 
@@ -150,8 +153,11 @@ Shell:
   test so the OS performs drag-move and resize, translates host events into widget
   events and routes them to the right window, and repaints a window when it
   changes. A window close is deferred to the end of the event drain, so a widget
-  can close its own window from a callback without a use-after-free. `pgapp` names
-  only the abstract `TWindowHost`, so the same shell drives the native and
+  can close its own window from a callback without a use-after-free. `SetMenu`
+  gives a window a `pgmenu` bar: the shell reserves a strip below the title bar
+  (`TWindow.MenuInset`), draws the bar there, routes the window's mouse events to
+  it first, and delivers a chosen command to the window's `OnCommand`. `pgapp`
+  names only the abstract `TWindowHost`, so the same shell drives the native and
   embedded backends.
 
 SDL3 and canvas (native build only):

@@ -53,6 +53,9 @@ type
     global; a method wrapper covers the object case. }
   TNotifyProc = procedure(sender: TWidget);
 
+  {** A menu command, delivered to the window whose menu fired it. }
+  TMenuCommandProc = procedure(sender: TWidget; command: LongInt);
+
   {** The base widget: ownership, bounds, hit testing, painting, and events. }
   TWidget = class
   protected
@@ -134,13 +137,16 @@ type
     FFlags:   TWindowFlags;
     FActive:  Boolean;
     FTheme:   TTheme;
-    FContent: TWidget;
-    FCapture: TWidget;
-    FFocus:   TWidget;
-    FOnClose: TNotifyProc;
-    FOnZoom:  TNotifyProc;
+    FContent:   TWidget;
+    FCapture:   TWidget;
+    FFocus:     TWidget;
+    FMenuInset: LongInt;
+    FOnClose:   TNotifyProc;
+    FOnZoom:    TNotifyProc;
+    FOnCommand: TMenuCommandProc;
     function Chrome: TWindowChrome;
     procedure UpdateContentBounds;
+    procedure SetMenuInset(v: LongInt);
   public
     constructor Create(ATheme: TTheme; const ATitle: String;
                        AFlags: TWindowFlags; w, h: LongInt);
@@ -151,13 +157,21 @@ type
     procedure Resize(w, h: LongInt);
     procedure SetTitle(const s: String);
 
+    {** the content area, below the title bar and any menu-bar inset. }
+    function ContentRect: TRect;
+    {** the strip reserved for a menu bar, empty when MenuInset is zero. }
+    function MenuBarRect: TRect;
+
     property Content: TWidget read FContent;
     property Title:   String  read FTitle;
     property Flags:   TWindowFlags read FFlags;
     property Active:  Boolean read FActive write FActive;
     property Focus:   TWidget read FFocus write FFocus;
-    property OnClose: TNotifyProc read FOnClose write FOnClose;
-    property OnZoom:  TNotifyProc read FOnZoom write FOnZoom;
+    { pixels reserved below the title bar for a menu bar the shell draws. }
+    property MenuInset: LongInt read FMenuInset write SetMenuInset;
+    property OnClose:   TNotifyProc read FOnClose write FOnClose;
+    property OnZoom:    TNotifyProc read FOnZoom write FOnZoom;
+    property OnCommand: TMenuCommandProc read FOnCommand write FOnCommand;
   end;
 
 implementation
@@ -343,12 +357,35 @@ begin
   Chrome.Active := FActive;
 end;
 
+function TWindow.ContentRect: TRect;
+var
+  r: TRect;
+begin
+  r := FTheme.ContentRect(Chrome);
+  Inc(r.Top, FMenuInset);
+  ContentRect := r;
+end;
+
+function TWindow.MenuBarRect: TRect;
+var
+  r: TRect;
+begin
+  r := FTheme.ContentRect(Chrome);
+  MenuBarRect := Rect(r.Left, r.Top, r.Right, r.Top + FMenuInset);
+end;
+
 procedure TWindow.UpdateContentBounds;
 var
   cr: TRect;
 begin
-  cr := FTheme.ContentRect(Chrome);
+  cr := ContentRect;
   FContent.SetBounds(cr.Left, cr.Top, cr.Right, cr.Bottom);
+end;
+
+procedure TWindow.SetMenuInset(v: LongInt);
+begin
+  FMenuInset := v;
+  UpdateContentBounds;
 end;
 
 procedure TWindow.Resize(w, h: LongInt);
@@ -368,7 +405,7 @@ var
 begin
   if not FVisible then exit;
   theme.DrawWindow(cv, Chrome);
-  cr := theme.ContentRect(Chrome);
+  cr := ContentRect;              { below the title bar and any menu inset }
   cv.SetClip(cr);                 { keep content inside the frame }
   FContent.Paint(cv, theme);
   cv.ClearClip;

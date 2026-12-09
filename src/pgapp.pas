@@ -22,13 +22,15 @@ unit pgapp;
 interface
 
 uses
-  pgcanvas, pgtheme, pghost, pgui;
+  pgcanvas, pgtheme, pghost, pgui, pgmenu;
 
 type
   TApp = class;
 
   {** One managed top-level window: a pgui TWindow bound to a host window id.
-    The app creates and frees these; a caller works with the TWindow. }
+    The app creates and frees these; a caller works with the TWindow. A window
+    may carry a menu bar, which the app draws in the frame below the title bar
+    and routes events to. }
   TAppWindow = class
   private
     FApp:     TApp;
@@ -36,6 +38,9 @@ type
     FWin:     TWindow;
     FDirty:   Boolean;
     FClosing: Boolean;
+    FMenu:    TMenuBar;     { owned, or nil }
+    FView:    TMenuView;    { owned, or nil }
+    FMenuCap: Boolean;      { a menu gesture is in progress }
   public
     procedure Invalidate;
     property Id:  TPgWindowId read FId;
@@ -53,6 +58,7 @@ type
     function Find(id: TPgWindowId): TAppWindow;
     function FindByWin(w: TWindow): TAppWindow;
     procedure HandleEvent(const e: TPgEvent);
+    function MenuHandle(aw: TAppWindow; const ue: TUIEvent): Boolean;
     procedure PaintWindow(aw: TAppWindow);
     procedure ReapClosed;
     procedure DoClose(aw: TAppWindow);
@@ -63,6 +69,11 @@ type
     {** open a window and return its pgui TWindow; add content to its Content. }
     function NewWindow(const title: String; flags: TWindowFlags;
                        w, h: LongInt): TWindow;
+    {** give a window a menu bar. The app takes ownership of the bar and draws
+      it in the frame below the title bar (frame mode). A selected item is
+      delivered to the window's OnCommand. }
+    procedure SetMenu(w: TWindow; bar: TMenuBar);
+
     {** request a window close; it is freed after the current event drain. }
     procedure CloseWindow(w: TWindow);
     {** mark a window to repaint, e.g. after changing a widget outside an event. }
@@ -185,6 +196,8 @@ var
 begin
   for i := 0 to High(FWindows) do
     if FWindows[i] <> nil then begin
+      FWindows[i].FView.Free;
+      FWindows[i].FMenu.Free;
       FWindows[i].FWin.Free;
       FHost.CloseWindow(FWindows[i].FId);
       FWindows[i].Free;
@@ -252,6 +265,25 @@ begin
   DoClose(FindByWin(w));
 end;
 
+procedure TApp.SetMenu(w: TWindow; bar: TMenuBar);
+var
+  aw: TAppWindow;
+  cv: TCanvas;
+begin
+  aw := FindByWin(w);
+  if aw = nil then exit;
+  aw.FMenu.Free;
+  aw.FView.Free;
+  aw.FMenu := bar;
+  aw.FView := TMenuView.Create(bar, FTheme);
+  aw.FWin.MenuInset := FTheme.MenuBarHeight;     { frame mode: reserve the strip }
+  { lay out and measure now, so a hit test works before the first paint }
+  aw.FView.SetBounds(aw.FWin.MenuBarRect);
+  cv := FHost.CanvasOf(aw.FId);
+  if cv <> nil then aw.FView.Measure(cv);
+  aw.FDirty := True;
+end;
+
 procedure TApp.Invalidate(w: TWindow);
 var
   aw: TAppWindow;
@@ -267,6 +299,10 @@ begin
   cv := FHost.CanvasOf(aw.FId);
   if cv = nil then exit;
   aw.FWin.Paint(cv, FTheme);
+  if aw.FView <> nil then begin
+    aw.FView.SetBounds(aw.FWin.MenuBarRect);
+    aw.FView.Draw(cv);                 { the bar, and any dropped panel, on top }
+  end;
   FHost.Present(aw.FId);
 end;
 
@@ -294,9 +330,55 @@ begin
       begin aw.FWin.Active := False; aw.FDirty := True; end;
   else
     if ToUI(e, ue) then begin
-      aw.FWin.Dispatch(ue);
-      aw.FDirty := True;
+      { the menu bar sees mouse events first; if it consumes one, the content
+        tree does not. }
+      if (aw.FView <> nil) and MenuHandle(aw, ue) then
+        aw.FDirty := True
+      else begin
+        aw.FWin.Dispatch(ue);
+        aw.FDirty := True;
+      end;
     end;
+  end;
+end;
+
+{ Route one event to a window's menu bar, returning True when the menu consumed
+  it. A press on the bar or an open menu starts a gesture that captures the
+  following moves and the release, mirroring press-drag-release and click. A
+  selected command goes to the window's OnCommand. }
+function TApp.MenuHandle(aw: TAppWindow; const ue: TUIEvent): Boolean;
+var
+  act: TMenuAction;
+
+  procedure Deliver(cmd: LongInt);
+  begin
+    if Assigned(aw.FWin.OnCommand) then aw.FWin.OnCommand(aw.FWin, cmd);
+  end;
+
+begin
+  MenuHandle := False;
+  case ue.Kind of
+    uiMouseDown:
+      begin
+        act := aw.FView.MouseDown(ue.Pos.X, ue.Pos.Y);
+        if act <> maNone then begin
+          aw.FMenuCap := True;
+          if act = maCommand then Deliver(aw.FView.LastCommand);
+          MenuHandle := True;
+        end;
+      end;
+    uiMouseMove:
+      if aw.FMenuCap then begin
+        aw.FView.MouseMove(ue.Pos.X, ue.Pos.Y);
+        MenuHandle := True;
+      end;
+    uiMouseUp:
+      if aw.FMenuCap then begin
+        act := aw.FView.MouseUp(ue.Pos.X, ue.Pos.Y);
+        if act = maCommand then Deliver(aw.FView.LastCommand);
+        if not aw.FView.IsOpen then aw.FMenuCap := False;
+        MenuHandle := True;
+      end;
   end;
 end;
 
@@ -307,6 +389,8 @@ begin
   i := 0;
   while i <= High(FWindows) do
     if (FWindows[i] <> nil) and FWindows[i].FClosing then begin
+      FWindows[i].FView.Free;
+      FWindows[i].FMenu.Free;
       FWindows[i].FWin.Free;
       FHost.CloseWindow(FWindows[i].FId);
       FWindows[i].Free;
