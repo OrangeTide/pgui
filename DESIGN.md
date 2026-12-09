@@ -94,12 +94,15 @@ of windows, picks the menu-bar mode at startup, routes the menu bar to the
 active window, and runs the shared event pump across every window.
 
 This is the `pgapp` module. `TApp` owns the windows, the shared pump, and the
-host binding. It routes a `frame`-mode menu bar to each window: the bar draws
-below that window's title bar and its commands go to that window. The `top`-mode
-integration, one shared strip window pinned to the screen top that reflects the
-active window's menus, is the piece still to add; `pgmenu` already renders `top`
-mode standalone, so this is wiring it into the shell's window set and focus
-tracking.
+host binding. The `MenuMode` property picks where menu bars are drawn. In
+`frame` mode the bar draws below each window's own title bar and its commands go
+to that window. In `top` mode one shared strip window, pinned to the top-left and
+borderless, reflects the active window's menus: it opens on the first top-mode
+`SetMenu`, follows focus so it always shows the active window's bar, grows down
+to hold a dropped panel, and delivers a chosen command to that window's
+`OnCommand`. A window with no menu leaves the strip empty. Because one window has
+no screen-width query, the strip is `StripWidth` wide (default 640) rather than
+the full screen, the single-window stand-in for a desktop-spanning bar.
 
 ### Module layout
 
@@ -154,9 +157,11 @@ Shell:
   events and routes them to the right window, and repaints a window when it
   changes. A window close is deferred to the end of the event drain, so a widget
   can close its own window from a callback without a use-after-free. `SetMenu`
-  gives a window a `pgmenu` bar: the shell reserves a strip below the title bar
-  (`TWindow.MenuInset`), draws the bar there, routes the window's mouse events to
-  it first, and delivers a chosen command to the window's `OnCommand`. `pgapp`
+  gives a window a `pgmenu` bar, honoring `MenuMode`. In `frame` mode the shell
+  reserves a strip below the title bar (`TWindow.MenuInset`), draws the bar there,
+  and routes the window's mouse events to it first. In `top` mode one shared strip
+  window follows the active window, grows for a dropped panel, and routes its own
+  events. Either way a chosen command goes to the window's `OnCommand`. `pgapp`
   names only the abstract `TWindowHost`, so the same shell drives the native and
   embedded backends.
 
@@ -280,6 +285,14 @@ with a real mouse. The `top`
 mode draws PGUI's own strip pinned to the top and grows it to hold a dropped
 panel, since one window cannot float a panel over a desktop; a separate popup
 window and the global-menu integrations are deferred.
+
+The shell now routes the menu bar through the app layer in both modes
+(`menuapp`). In `frame` mode the bar sits below the title bar; in `top` mode one
+shared strip follows the active window, grows for a dropped panel, and delivers
+the command. Both paths are verified: the headless shots show the bar and a
+command reaching `OnCommand`, and an interactive run under Xvfb with icewm drops
+the `top` strip's File menu, opens a child window from New Doc, and shrinks the
+strip, all from a real pointer.
 
 ## Non-Goals
 

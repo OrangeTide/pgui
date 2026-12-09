@@ -25,12 +25,19 @@ uses
   pgcanvas, pgtheme, pghost, pgui, pgmenu;
 
 type
+  {** Where a window's menu bar is drawn. mmFrame puts a bar inside each window,
+    below its title bar. mmTop puts one shared bar in a strip pinned to the top
+    of the screen, reflecting the active window's menus, in the classic Mac way.
+    Set the mode before the first SetMenu. }
+  TMenuMode = (mmFrame, mmTop);
+
   TApp = class;
 
   {** One managed top-level window: a pgui TWindow bound to a host window id.
     The app creates and frees these; a caller works with the TWindow. A window
-    may carry a menu bar, which the app draws in the frame below the title bar
-    and routes events to. }
+    may carry a menu bar. In frame mode the app draws it below the title bar and
+    routes its events; in top mode the bar is shown in the shared strip instead,
+    so FView stays nil. }
   TAppWindow = class
   private
     FApp:     TApp;
@@ -39,7 +46,7 @@ type
     FDirty:   Boolean;
     FClosing: Boolean;
     FMenu:    TMenuBar;     { owned, or nil }
-    FView:    TMenuView;    { owned, or nil }
+    FView:    TMenuView;    { owned, or nil; frame mode only }
     FMenuCap: Boolean;      { a menu gesture is in progress }
   public
     procedure Invalidate;
@@ -55,6 +62,13 @@ type
     FWindows: array of TAppWindow;
     FRunning: Boolean;
     FIdleMs:  LongInt;
+    FMenuMode: TMenuMode;
+    FStripId:  TPgWindowId;   { the shared top strip, or 0; top mode only }
+    FStripView: TMenuView;    { owned; follows the active window's bar }
+    FStripCap: Boolean;       { a menu gesture is in progress on the strip }
+    FStripDirty: Boolean;
+    FStripW:   LongInt;       { the strip's width }
+    FActive:   TAppWindow;    { whose menu the strip shows, or nil }
     function Find(id: TPgWindowId): TAppWindow;
     function FindByWin(w: TWindow): TAppWindow;
     procedure HandleEvent(const e: TPgEvent);
@@ -62,6 +76,11 @@ type
     procedure PaintWindow(aw: TAppWindow);
     procedure ReapClosed;
     procedure DoClose(aw: TAppWindow);
+    procedure EnsureStrip;
+    procedure SetActiveMenu(aw: TAppWindow);
+    procedure FitStrip;
+    function StripHandle(const ue: TUIEvent): Boolean;
+    procedure PaintStrip;
   public
     constructor Create(host: TWindowHost; theme: TTheme);
     destructor Destroy; override;
@@ -69,9 +88,10 @@ type
     {** open a window and return its pgui TWindow; add content to its Content. }
     function NewWindow(const title: String; flags: TWindowFlags;
                        w, h: LongInt): TWindow;
-    {** give a window a menu bar. The app takes ownership of the bar and draws
-      it in the frame below the title bar (frame mode). A selected item is
-      delivered to the window's OnCommand. }
+    {** give a window a menu bar. The app takes ownership of the bar. In frame
+      mode it draws below the window's title bar; in top mode it appears in the
+      shared strip while the window is active. A selected item is delivered to
+      the window's OnCommand either way. }
     procedure SetMenu(w: TWindow; bar: TMenuBar);
 
     {** request a window close; it is freed after the current event drain. }
@@ -87,11 +107,19 @@ type
     procedure PaintAll;
     {** the host window id bound to a pgui window, or 0 if it is not managed. }
     function HostId(w: TWindow): TPgWindowId;
+    {** the top strip's host window id in top mode, or 0 when there is none. }
+    function MenuStripId: TPgWindowId;
 
     function WindowCount: LongInt;
     property Theme: TTheme read FTheme;
     { idle sleep between polls, milliseconds; default 16. }
     property IdleMs: LongInt read FIdleMs write FIdleMs;
+    { where menu bars are drawn; set before the first SetMenu. Default mmFrame. }
+    property MenuMode: TMenuMode read FMenuMode write FMenuMode;
+    { the top strip's width in pixels; set before the first top-mode SetMenu.
+      One window has no screen-width query, so the strip is this wide and pinned
+      to the top-left, the single-window stand-in for a full-width bar. }
+    property StripWidth: LongInt read FStripW write FStripW;
   end;
 
 implementation
@@ -188,6 +216,13 @@ begin
   FTheme := theme;
   FRunning := False;
   FIdleMs := 16;
+  FMenuMode := mmFrame;
+  FStripId := 0;
+  FStripView := nil;
+  FStripCap := False;
+  FStripDirty := False;
+  FStripW := 640;
+  FActive := nil;
 end;
 
 destructor TApp.Destroy;
@@ -202,6 +237,8 @@ begin
       FHost.CloseWindow(FWindows[i].FId);
       FWindows[i].Free;
     end;
+  FStripView.Free;
+  if FStripId <> 0 then FHost.CloseWindow(FStripId);
   inherited Destroy;
 end;
 
@@ -274,13 +311,22 @@ begin
   if aw = nil then exit;
   aw.FMenu.Free;
   aw.FView.Free;
+  aw.FView := nil;
   aw.FMenu := bar;
-  aw.FView := TMenuView.Create(bar, FTheme);
-  aw.FWin.MenuInset := FTheme.MenuBarHeight;     { frame mode: reserve the strip }
-  { lay out and measure now, so a hit test works before the first paint }
-  aw.FView.SetBounds(aw.FWin.MenuBarRect);
-  cv := FHost.CanvasOf(aw.FId);
-  if cv <> nil then aw.FView.Measure(cv);
+  if FMenuMode = mmTop then begin
+    { the bar lives in the shared strip; the window keeps its full content. }
+    aw.FWin.MenuInset := 0;
+    EnsureStrip;
+    { show it now if this is the active window, or if none is active yet. }
+    if (FActive = nil) or (FActive = aw) then SetActiveMenu(aw);
+  end else begin
+    aw.FView := TMenuView.Create(bar, FTheme);
+    aw.FWin.MenuInset := FTheme.MenuBarHeight;   { frame mode: reserve the strip }
+    { lay out and measure now, so a hit test works before the first paint }
+    aw.FView.SetBounds(aw.FWin.MenuBarRect);
+    cv := FHost.CanvasOf(aw.FId);
+    if cv <> nil then aw.FView.Measure(cv);
+  end;
   aw.FDirty := True;
 end;
 
@@ -315,6 +361,16 @@ begin
     FRunning := False;
     exit;
   end;
+  { the top strip is not a managed window; handle its events on their own. }
+  if (FStripId <> 0) and (e.Window = FStripId) then begin
+    case e.Kind of
+      peWindowExpose, peWindowResized:
+        FStripDirty := True;
+    else
+      if ToUI(e, ue) then StripHandle(ue);
+    end;
+    exit;
+  end;
   aw := Find(e.Window);
   if aw = nil then exit;
   case e.Kind of
@@ -325,7 +381,12 @@ begin
     peWindowExpose:
       aw.FDirty := True;
     peWindowFocus:
-      begin aw.FWin.Active := True; aw.FDirty := True; end;
+      begin
+        aw.FWin.Active := True;
+        aw.FDirty := True;
+        { in top mode the strip follows the newly active window's menu. }
+        if (FMenuMode = mmTop) and (aw <> FActive) then SetActiveMenu(aw);
+      end;
     peWindowBlur:
       begin aw.FWin.Active := False; aw.FDirty := True; end;
   else
@@ -382,13 +443,131 @@ begin
   end;
 end;
 
+{ ---- the shared top strip ---- }
+
+{ Open the strip window once, pinned to the top-left and borderless, with no hit
+  test so every click reaches the menu view as a plain mouse event. }
+procedure TApp.EnsureStrip;
+begin
+  if (FMenuMode <> mmTop) or (FStripId <> 0) then exit;
+  FStripId := FHost.OpenWindow('', FStripW, FTheme.MenuBarHeight);
+  if FStripId <> 0 then FHost.SetWindowPosition(FStripId, 0, 0);
+end;
+
+{ Point the strip at a window's menu, so the bar reflects the active window. A
+  window with no menu leaves an empty strip; SetBar(nil) drops the stale bar so
+  a later click cannot reach freed menus. }
+procedure TApp.SetActiveMenu(aw: TAppWindow);
+var
+  cv: TCanvas;
+begin
+  if FMenuMode <> mmTop then exit;
+  FActive := aw;
+  EnsureStrip;
+  if FStripId = 0 then exit;
+  if (aw <> nil) and (aw.FMenu <> nil) then begin
+    if FStripView = nil then
+      FStripView := TMenuView.Create(aw.FMenu, FTheme)
+    else
+      FStripView.SetBar(aw.FMenu);
+    FStripView.SetBounds(Rect(0, 0, FStripW, FTheme.MenuBarHeight));
+    cv := FHost.CanvasOf(FStripId);
+    if cv <> nil then FStripView.Measure(cv);
+  end else if FStripView <> nil then
+    FStripView.SetBar(nil);
+  FitStrip;
+  FStripDirty := True;
+end;
+
+{ Grow the strip to hold a dropped panel and shrink it when the menu closes,
+  since the panel cannot float outside the one borderless window. }
+procedure TApp.FitStrip;
+var
+  h: LongInt;
+begin
+  if (FMenuMode <> mmTop) or (FStripId = 0) then exit;
+  h := FTheme.MenuBarHeight;
+  if (FStripView <> nil) and FStripView.IsOpen then
+    h := h + FStripView.PanelHeight(FStripView.OpenIndex);
+  FHost.SetWindowSize(FStripId, FStripW, h);
+end;
+
+{ Route one strip event to its menu view, the way MenuHandle does for a frame
+  bar. A selected command goes to the active window's OnCommand. }
+function TApp.StripHandle(const ue: TUIEvent): Boolean;
+var
+  act: TMenuAction;
+
+  procedure Deliver(cmd: LongInt);
+  begin
+    if (FActive <> nil) and Assigned(FActive.FWin.OnCommand) then
+      FActive.FWin.OnCommand(FActive.FWin, cmd);
+  end;
+
+begin
+  StripHandle := False;
+  if FStripView = nil then exit;
+  case ue.Kind of
+    uiMouseDown:
+      begin
+        act := FStripView.MouseDown(ue.Pos.X, ue.Pos.Y);
+        if act <> maNone then begin
+          FStripCap := True;
+          if act = maCommand then Deliver(FStripView.LastCommand);
+          FitStrip;
+          FStripDirty := True;
+          StripHandle := True;
+        end;
+      end;
+    uiMouseMove:
+      if FStripCap then begin
+        FStripView.MouseMove(ue.Pos.X, ue.Pos.Y);
+        FStripDirty := True;
+        StripHandle := True;
+      end;
+    uiMouseUp:
+      if FStripCap then begin
+        act := FStripView.MouseUp(ue.Pos.X, ue.Pos.Y);
+        if act = maCommand then Deliver(FStripView.LastCommand);
+        if not FStripView.IsOpen then FStripCap := False;
+        FitStrip;
+        FStripDirty := True;
+        StripHandle := True;
+      end;
+  end;
+end;
+
+procedure TApp.PaintStrip;
+var
+  cv: TCanvas;
+  w, h: LongInt;
+begin
+  if (FMenuMode <> mmTop) or (FStripId = 0) then exit;
+  cv := FHost.CanvasOf(FStripId);
+  if cv = nil then exit;
+  FHost.GetWindowSize(FStripId, w, h);
+  { the backdrop under the bar and panel stands in for a desktop overlay. }
+  cv.FillRect(Rect(0, 0, w, h), clLtGray);
+  if (FActive <> nil) and (FActive.FMenu <> nil) and (FStripView <> nil) then begin
+    FStripView.SetBounds(Rect(0, 0, w, FTheme.MenuBarHeight));
+    FStripView.Draw(cv);
+  end;
+  FHost.Present(FStripId);
+end;
+
 procedure TApp.ReapClosed;
 var
   i, j: LongInt;
+  lostActive: Boolean;
 begin
+  lostActive := False;
   i := 0;
   while i <= High(FWindows) do
     if (FWindows[i] <> nil) and FWindows[i].FClosing then begin
+      if FWindows[i] = FActive then begin
+        FActive := nil;
+        lostActive := True;
+      end;
       FWindows[i].FView.Free;
       FWindows[i].FMenu.Free;
       FWindows[i].FWin.Free;
@@ -399,6 +578,15 @@ begin
       SetLength(FWindows, Length(FWindows) - 1);
     end else
       Inc(i);
+  { the strip's window went away: point it at another window, or empty it. }
+  if (FMenuMode = mmTop) and lostActive then begin
+    for i := 0 to High(FWindows) do
+      if (FWindows[i] <> nil) and (not FWindows[i].FClosing) then begin
+        SetActiveMenu(FWindows[i]);
+        break;
+      end;
+    if FActive = nil then SetActiveMenu(nil);   { no window left; blank it }
+  end;
 end;
 
 procedure TApp.Run;
@@ -415,6 +603,7 @@ begin
         PaintWindow(FWindows[i]);
         FWindows[i].FDirty := False;
       end;
+    if FStripDirty then begin PaintStrip; FStripDirty := False; end;
     Sleep(FIdleMs);
   end;
 end;
@@ -433,6 +622,8 @@ begin
       PaintWindow(FWindows[i]);
       FWindows[i].FDirty := False;
     end;
+  PaintStrip;
+  FStripDirty := False;
 end;
 
 function TApp.HostId(w: TWindow): TPgWindowId;
@@ -441,6 +632,11 @@ var
 begin
   aw := FindByWin(w);
   if aw <> nil then HostId := aw.FId else HostId := 0;
+end;
+
+function TApp.MenuStripId: TPgWindowId;
+begin
+  MenuStripId := FStripId;
 end;
 
 end.

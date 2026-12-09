@@ -91,6 +91,9 @@ type
     function HotItemAt(mx, my: LongInt): LongInt;
   public
     constructor Create(bar: TMenuBar; theme: TTheme);
+    { point the view at another bar, or nil, closing any open menu. A top strip
+      uses this to follow the active window's menu without rebuilding the view. }
+    procedure SetBar(bar: TMenuBar);
     procedure SetBounds(const r: TRect);
     { measure titles and panels against the font; Draw does this itself, but a
       host may force it before the first draw so a hit test has layout. }
@@ -219,6 +222,14 @@ begin
   FOpen := -1;
   FHot := -1;
   FLastCmd := 0;
+  FMeasured := False;
+end;
+
+procedure TMenuView.SetBar(bar: TMenuBar);
+begin
+  FBar := bar;
+  FOpen := -1;
+  FHot := -1;
   FMeasured := False;
 end;
 

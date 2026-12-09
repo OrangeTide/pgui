@@ -1,15 +1,20 @@
 { SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
 program menuapp;
 
-{** A menu bar routed through the app layer.
+{** A menu bar routed through the app layer, in frame or top mode.
 
-  The window gets a menu bar through app.SetMenu; the shell draws it in the frame
-  below the title bar and routes its events. Choosing an item delivers its command
-  to the window's OnCommand: File > New Doc opens a child window, File > Quit ends
-  the app, and the Edit items change the label.
+  The window gets a menu bar through app.SetMenu. In frame mode the shell draws
+  it below the title bar; in top mode it appears in the shared strip pinned to
+  the top of the screen, reflecting the active window's menus. Either way,
+  choosing an item delivers its command to the window's OnCommand: File > New Doc
+  opens a child window, File > Quit ends the app, and the Edit items change the
+  label.
 
-  With no argument it runs interactively under Xephyr. With --shot it sets the
-  label through a command, paints, saves build/menuapp.bmp, and exits. }
+  Usage: menuapp [frame|top] [--shot]
+
+  With no --shot it runs interactively under Xephyr. With --shot it sets the
+  label through a command and paints; in frame mode it saves the window as
+  build/menuapp.bmp, in top mode it saves the strip as build/menuapp-top.bmp. }
 
 {$mode objfpc}{$H+}
 
@@ -72,9 +77,19 @@ end;
 
 var
   mainWin: TWindow;
-  shot: Boolean;
+  shot, topMode: Boolean;
+  i: LongInt;
+  a, shotPath: String;
+  shotId: TPgWindowId;
 begin
-  shot := (ParamCount >= 1) and (ParamStr(1) = '--shot');
+  shot := False;
+  topMode := False;
+  for i := 1 to ParamCount do begin
+    a := ParamStr(i);
+    if a = '--shot' then shot := True
+    else if a = 'top' then topMode := True
+    else if a = 'frame' then topMode := False;
+  end;
 
   host := TSdlHost.Create('assets/fonts/DejaVuSans.ttf', 15);
   if not host.Ready then begin
@@ -84,6 +99,7 @@ begin
   end;
   theme := TSystem7Theme.Create;
   theApp := TApp.Create(host, theme);
+  if topMode then theApp.MenuMode := mmTop;
 
   mainWin := theApp.NewWindow('PGUI Menu App', MainFlags, 460, 240);
   if mainWin = nil then begin
@@ -98,8 +114,17 @@ begin
   if shot then begin
     OnCommand(nil, cmdHello);
     theApp.PaintAll;
-    if host.SaveShot(theApp.HostId(mainWin), 'build/menuapp.bmp') then
-      WriteLn('wrote build/menuapp.bmp')
+    { top mode: capture the shared strip, which shows the window's bar. frame
+      mode: capture the window, with the bar below its title. }
+    if topMode then begin
+      shotPath := 'build/menuapp-top.bmp';
+      shotId := theApp.MenuStripId;
+    end else begin
+      shotPath := 'build/menuapp.bmp';
+      shotId := theApp.HostId(mainWin);
+    end;
+    if host.SaveShot(shotId, shotPath) then
+      WriteLn('wrote ', shotPath)
     else
       WriteLn('screenshot failed');
     theApp.Free; theme.Free; host.Free;

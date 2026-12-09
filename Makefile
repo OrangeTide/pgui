@@ -65,7 +65,8 @@ check: smoke config rendertext hostwin menubar widgets app menuapp
 	xvfb-run -a $(BUILDDIR)/menubar top --shot
 	xvfb-run -a $(BUILDDIR)/widgets --shot
 	xvfb-run -a $(BUILDDIR)/app --shot
-	xvfb-run -a $(BUILDDIR)/menuapp --shot
+	xvfb-run -a $(BUILDDIR)/menuapp frame --shot
+	xvfb-run -a $(BUILDDIR)/menuapp top --shot
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
