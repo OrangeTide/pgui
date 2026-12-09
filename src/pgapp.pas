@@ -191,6 +191,7 @@ begin
   ue.Button := pe.Button;
   ue.Wheel := pe.Wheel;
   ue.Key := pe.Key;
+  ue.Shift := pe.Shift;
   ToUI := True;
   case pe.Kind of
     peMouseDown:  ue.Kind := uiMouseDown;

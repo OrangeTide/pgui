@@ -68,6 +68,8 @@ type
 
     procedure DrawButton(cv: TCanvas; const r: TRect; const caption: String;
                          pressed, isDefault, enabled: Boolean); virtual; abstract;
+    { the keyboard-focus marker a focused control draws inside its rect }
+    procedure DrawFocusRing(cv: TCanvas; const r: TRect); virtual; abstract;
     procedure DrawPanel(cv: TCanvas; const r: TRect); virtual; abstract;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); virtual; abstract;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); virtual; abstract;
@@ -102,6 +104,7 @@ type
                            enabled, highlighted, separator: Boolean); override;
     procedure DrawButton(cv: TCanvas; const r: TRect; const caption: String;
                          pressed, isDefault, enabled: Boolean); override;
+    procedure DrawFocusRing(cv: TCanvas; const r: TRect); override;
     procedure DrawPanel(cv: TCanvas; const r: TRect); override;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); override;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); override;
@@ -298,6 +301,27 @@ begin
   cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption) div 2;
   cy := (r.Top + r.Bottom) div 2 - cv.TextHeight div 2;
   cv.DrawText(cx, cy, caption, clBlack);
+end;
+
+procedure TSystem7Theme.DrawFocusRing(cv: TCanvas; const r: TRect);
+var
+  fr: TRect;
+  x, y: LongInt;
+begin
+  { a dotted rectangle inset inside the control, the keyboard-focus marker }
+  fr := Inset(r, 3);
+  x := fr.Left;
+  while x < fr.Right do begin
+    cv.HLine(x, x, fr.Top, clBlack);
+    cv.HLine(x, x, fr.Bottom - 1, clBlack);
+    x := x + 2;
+  end;
+  y := fr.Top;
+  while y < fr.Bottom do begin
+    cv.VLine(fr.Left, y, y, clBlack);
+    cv.VLine(fr.Right - 1, y, y, clBlack);
+    y := y + 2;
+  end;
 end;
 
 procedure TSystem7Theme.DrawPanel(cv: TCanvas; const r: TRect);

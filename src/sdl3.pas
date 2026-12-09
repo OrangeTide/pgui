@@ -238,6 +238,11 @@ const
   SDL_SCANCODE_LEFT      = 80;
   SDL_SCANCODE_DOWN      = 81;
   SDL_SCANCODE_UP        = 82;
+  { key modifier mask bits, as reported in a keyboard event's Mods }
+  SDL_KMOD_LSHIFT        = $0001;
+  SDL_KMOD_RSHIFT        = $0002;
+  SDL_KMOD_SHIFT         = SDL_KMOD_LSHIFT or SDL_KMOD_RSHIFT;
+
   SDL_SCANCODE_LCTRL     = 224;
   SDL_SCANCODE_LSHIFT    = 225;
   SDL_SCANCODE_LALT      = 226;

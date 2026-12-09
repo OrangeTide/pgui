@@ -125,12 +125,15 @@ Core, no SDL, no OS:
   key handlers. `TWindow` is the top-level widget: it draws the chrome through
   `TTheme`, lays a content tree inside the frame, and runs the window's own event
   dispatch with a capture model, handling the close and zoom boxes while the host
-  owns drag-move and resize. `TLabel` and `TButton` are in. `TSlider`,
-  `TItemSlot`, `TItemGrid`, `TTabBar`, `TScrollView`, `TPopupMenu`, drag-and-drop,
-  and keyboard focus are the next widgets to add. The model comes from the game
-  GUI this toolkit grows out of, with LCL naming as inspiration. It draws only
-  through `pgcanvas` and `pgtheme`, so it names no backend; the shell binds it to
-  a host window.
+  owns drag-move and resize. A window also tracks keyboard focus: `Tab` and
+  `Shift-Tab` move it between the widgets that take focus (a widget overrides
+  `AcceptsFocus`; disabled and hidden ones are skipped), the focused control draws
+  a focus ring, and `Space` or `Return` presses a focused button. `TLabel` and
+  `TButton` are in. `TSlider`, `TItemSlot`, `TItemGrid`, `TTabBar`, `TScrollView`,
+  `TPopupMenu`, and drag-and-drop are the next widgets to add. The model comes
+  from the game GUI this toolkit grows out of, with LCL naming as inspiration. It
+  draws only through `pgcanvas` and `pgtheme`, so it names no backend; the shell
+  binds it to a host window.
 - `pgtheme` -- the chrome seam and the System 7 theme. The abstract `TTheme`
   draws from a plain `TWindowChrome` descriptor, not a widget, so it serves both
   backends and is usable before the widget tree exists. It also reports chrome

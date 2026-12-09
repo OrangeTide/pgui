@@ -34,8 +34,8 @@ type
   );
 
   {** One widget-level event, in window pixels. Button is 0 left, 1 middle, 2
-    right. Key is a scancode. Text holds a uiTextInput's characters. Set Handled
-    to stop a wheel event bubbling. }
+    right. Key is a scancode. Text holds a uiTextInput's characters. Shift and
+    Ctrl report the modifier held. Set Handled to stop a wheel event bubbling. }
   TUIEvent = record
     Kind:    TUIEventKind;
     Pos:     TPoint;
@@ -43,9 +43,21 @@ type
     Key:     LongInt;
     Wheel:   LongInt;
     Text:    String;
+    Shift:   Boolean;
     Ctrl:    Boolean;
     Handled: Boolean;
   end;
+
+const
+  { The key codes the widget layer reads from a uiKeyDown, the USB HID usage ids
+    the host reports in Key. Tab moves focus; Space and Return press a focused
+    button. The host seam carries the same values (see pghost). }
+  UIKeyReturn = 40;
+  UIKeyEscape = 41;
+  UIKeyTab    = 43;
+  UIKeySpace  = 44;
+
+type
 
   TWidget = class;
 
@@ -83,6 +95,12 @@ type
     function HitTest(const p: TPoint): TWidget; virtual;
     {** the top-level ancestor (a TWindow for a mounted tree). }
     function Root: TWidget;
+
+    {** whether the widget can take keyboard focus. False in the base; a control
+      like a button overrides it. Traversal also checks Visible and Enabled. }
+    function AcceptsFocus: Boolean; virtual;
+    {** whether this widget is the focus of its window, for a focus ring. }
+    function IsFocused: Boolean;
 
     procedure Paint(cv: TCanvas; theme: TTheme); virtual;  { self then children }
     procedure Draw(cv: TCanvas; theme: TTheme); virtual;   { self only; default none }
@@ -122,6 +140,8 @@ type
     procedure Draw(cv: TCanvas; theme: TTheme); override;
     procedure OnMouseDown(var e: TUIEvent); override;
     procedure OnMouseUp(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    function AcceptsFocus: Boolean; override;
     property Pressed: Boolean read FPressed;
   end;
 
@@ -153,6 +173,9 @@ type
     procedure Paint(cv: TCanvas; theme: TTheme); override;
     {** route one window event to the chrome boxes or the content tree. }
     procedure Dispatch(var e: TUIEvent); reintroduce;
+    {** move keyboard focus to the next focusable widget in tree order, or the
+      previous one when backward, wrapping. Tab and Shift-Tab call this. }
+    procedure FocusNext(backward: Boolean);
     {** the host window resized: take the new pixel size. }
     procedure Resize(w, h: LongInt);
     procedure SetTitle(const s: String);
@@ -257,6 +280,19 @@ begin
   Root := p;
 end;
 
+function TWidget.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := False;
+end;
+
+function TWidget.IsFocused: Boolean;
+var
+  r: TWidget;
+begin
+  r := Root;
+  IsFocused := (r is TWindow) and (TWindow(r).Focus = Self);
+end;
+
 function TWidget.HitTest(const p: TPoint): TWidget;
 var
   i: LongInt;
@@ -319,6 +355,7 @@ end;
 procedure TButton.Draw(cv: TCanvas; theme: TTheme);
 begin
   theme.DrawButton(cv, AbsRect, Caption, FPressed, IsDefault, FEnabled);
+  if FEnabled and IsFocused then theme.DrawFocusRing(cv, AbsRect);
 end;
 
 procedure TButton.OnMouseDown(var e: TUIEvent);
@@ -331,6 +368,20 @@ begin
   FPressed := False;
   if FEnabled and PtInRect(AbsRect, e.Pos) and (OnClick <> nil) then
     OnClick(Self);
+end;
+
+procedure TButton.OnKeyDown(var e: TUIEvent);
+begin
+  { a focused button presses on Space or Return, the keyboard click }
+  if FEnabled and ((e.Key = UIKeySpace) or (e.Key = UIKeyReturn)) then begin
+    e.Handled := True;
+    if OnClick <> nil then OnClick(Self);
+  end;
+end;
+
+function TButton.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
 end;
 
 { ---- TWindow ---- }
@@ -411,6 +462,39 @@ begin
   cv.ClearClip;
 end;
 
+procedure TWindow.FocusNext(backward: Boolean);
+var
+  list: array of TWidget;
+  i, idx, n: LongInt;
+
+  procedure Collect(w: TWidget);
+  var
+    k: LongInt;
+  begin
+    if not w.Visible then exit;   { skip a hidden subtree whole }
+    if (w <> Self) and w.AcceptsFocus and w.Enabled then begin
+      SetLength(list, Length(list) + 1);
+      list[High(list)] := w;
+    end;
+    for k := 0 to w.ChildCount - 1 do Collect(w.Child[k]);
+  end;
+
+begin
+  SetLength(list, 0);
+  Collect(FContent);
+  n := Length(list);
+  if n = 0 then begin FFocus := nil; exit; end;
+  idx := -1;
+  for i := 0 to n - 1 do
+    if list[i] = FFocus then begin idx := i; break; end;
+  if backward then begin
+    if idx <= 0 then idx := n - 1 else Dec(idx);
+  end else begin
+    if (idx < 0) or (idx >= n - 1) then idx := 0 else Inc(idx);
+  end;
+  FFocus := list[idx];
+end;
+
 procedure TWindow.Dispatch(var e: TUIEvent);
 var
   hit: TWidget;
@@ -433,7 +517,9 @@ begin
         hit := FContent.HitTest(e.Pos);
         if (hit <> nil) and (hit <> FContent) then begin
           FCapture := hit;
-          FFocus := hit;
+          { focus follows a click only onto a widget that takes focus, so a
+            click on a label or the backdrop leaves the focus where it was }
+          if hit.AcceptsFocus and hit.Enabled then FFocus := hit;
           hit.OnMouseDown(e);
         end;
       end;
@@ -454,7 +540,11 @@ begin
         end;
       end;
     uiKeyDown:
-      if FFocus <> nil then FFocus.OnKeyDown(e);
+      if e.Key = UIKeyTab then begin
+        FocusNext(e.Shift);
+        e.Handled := True;
+      end else if FFocus <> nil then
+        FFocus.OnKeyDown(e);
   end;
 end;
 

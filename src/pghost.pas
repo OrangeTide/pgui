@@ -48,6 +48,7 @@ type
     Button: LongInt;
     Wheel:  LongInt;
     Key:    LongInt;
+    Shift:  Boolean;        { a shift key was held, for a key event }
     Text:   String;
     W, H:   LongInt;
   end;
