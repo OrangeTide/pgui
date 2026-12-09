@@ -22,9 +22,9 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config fontfind rendertext hostwin menubar widgets \
-        app menuapp clean
+        app menuapp examples clean
 
-all: smoke config fontfind rendertext hostwin menubar widgets app menuapp
+all: smoke config fontfind rendertext hostwin menubar widgets app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -57,10 +57,23 @@ app: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 menuapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/menuapp.pas
 
+# Hand-run examples. Add a name here and drop examples/<name>.pas in to get it.
+# `make examples` builds them all; `make run-<name>` builds and launches one on
+# the caller's DISPLAY (use your own X server, e.g. Xephyr; never screen :0).
+EXAMPLES := hello gallery
+
+examples: $(EXAMPLES:%=example-%)
+
+example-%: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) examples/$*.pas
+
+run-%: example-%
+	$(BUILDDIR)/$*
+
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: smoke config fontfind rendertext hostwin menubar widgets app menuapp
+check: smoke config fontfind rendertext hostwin menubar widgets app menuapp examples
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
 	$(BUILDDIR)/fontfind
@@ -72,6 +85,8 @@ check: smoke config fontfind rendertext hostwin menubar widgets app menuapp
 	xvfb-run -a $(BUILDDIR)/app --shot
 	xvfb-run -a $(BUILDDIR)/menuapp frame --shot
 	xvfb-run -a $(BUILDDIR)/menuapp top --shot
+	xvfb-run -a $(BUILDDIR)/gallery frame --shot
+	xvfb-run -a $(BUILDDIR)/gallery top --shot
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)

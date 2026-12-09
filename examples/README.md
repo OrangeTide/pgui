@@ -1,0 +1,58 @@
+# Examples
+
+Small programs that use PGUI, meant to be run by hand. They are built with the
+project `Makefile` from the repository root.
+
+- `hello.pas` - the smallest real app: one window, a label, and a button. Copy it
+  as the starting point for your own program.
+- `gallery.pas` - a window with the System 7 chrome, labels, buttons, and a menu
+  bar wired through the app. Buttons and menu items open a second window, change a
+  status line, or quit. Pass `frame` or `top` to pick the menu-bar mode, or set
+  `menubar` in the config file.
+
+## Build
+
+```
+make examples          # build every example into build/
+make example-hello     # build just one
+```
+
+## Run
+
+`make run-<name>` builds an example and launches it on your current `DISPLAY`:
+
+```
+make run-hello
+make run-gallery
+make run-gallery top   # args after the goal are ignored; see below for modes
+```
+
+`make run-%` passes no arguments. To run with arguments (a menu mode, say), build
+first and launch the binary directly:
+
+```
+make example-gallery
+DISPLAY=:1 build/gallery top
+```
+
+Use your own X server, not your desktop's screen `:0`. For a throwaway server:
+
+```
+Xephyr -screen 1024x768 :1 &      # GL-accelerated nested server
+# or, headless:
+Xvfb :1 -screen 0 1024x768x24 &
+DISPLAY=:1 build/gallery
+```
+
+A window manager is optional for clicking buttons and menus. It is needed only to
+drag or resize a window, since PGUI hands those to the host window manager through
+a hit test.
+
+## Fonts
+
+The examples let the host find a font on its own, so there is no path to set. To
+force a particular font, set `PGUI_FONT` to a `.ttf` file:
+
+```
+PGUI_FONT=/path/to/Some.ttf build/hello
+```
