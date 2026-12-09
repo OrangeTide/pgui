@@ -142,9 +142,10 @@ Core, no SDL, no OS:
   `ShowAt`: while open the window routes all input to it as a modal, a click or
   the keyboard chooses an item and fires its command, and a click outside or
   `Escape` dismisses it. It reuses the menu item model from `pgmenu`, so a bar and
-  a popup share one model, and draws its panel through the theme. `TSlider`,
-  `TItemSlot`, `TItemGrid`, `TTabBar`, `TScrollView`, and drag-and-drop are the
-  next widgets to add. The model comes from the game GUI this toolkit grows out
+  a popup share one model, and draws its panel through the theme. The widgets
+  still to add, grouped into arcs toward a rich-text area and a Finder-style
+  file window, are planned in `ROADMAP.md`. The model comes from the game GUI
+  this toolkit grows out
   of, with LCL naming as inspiration. It draws only through `pgcanvas` and
   `pgtheme`, so it names no backend; the shell binds it to a host window.
 - `pgtheme` -- the chrome seam and the System 7 theme. The abstract `TTheme`
