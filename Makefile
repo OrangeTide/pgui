@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense
+
+# PGUI build. FreePascal for the toolkit, SDL3 for the native backend, and a
+# small C glue (compiled with CC) for the FreeType font rasterizer.
+# The backend-select flag and install targets are TBD; see DESIGN.md.
+
+FPC      ?= fpc
+CC       ?= cc
+SRCDIR   := src
+CSRCDIR  := csrc
+BUILDDIR := build
+
+# Locate SDL3 and FreeType through pkg-config, so no machine path is baked in.
+SDL_LIBDIR := $(shell pkg-config --variable=libdir sdl3)
+FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
+
+# -Mobjfpc modern mode, -Sh managed strings, -O2 optimise.
+# -Fo adds BUILDDIR to the object search path so a {$L} directive finds the C
+# glue object. -Fl and the rpath point the linker and the built binary at the
+# SDL3 library directory that pkg-config reports.
+FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
+            -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
+
+.PHONY: all check smoke config rendertext hostwin menubar clean
+
+all: smoke config rendertext hostwin menubar
+
+# The FreeType glue object, the native backend's font rasterizer.
+$(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
+	$(CC) -c -O2 -Wall -I$(CSRCDIR) $(FT_CFLAGS) -o $@ $<
+
+smoke: | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/smoke.pas
+
+config: | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/config.pas
+
+rendertext: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/rendertext.pas
+
+hostwin: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/hostwin.pas
+
+menubar: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/menubar.pas
+
+# The binding smoke test needs no display. The others need one; run them under a
+# virtual framebuffer so they work headless. hostwin --shot draws one frame and
+# exits instead of running its event loop.
+check: smoke config rendertext hostwin menubar
+	$(BUILDDIR)/smoke
+	$(BUILDDIR)/config
+	xvfb-run -a $(BUILDDIR)/rendertext
+	xvfb-run -a $(BUILDDIR)/hostwin --shot
+	xvfb-run -a $(BUILDDIR)/menubar frame --shot
+	xvfb-run -a $(BUILDDIR)/menubar top --shot
+
+$(BUILDDIR):
+	mkdir -p $(BUILDDIR)
+
+clean:
+	rm -rf $(BUILDDIR)

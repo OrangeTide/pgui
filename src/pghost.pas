@@ -1,0 +1,101 @@
+{ SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
+unit pghost;
+
+{** The window-host seam.
+
+  TWindowHost is how PGUI opens windows, draws into them, and reads input,
+  without naming a window system. The native backend (pghostsdl) maps each PGUI
+  window onto a real OS window through SDL3. The embedded backend will draw PGUI
+  windows inside a surface a game already owns. The layers above, the chrome and
+  the meta window manager, talk only to this interface, so they do not change
+  between the two.
+
+  A window is named by an opaque TPgWindowId that stays valid for the window's
+  life. Events carry the id of the window they target. Drag-move and resize of a
+  borderless window run through a hit test: the host asks, for a point, whether
+  it falls on the title area or a resize edge, and the OS then performs the move
+  or resize. The chrome supplies that hit test, so the host stays ignorant of
+  where the title bar is. }
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  pgcanvas;
+
+type
+  TPgWindowId = LongWord;   { 0 is "no window" }
+
+  TPgEventKind = (
+    peNone,
+    peQuit,                 { the application was asked to quit }
+    peMouseDown, peMouseUp, peMouseMove, peMouseWheel,
+    peKeyDown, peKeyUp, peTextInput,
+    peWindowResized,        { W, H hold the new size }
+    peWindowClose,          { this window was asked to close }
+    peWindowFocus, peWindowBlur,
+    peWindowExpose          { the window should be redrawn }
+  );
+
+  {** One input or window event, already mapped to the target window. Mouse
+    coordinates are window pixels. Button is 0 left, 1 middle, 2 right. Key is a
+    scancode. Text holds the characters of a peTextInput. }
+  TPgEvent = record
+    Kind:   TPgEventKind;
+    Window: TPgWindowId;
+    X, Y:   LongInt;
+    Button: LongInt;
+    Wheel:  LongInt;
+    Key:    LongInt;
+    Text:   String;
+    W, H:   LongInt;
+  end;
+
+  { What a point in a window means for a borderless move or resize. The chrome
+    returns phDrag over the title area and a phResize value over an edge or
+    corner, phNormal everywhere else. }
+  TPgHitKind = (
+    phNormal, phDrag,
+    phResizeTL, phResizeT, phResizeTR, phResizeR,
+    phResizeBR, phResizeB, phResizeBL, phResizeL
+  );
+
+  {** A chrome-supplied hit test. Given a point and the window size, it returns
+    what that point means. user is the context the chrome registered. }
+  TPgHitTest = function(x, y, w, h: LongInt; user: Pointer): TPgHitKind;
+
+  {** The abstract window host. }
+  TWindowHost = class
+  public
+    {** open a window and return its id, or 0 on failure. }
+    function OpenWindow(const title: String; w, h: LongInt): TPgWindowId; virtual; abstract;
+    procedure CloseWindow(id: TPgWindowId); virtual; abstract;
+
+    {** the canvas that draws into a window, or nil for an unknown id. The host
+      owns it; do not free it. }
+    function CanvasOf(id: TPgWindowId): TCanvas; virtual; abstract;
+
+    procedure SetTitle(id: TPgWindowId; const title: String); virtual; abstract;
+    procedure GetWindowSize(id: TPgWindowId; out w, h: LongInt); virtual; abstract;
+    procedure SetWindowSize(id: TPgWindowId; w, h: LongInt); virtual; abstract;
+    {** move a window's top-left to a screen position, for a pinned bar. }
+    procedure SetWindowPosition(id: TPgWindowId; x, y: LongInt); virtual; abstract;
+
+    {** register the chrome's hit test for a window, for borderless move and
+      resize. Pass nil to clear it. }
+    procedure SetHitTest(id: TPgWindowId; proc: TPgHitTest; user: Pointer); virtual; abstract;
+
+    {** show what has been drawn into a window. }
+    procedure Present(id: TPgWindowId); virtual; abstract;
+
+    {** take the next event. Returns False and leaves ev.Kind peNone when the
+      queue is empty. }
+    function PollEvent(out ev: TPgEvent): Boolean; virtual; abstract;
+
+    function WindowCount: LongInt; virtual; abstract;
+  end;
+
+implementation
+
+end.

@@ -1,0 +1,271 @@
+# PGUI Design
+
+A native, retained-mode GUI toolkit in FreePascal. It grows out of a game GUI
+that drew fake windows over a single canvas, and turns that into a shell that
+opens real OS windows. The same core also runs embedded inside a game, so the
+toolkit serves both cases from one widget tree.
+
+This document records the decisions and the shape of the code. It is the spec,
+not a tutorial. Where a thing is not decided yet it says `TBD`.
+
+## Decisions
+
+These are settled. The rest of the document builds on them.
+
+- **Windowing.** Each top-level PGUI window is a real OS window in the native
+  backend. The host OS window manager places and stacks them.
+- **Decorations.** Client-side. PGUI asks for borderless OS windows and draws
+  the frame, title bar, and resize itself, through `TTheme`. The same chrome
+  code serves the embedded backend, so a window looks identical either way.
+- **Host backend is a seam, chosen at compile time.** `native` opens OS windows
+  through SDL3. `embedded` draws PGUI windows inside a surface the host already
+  owns, with PGUI's own window manager. A game build links only `embedded` and
+  never pulls in OS-window creation.
+- **Rendering.** SDL3's 2D renderer, one `SDL_Renderer` per window. The canvas
+  seam needs only rectangles, lines, text, and 1-bit bitmaps, so there is no
+  reason to carry OpenGL and a loader.
+- **Text.** Scalable antialiased fonts, not a bitmap font. The rasterizer is
+  owned by the backend: FreeType on the native desktop, `stb_truetype` for the
+  embedded game case, both behind one flat C API and one `TFontFace`. PGUI ships
+  one open UI font so text looks the same everywhere.
+- **SDL3 binding, two layers.** A thin raw `external 'SDL3'` binding at the
+  bottom, merged from the jumpboy and chasm sources and extended. A thin
+  optional convenience layer on top.
+- **Object model.** LCL is the inspiration, not a compatibility target. Keep
+  component ownership (an owner frees what it owns). Match LCL class and method
+  names only where a component is genuinely the same thing. Do not force a name
+  that does not fit.
+- **Platforms, first version.** Linux/X11, Windows, macOS. Wayland is a later
+  stretch goal. On Wayland we run as an X11 client for now, which XWayland still
+  supports well.
+- **License.** Multi-licensed: `0BSD OR CC0-1.0 OR Unlicense`. Every source
+  file carries the SPDX line `SPDX-License-Identifier: 0BSD OR CC0-1.0 OR
+  Unlicense` at the top, in a comment appropriate to the file. This is project
+  policy and it overrides the global rule against machine-written license
+  notices.
+
+## Internal Architecture
+
+### Three seams
+
+The core widget tree names no renderer, no chrome, and no window system. Three
+abstract classes carry everything platform-specific, and each has swappable
+implementations.
+
+1. **`TCanvas` -- the drawing seam.** Rectangles, framed rectangles, lines,
+   text, 1-bit bitmaps, and a clip rectangle. The widget tree draws only through
+   this. The SDL3 renderer backs it.
+2. **`TTheme` -- the chrome seam.** Every border, title bar, button face, slot,
+   tab, and scrollbar is drawn here, never by the widget. This is also what
+   draws window decorations, so client-side chrome is just the theme drawing a
+   frame. The System 7 theme is the first one.
+3. **`TWindowHost` -- the window seam.** Creates and destroys host windows,
+   gives each one a canvas, pumps input, and reports window events (resize,
+   close, focus). The native and embedded backends implement it.
+
+The first two seams come straight from the game GUI, which proved them across a
+backend swap, a font swap, a theme swap, and a language port. The third seam is
+new, and it is where the native and embedded cases diverge.
+
+### The two backends
+
+**Native.** One OS window per top-level PGUI window, created borderless through
+SDL3. The host OS window manager owns placement and stacking. PGUI draws the
+frame and handles drag-move and resize with `SDL_SetWindowHitTest`, so the OS WM
+performs the move or resize on a borderless window without PGUI tracking the
+pointer itself. Each window owns one `SDL_Renderer` and one canvas.
+
+**Embedded.** One host surface, supplied by the game. PGUI runs its own window
+manager inside that surface: it draws, moves, stacks, and focuses PGUI windows
+the way the original game GUI did. The game supplies the canvas and feeds input
+events in. This is a compile-time backend, so a game ships the widget core, the
+theme, and the embedded host, and nothing that opens an OS window.
+
+The API a caller writes against is nearly identical across the two. Opening a
+window, adding widgets, and reading events look the same. Only the host object
+differs, and the build picks it.
+
+### The meta-window-manager
+
+The name is real in the embedded backend, where PGUI genuinely manages window
+geometry and z-order inside one surface. In the native backend the OS WM owns
+geometry, so the meta-WM layer is thin. There it owns the application-wide set
+of windows, picks the menu-bar mode at startup, routes the menu bar to the
+active window, and runs the shared event pump across every window.
+
+### Module layout
+
+Core, no SDL, no OS:
+
+- `pgcanvas` -- the drawing seam. The abstract `TCanvas`, the geometry types
+  (`TColor`, `TPoint`, `TRect`), the geometry helpers, and the colour constants.
+- `pgui` -- widget core. `TWidget`, `TWindow`, `TLabel`, `TButton`, `TSlider`,
+  `TItemSlot`, `TItemGrid`, `TTabBar`, `TScrollView`, `TPopupMenu`, the abstract
+  `TTheme`, drag-and-drop, and the component-ownership model.
+- `pgtheme` -- the chrome seam and the System 7 theme. The abstract `TTheme`
+  draws from a plain `TWindowChrome` descriptor, not a widget, so it serves both
+  backends and is usable before the widget tree exists. It also reports chrome
+  geometry (title bar, close and zoom boxes, resize margin), which the host turns
+  into the client-side hit test. `TWindowFlag`/`TWindowFlags` live here too; the
+  window widget reuses them.
+- `pgmenu` -- the menu bar: the model (`TMenuBar`, `TMenu`, `TMenuItem`) and a
+  `TMenuView` that lays the bar out, draws it through `TTheme`, hit-tests the
+  pointer, and reports the command an item fires. The view is mode-agnostic: it
+  draws the bar and a dropped panel onto one canvas, and the shell decides which
+  window hosts it. The `TTheme` menu methods (`DrawMenuBar`, `DrawMenuTitle`,
+  `DrawMenuPanel`, `DrawMenuItem`, and the `MenuBarHeight`/`MenuItemHeight`
+  metrics) keep the look in the theme.
+- `pgconfig` -- the gitconfig-style settings reader. `TPgConfig` parses
+  [section] and [section "subsection"] headers, key = value lines, repeated keys,
+  and # or ; comments (whole-line and inline). Section and key names compare
+  case-insensitively, subsections exactly. It finds the file under XDG, expands a
+  leading ~ and $VAR in path values, and falls back from a specific section to
+  the general one. The file is optional: every lookup returns its default when
+  the file or key is absent.
+
+Window host seam:
+
+- `pghost` -- abstract `TWindowHost` and the event types it reports.
+- `pghostsdl` -- native backend over SDL3.
+- `pghostembed` -- embedded backend, PGUI's own window manager.
+
+SDL3 and canvas (native build only):
+
+- `sdl3` -- thin raw binding.
+- `sdl3util` -- thin convenience layer over `sdl3`.
+- `pgcanvassdl` -- `TCanvas` over `SDL_Renderer`, with a per-glyph texture cache.
+
+### Text
+
+The font rasterizer is owned by the host backend, so each backend brings the
+scheme that fits its environment. Both schemes expose one flat C API
+(`csrc/pgfont.h`), which `pgfont` binds once as `TFontFace`. The canvas owns the
+glyph atlas and the compositing and does not care which rasterizer is behind the
+face. Only one glue links per build.
+
+- Native backend: FreeType, through `csrc/pgfont_ft.c` and `pgfontnative`, which
+  links the glue object and `libfreetype`. Hinted, antialiased, DPI-ready.
+- Embedded backend: `stb_truetype.h`, through its own glue, for a game that
+  wants no external font dependency. Not built yet.
+
+PGUI ships one open UI font under `assets/fonts` (DejaVu Sans by default,
+swappable), so every platform renders the same text without font discovery. The
+old 1-bit bitmap font is dropped.
+
+The native backend masks the FPU exceptions at init (`SetExceptionMask`), since
+SDL and the graphics drivers do floating point that FPC would otherwise trap.
+
+## Menu Bar Modes
+
+The menu bar mode is a startup option, read from config. Three values.
+
+- `frame`. The menu bar draws inside each window's chrome, below the title bar.
+  This is the normal mode on Windows and on Linux desktops that do not export a
+  global menu.
+- `top`. A dedicated menu bar runs across the top. In the native backend PGUI
+  owns it as a separate borderless window pinned to the top of the screen, and
+  it reflects the active window's menus. This is the classic Macintosh layout.
+- `auto`. Pick the mode from the platform. macOS gets `top` and will later map
+  to the real system menu bar. A Linux desktop that advertises the global-menu
+  service gets `top` and will later export its menus to the panel. Everything
+  else gets `frame`.
+
+For the first version, `auto` resolves to `frame` everywhere except where
+forced, and `top` draws PGUI's own bar rather than integrating with a system
+bar. Drawing our own top bar means the `top` mode is testable under Xephyr
+without a global-menu panel and without macOS. The macOS system-bar integration
+and the Linux global-menu export over DBus are both deferred.
+
+## Config Format
+
+A gitconfig-style reader, merged from the two sketches in `REF/`. From
+`gitcfg.pas`: section and subsection headers, `key = value` lines, repeated keys,
+`#` and `;` comments, case-insensitive section and key names, exact-match
+subsections. From `mdconfig.pas`: XDG directory discovery, a leading `~` and
+`$VAR` expansion in values, and a lookup that falls back from a specific section
+to a general one.
+
+Config lives at `$XDG_CONFIG_HOME/pgui/config` (default
+`~/.config/pgui/config`). It is optional. Every lookup returns its default when
+the file or key is absent.
+
+The settings PGUI itself reads at startup, in the `[pgui]` section:
+
+```
+[pgui]
+    menubar = frame      ; frame | top | auto
+    theme   = system7
+```
+
+`TBD`: whether per-application or per-window subsections override `[pgui]`, and
+the full key list, settle as the shell grows.
+
+## Install Modes
+
+PGUI installs three ways, selected at build time by a `PREFIX`.
+
+- **Global.** `PREFIX=/usr/local`, units and the shared pieces under the system
+  tree.
+- **User.** `PREFIX=~/.local`, the same layout under the user's home.
+- **Vendored.** Copied into a project's source tree and built with it, no
+  install step. This is how a game consumes the embedded backend.
+
+## Build
+
+FreePascal and GNU Make. The version string derives from the git tag. A build
+flag selects the host backend, so the native shell and an embedded game build
+from the same core without touching the widget code. SDL3 is a dependency of the
+native backend only.
+
+`TBD`: exact target names and the backend flag spelling.
+
+## First Milestone
+
+One window with a menu bar, on the native backend, Linux/X11. It proves the
+window seam and the chrome before any more widgets go on top. Done when:
+
+1. The native backend opens one borderless OS window through SDL3.
+2. PGUI draws the System 7 frame: title bar, close box, zoom box, grow box.
+3. Drag-move and resize work through the hit-test path.
+4. A menu bar renders in both `frame` and `top` modes, and `top` is testable
+   under Xephyr.
+5. At least one menu drops down, and selecting an item delivers an event the
+   host reads.
+6. Config read at startup picks the menu-bar mode and the theme.
+7. It builds with FPC and SDL3 and runs under Xephyr.
+
+Status. Items 1, 2, 4, 5, and 6 are in and verified from headless runs: the
+`hostwin` test draws the System 7 frame, the `menubar` test drops a menu and
+fires a command in both `frame` and `top` modes, and it now reads `pgconfig` at
+startup to pick the mode and theme (an explicit `frame`/`top` argument overrides
+the file, which the check and a quick Xephyr run use). Item 3's hit-test routing
+is verified interactively under Xvfb with icewm: the title bar and every resize
+edge and corner are consumed by SDL for move and resize, while content presses
+reach the app. The windows render live and the menu opens, highlights on hover,
+and fires a command from a real pointer. The one piece a synthetic pointer cannot
+drive is the window physically relocating: icewm's interactive move follows real
+pointer motion, not warps, so the final move and resize want a hands-on check
+with a real mouse. The `top`
+mode draws PGUI's own strip pinned to the top and grows it to hold a dropped
+panel, since one window cannot float a panel over a desktop; a separate popup
+window and the global-menu integrations are deferred.
+
+## Non-Goals
+
+For the first version. None of these is rejected forever; each is out of scope
+now.
+
+- Wayland-native support. We run under XWayland.
+- Native OS decorations. All chrome is client-side.
+- A published-property model and a form-description format for a visual
+  designer. This is the heaviest part of LCL and it is not in.
+- LCL drop-in compatibility.
+- The embedded backend and its `stb_truetype` font scheme. Native backend first.
+- Global-menu integration with the macOS system bar or the Linux DBus app-menu.
+  `top` mode draws PGUI's own bar for now.
+
+## Open Questions
+
+- **Config subsections.** Whether `[pgui "app"]` or a per-window subsection
+  overrides `[pgui]`, and the final key list.
+- **Build flags.** The backend-select define and the Make target names.

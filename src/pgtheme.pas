@@ -1,0 +1,345 @@
+{ SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
+unit pgtheme;
+
+{** The chrome seam, and the System 7 theme.
+
+  A theme draws every border, title bar, button face, and the rest, so the
+  widget tree never draws chrome itself. It draws only through TCanvas, so it is
+  renderer-neutral. The same theme draws a window whether the window is a real OS
+  window (native backend) or a drawn-in-surface window (embedded backend),
+  because it works from a plain TWindowChrome descriptor, not from a widget or a
+  window system.
+
+  For client-side decorations the theme also reports geometry: where the title
+  bar and the close and zoom boxes sit, and how wide the resize grab is. The host
+  turns that geometry into the hit test that drives drag-move and resize, so the
+  theme stays the single source of truth for where the chrome's parts are.
+
+  A window draws at its own origin. Each native window is its own surface
+  starting at (0,0), so the descriptor carries only a size, not a position, and
+  there is no drop shadow: the OS compositor owns that. }
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  pgcanvas;
+
+type
+  TWindowFlag  = (wfClose, wfZoom, wfGrow, wfDrag);
+  TWindowFlags = set of TWindowFlag;
+
+  {** What a theme needs to draw a window's chrome. W and H are the window size;
+    the chrome is drawn from (0,0). }
+  TWindowChrome = record
+    W, H:   LongInt;
+    Title:  String;
+    Flags:  TWindowFlags;
+    Active: Boolean;
+  end;
+
+  {** The abstract theme. The Draw methods paint; the Rect methods report where
+    parts sit, for hit testing and layout. }
+  TTheme = class
+  public
+    function TitleBarHeight: LongInt; virtual; abstract;
+    function BorderWidth: LongInt; virtual; abstract;
+    { grab width of a resize edge, in pixels }
+    function ResizeMargin: LongInt; virtual; abstract;
+    { height of the menu bar strip }
+    function MenuBarHeight: LongInt; virtual; abstract;
+    { height of one regular item row in a dropped menu }
+    function MenuItemHeight: LongInt; virtual; abstract;
+
+    procedure DrawWindow(cv: TCanvas; const wc: TWindowChrome); virtual; abstract;
+
+    { ---- menu bar ---- }
+    { the bar strip across r }
+    procedure DrawMenuBar(cv: TCanvas; const r: TRect); virtual; abstract;
+    { a title in the bar; open is true while its menu is dropped }
+    procedure DrawMenuTitle(cv: TCanvas; const r: TRect; const caption: String;
+                            open: Boolean); virtual; abstract;
+    { the floating box a dropped menu draws its items in }
+    procedure DrawMenuPanel(cv: TCanvas; const r: TRect); virtual; abstract;
+    { one item row; a separator draws a divider and ignores caption }
+    procedure DrawMenuItem(cv: TCanvas; const r: TRect; const caption: String;
+                           enabled, highlighted, separator: Boolean); virtual; abstract;
+
+    procedure DrawButton(cv: TCanvas; const r: TRect; const caption: String;
+                         pressed, isDefault, enabled: Boolean); virtual; abstract;
+    procedure DrawPanel(cv: TCanvas; const r: TRect); virtual; abstract;
+    procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); virtual; abstract;
+    procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); virtual; abstract;
+    procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); virtual; abstract;
+
+    { ---- geometry, derived from a chrome descriptor ---- }
+    { the title bar strip across the top }
+    function TitleBarRect(const wc: TWindowChrome): TRect; virtual;
+    { the content area below the title bar, inside the border }
+    function ContentRect(const wc: TWindowChrome): TRect; virtual;
+    { the close box, or an empty rect when the window has no close box }
+    function CloseBoxRect(const wc: TWindowChrome): TRect; virtual;
+    { the zoom box, or an empty rect when the window has no zoom box }
+    function ZoomBoxRect(const wc: TWindowChrome): TRect; virtual;
+  end;
+
+  {** The System 7 theme: white windows, a lined title bar with racing stripes
+    when active, square boxes with a black outline. }
+  TSystem7Theme = class(TTheme)
+  public
+    function TitleBarHeight: LongInt; override;
+    function BorderWidth: LongInt; override;
+    function ResizeMargin: LongInt; override;
+    function MenuBarHeight: LongInt; override;
+    function MenuItemHeight: LongInt; override;
+    procedure DrawWindow(cv: TCanvas; const wc: TWindowChrome); override;
+    procedure DrawMenuBar(cv: TCanvas; const r: TRect); override;
+    procedure DrawMenuTitle(cv: TCanvas; const r: TRect; const caption: String;
+                            open: Boolean); override;
+    procedure DrawMenuPanel(cv: TCanvas; const r: TRect); override;
+    procedure DrawMenuItem(cv: TCanvas; const r: TRect; const caption: String;
+                           enabled, highlighted, separator: Boolean); override;
+    procedure DrawButton(cv: TCanvas; const r: TRect; const caption: String;
+                         pressed, isDefault, enabled: Boolean); override;
+    procedure DrawPanel(cv: TCanvas; const r: TRect); override;
+    procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); override;
+    procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); override;
+    procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); override;
+    function CloseBoxRect(const wc: TWindowChrome): TRect; override;
+    function ZoomBoxRect(const wc: TWindowChrome): TRect; override;
+  end;
+
+implementation
+
+{ ---- TTheme geometry defaults ---- }
+
+function TTheme.TitleBarRect(const wc: TWindowChrome): TRect;
+begin
+  TitleBarRect := Rect(0, 0, wc.W, TitleBarHeight);
+end;
+
+function TTheme.ContentRect(const wc: TWindowChrome): TRect;
+begin
+  ContentRect := Rect(BorderWidth, TitleBarHeight + 1,
+                      wc.W - BorderWidth, wc.H - BorderWidth);
+end;
+
+function TTheme.CloseBoxRect(const wc: TWindowChrome): TRect;
+begin
+  CloseBoxRect := Rect(0, 0, 0, 0);
+end;
+
+function TTheme.ZoomBoxRect(const wc: TWindowChrome): TRect;
+begin
+  ZoomBoxRect := Rect(0, 0, 0, 0);
+end;
+
+{ ---- TSystem7Theme ---- }
+
+function TSystem7Theme.TitleBarHeight: LongInt;
+begin
+  TitleBarHeight := 24;
+end;
+
+function TSystem7Theme.BorderWidth: LongInt;
+begin
+  BorderWidth := 2;
+end;
+
+function TSystem7Theme.ResizeMargin: LongInt;
+begin
+  ResizeMargin := 5;
+end;
+
+function TSystem7Theme.MenuBarHeight: LongInt;
+begin
+  MenuBarHeight := 20;
+end;
+
+function TSystem7Theme.MenuItemHeight: LongInt;
+begin
+  MenuItemHeight := 18;
+end;
+
+function TSystem7Theme.CloseBoxRect(const wc: TWindowChrome): TRect;
+begin
+  if wfClose in wc.Flags then
+    CloseBoxRect := Rect(6, 6, 18, 18)
+  else
+    CloseBoxRect := Rect(0, 0, 0, 0);
+end;
+
+function TSystem7Theme.ZoomBoxRect(const wc: TWindowChrome): TRect;
+begin
+  if wfZoom in wc.Flags then
+    ZoomBoxRect := Rect(wc.W - 18, 6, wc.W - 6, 18)
+  else
+    ZoomBoxRect := Rect(0, 0, 0, 0);
+end;
+
+procedure TSystem7Theme.DrawWindow(cv: TCanvas; const wc: TWindowChrome);
+var
+  tb, cb, zb, gb: TRect;
+  cx, tw, i, yy: LongInt;
+begin
+  { body and outer frame }
+  cv.FillRect(Rect(0, 0, wc.W, wc.H), clWhite);
+  cv.FrameRect(Rect(0, 0, wc.W, wc.H), clBlack);
+
+  { title bar }
+  tb := Rect(0, 0, wc.W, TitleBarHeight);
+  cv.FillRect(tb, clWhite);
+  cv.HLine(0, wc.W - 1, TitleBarHeight, clBlack);
+
+  { racing stripes when the window is active }
+  if wc.Active then begin
+    i := 0;
+    yy := tb.Top + 5;
+    while i < 6 do begin
+      cv.HLine(tb.Left + 22, tb.Right - 22, yy, clBlack);
+      yy := yy + 2;
+      Inc(i);
+    end;
+  end;
+
+  { title text on a knockout, so the stripes do not run through it }
+  tw := cv.TextWidth(wc.Title);
+  cx := (wc.W - tw) div 2;
+  cv.FillRect(Rect(cx - 6, tb.Top + 3, cx + tw + 6, TitleBarHeight - 4), clWhite);
+  cv.DrawText(cx, tb.Top + (TitleBarHeight - cv.TextHeight) div 2, wc.Title, clBlack);
+
+  { close box }
+  if wfClose in wc.Flags then begin
+    cb := CloseBoxRect(wc);
+    cv.FillRect(cb, clWhite);
+    cv.FrameRect(cb, clBlack);
+  end;
+
+  { zoom box, a small square nested in a larger one }
+  if wfZoom in wc.Flags then begin
+    zb := ZoomBoxRect(wc);
+    cv.FillRect(zb, clWhite);
+    cv.FrameRect(zb, clBlack);
+    cv.FrameRect(Rect(zb.Left + 2, zb.Top + 2, zb.Left + 7, zb.Top + 7), clBlack);
+  end;
+
+  { grow box in the bottom-right corner }
+  if wfGrow in wc.Flags then begin
+    gb := Rect(wc.W - 16, wc.H - 16, wc.W, wc.H);
+    cv.FillRect(gb, clWhite);
+    cv.FrameRect(gb, clBlack);
+    for i := 0 to 2 do
+      cv.FillRect(Rect(gb.Right - 5 - i * 4, gb.Bottom - 5 - i * 4,
+                       gb.Right - 3 - i * 4, gb.Bottom - 3 - i * 4), clDkGray);
+  end;
+end;
+
+{ ---- menu bar ---- }
+
+procedure TSystem7Theme.DrawMenuBar(cv: TCanvas; const r: TRect);
+begin
+  cv.FillRect(r, clWhite);
+  cv.HLine(r.Left, r.Right - 1, r.Bottom - 1, clBlack);
+end;
+
+procedure TSystem7Theme.DrawMenuTitle(cv: TCanvas; const r: TRect;
+  const caption: String; open: Boolean);
+var
+  tx: LongInt;
+begin
+  tx := r.Left + (RectW(r) - cv.TextWidth(caption)) div 2;
+  if open then begin
+    { inverted: black field, white text, the classic pulled-down look }
+    cv.FillRect(r, clBlack);
+    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clWhite);
+  end else
+    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clBlack);
+end;
+
+procedure TSystem7Theme.DrawMenuPanel(cv: TCanvas; const r: TRect);
+begin
+  { white box with a black frame, plus a one-pixel drop shadow on the right and
+    bottom so it reads as floating over the content }
+  cv.HLine(r.Left + 2, r.Right, r.Bottom, clDkGray);
+  cv.VLine(r.Right, r.Top + 2, r.Bottom, clDkGray);
+  cv.FillRect(r, clWhite);
+  cv.FrameRect(r, clBlack);
+end;
+
+procedure TSystem7Theme.DrawMenuItem(cv: TCanvas; const r: TRect;
+  const caption: String; enabled, highlighted, separator: Boolean);
+var
+  midY: LongInt;
+begin
+  if separator then begin
+    midY := (r.Top + r.Bottom) div 2;
+    cv.HLine(r.Left + 2, r.Right - 3, midY, clGray);
+    exit;
+  end;
+  if highlighted and enabled then begin
+    cv.FillRect(r, clBlack);
+    cv.DrawText(r.Left + 14, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clWhite);
+  end else if enabled then
+    cv.DrawText(r.Left + 14, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clBlack)
+  else
+    cv.DrawText(r.Left + 14, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clGray);
+end;
+
+procedure TSystem7Theme.DrawButton(cv: TCanvas; const r: TRect; const caption: String;
+  pressed, isDefault, enabled: Boolean);
+var
+  cx, cy: LongInt;
+begin
+  if isDefault then
+    cv.FrameRect(Rect(r.Left - 3, r.Top - 3, r.Right + 3, r.Bottom + 3), clBlack);
+  if pressed then cv.FillRect(r, clLtGray) else cv.FillRect(r, clWhite);
+  cv.FrameRect(r, clBlack);
+  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption) div 2;
+  cy := (r.Top + r.Bottom) div 2 - cv.TextHeight div 2;
+  cv.DrawText(cx, cy, caption, clBlack);
+end;
+
+procedure TSystem7Theme.DrawPanel(cv: TCanvas; const r: TRect);
+begin
+  cv.FillRect(r, clLtGray);
+  cv.FrameRect(r, clBlack);
+end;
+
+procedure TSystem7Theme.DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean);
+begin
+  cv.FillRect(r, clParch);
+  { engraved look: dark top and left, light bottom and right }
+  cv.HLine(r.Left, r.Right - 1, r.Top, clDkGray);
+  cv.VLine(r.Left, r.Top, r.Bottom - 1, clDkGray);
+  cv.HLine(r.Left, r.Right - 1, r.Bottom - 1, clGray);
+  cv.VLine(r.Right - 1, r.Top, r.Bottom - 1, clGray);
+end;
+
+procedure TSystem7Theme.DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean);
+var
+  cx: LongInt;
+begin
+  if active then cv.FillRect(r, clWhite) else cv.FillRect(r, clLtGray);
+  cv.FrameRect(r, clBlack);
+  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption) div 2;
+  cv.DrawText(cx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clBlack);
+end;
+
+procedure TSystem7Theme.DrawScrollbar(cv: TCanvas; const bar, thumb: TRect);
+var
+  up, dn: TRect;
+begin
+  cv.FillRect(bar, clLtGray);
+  cv.FrameRect(bar, clBlack);
+  up := Rect(bar.Left, bar.Top, bar.Right, bar.Top + 16);
+  dn := Rect(bar.Left, bar.Bottom - 16, bar.Right, bar.Bottom);
+  cv.FillRect(up, clWhite); cv.FrameRect(up, clBlack);
+  cv.FillRect(dn, clWhite); cv.FrameRect(dn, clBlack);
+  cv.FillRect(Rect(up.Left + 5, up.Top + 6, up.Right - 5, up.Top + 9), clDkGray);
+  cv.FillRect(Rect(dn.Left + 5, dn.Bottom - 9, dn.Right - 5, dn.Bottom - 6), clDkGray);
+  cv.FillRect(thumb, clWhite);
+  cv.FrameRect(thumb, clBlack);
+end;
+
+end.

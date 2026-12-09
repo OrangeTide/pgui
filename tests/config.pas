@@ -1,0 +1,134 @@
+{ SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
+program config;
+
+{** The config reader test. Writes a gitconfig-style file, loads it, and checks
+  the merged features: sections and quoted subsections, repeated keys, comments,
+  case-insensitive names, specific-to-general fallback, default values, and path
+  expansion. Needs no display. Exits non-zero on the first failed check. }
+
+{$mode objfpc}{$H+}
+
+uses
+  SysUtils, pgconfig;
+
+var
+  failures: LongInt = 0;
+
+procedure Check(const what, got, want: String);
+begin
+  if got = want then
+    WriteLn('ok   ', what, ' = "', got, '"')
+  else begin
+    WriteLn('FAIL ', what, ' = "', got, '" want "', want, '"');
+    Inc(failures);
+  end;
+end;
+
+procedure CheckInt(const what: String; got, want: LongInt);
+begin
+  if got = want then
+    WriteLn('ok   ', what, ' = ', got)
+  else begin
+    WriteLn('FAIL ', what, ' = ', got, ' want ', want);
+    Inc(failures);
+  end;
+end;
+
+const
+  Sample =
+    '# PGUI config, a sample for the test'          + LineEnding +
+    '[pgui]'                                        + LineEnding +
+    '    menubar = top      ; frame | top | auto'   + LineEnding +
+    '    theme   = system7'                         + LineEnding +
+    ''                                              + LineEnding +
+    '[font]'                                        + LineEnding +
+    '    path = ~/.fonts/ui.ttf'                    + LineEnding +
+    '    size = 14'                                 + LineEnding +
+    ''                                              + LineEnding +
+    '; a repeated key gives a multi-valued key'     + LineEnding +
+    '[recent]'                                      + LineEnding +
+    '    file = one.txt'                            + LineEnding +
+    '    file = two.txt'                            + LineEnding +
+    ''                                              + LineEnding +
+    '[window "editor"]'                             + LineEnding +
+    '    menubar = frame'                           + LineEnding +
+    '[window "palette"]'                            + LineEnding +
+    '    width = 180'                               + LineEnding;
+
+var
+  cfg: TPgConfig;
+  path: String;
+  vals: TStrArr;
+  subs: TStrArr;
+  f: Text;
+begin
+  path := 'build/test-config';
+  Assign(f, path);
+  Rewrite(f);
+  Write(f, Sample);
+  Close(f);
+
+  cfg := TPgConfig.CreateFromFile(path);
+  CheckInt('loaded', Ord(cfg.Loaded), Ord(True));
+
+  { plain keys in [pgui] }
+  Check('pgui.menubar', cfg.Get('pgui', '', 'menubar', 'frame'), 'top');
+  Check('pgui.theme', cfg.Get('pgui', '', 'theme', 'system7'), 'system7');
+
+  { case-insensitive section and key names }
+  Check('PGUI.MenuBar (case)', cfg.Get('PGUI', '', 'MenuBar', 'x'), 'top');
+
+  { a missing key falls to the default }
+  Check('pgui.missing', cfg.Get('pgui', '', 'nosuch', 'fallback'), 'fallback');
+
+  { a repeated key is multi-valued }
+  vals := cfg.GetValues('recent', '', 'file');
+  CheckInt('recent.file count', Length(vals), 2);
+  if Length(vals) = 2 then begin
+    Check('recent.file[0]', vals[0], 'one.txt');
+    Check('recent.file[1]', vals[1], 'two.txt');
+  end;
+
+  { quoted subsections, matched exactly }
+  Check('window editor menubar', cfg.Get('window', 'editor', 'menubar', '?'), 'frame');
+  Check('window palette width', cfg.Get('window', 'palette', 'width', '?'), '180');
+
+  { fallback: the subsection has no theme, so fall to [pgui] }
+  Check('window editor theme fallback',
+        cfg.GetFallback('pgui', 'editor', 'theme', 'none'), 'system7');
+  { fallback: the subsection has the key, so use it over the general one }
+  Check('window editor menubar (specific wins)',
+        cfg.GetFallback('window', 'editor', 'menubar', 'none'), 'frame');
+
+  { distinct subsections under a section }
+  subs := cfg.Subsections('window');
+  CheckInt('window subsection count', Length(subs), 2);
+
+  { a path value expands a leading ~ to the home directory }
+  Check('font.path expands ~',
+        cfg.GetPath('font', '', 'path', ''),
+        IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.fonts/ui.ttf');
+  { and expands $VAR, bare or brace-wrapped, using HOME which is already set }
+  Check('expand $VAR',
+        PgExpandPath('$HOME/x'),
+        GetEnvironmentVariable('HOME') + '/x');
+  Check('expand brace-wrapped VAR',
+        PgExpandPath('${HOME}/y'),
+        GetEnvironmentVariable('HOME') + '/y');
+
+  cfg.Free;
+
+  { a missing file is not an error; every lookup returns the default }
+  cfg := TPgConfig.CreateFromFile('build/does-not-exist');
+  CheckInt('missing file not loaded', Ord(cfg.Loaded), Ord(False));
+  Check('missing file default', cfg.Get('pgui', '', 'menubar', 'frame'), 'frame');
+  cfg.Free;
+
+  if failures = 0 then begin
+    WriteLn('ok');
+    Halt(0);
+  end else begin
+    WriteLn(failures, ' check(s) failed');
+    Halt(1);
+  end;
+end.
