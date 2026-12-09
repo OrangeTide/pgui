@@ -69,6 +69,8 @@ type
     FStripDirty: Boolean;
     FStripW:   LongInt;       { the strip's width }
     FActive:   TAppWindow;    { whose menu the strip shows, or nil }
+    FMenuFocusWin: TAppWindow; { whose menu bar holds the app keyboard focus, or
+                                 nil when focus is on a window's widgets }
     function Find(id: TPgWindowId): TAppWindow;
     function FindByWin(w: TWindow): TAppWindow;
     procedure HandleEvent(const e: TPgEvent);
@@ -83,6 +85,7 @@ type
     function MapMenuKey(scancode: LongInt): TMenuKey;
     function MenuKeyDown(scancode: LongInt): Boolean;
     function FrameMenuKey(aw: TAppWindow; scancode: LongInt): Boolean;
+    procedure SyncMenuFocus(aw: TAppWindow; menuActive: Boolean);
     procedure PaintStrip;
   public
     constructor Create(host: TWindowHost; theme: TTheme);
@@ -231,6 +234,7 @@ begin
   FStripDirty := False;
   FStripW := 640;
   FActive := nil;
+  FMenuFocusWin := nil;
 end;
 
 destructor TApp.Destroy;
@@ -407,7 +411,17 @@ begin
         if (FMenuMode = mmTop) and (aw <> FActive) then SetActiveMenu(aw);
       end;
     peWindowBlur:
-      begin aw.FWin.Active := False; aw.FDirty := True; end;
+      begin
+        aw.FWin.Active := False;
+        aw.FDirty := True;
+        { leaving a frame-mode window drops any keyboard focus its bar held, so
+          the next window does not inherit an open menu. }
+        if (FMenuMode = mmFrame) and (aw.FView <> nil) and aw.FView.KbdActive then
+        begin
+          aw.FView.KbdDeactivate;
+          SyncMenuFocus(aw, False);
+        end;
+      end;
   else
     if ToUI(e, ue) then begin
       { the menu bar sees mouse events first; if it consumes one, the content
@@ -496,6 +510,9 @@ begin
     FStripView.SetBar(nil);
   FitStrip;
   FStripDirty := True;
+  { SetBar dropped any keyboard focus the bar held, so give the ring back to
+    whichever window had it suppressed. }
+  SyncMenuFocus(aw, (FStripView <> nil) and FStripView.KbdActive);
 end;
 
 { Grow the strip to hold a dropped panel and shrink it when the menu closes,
@@ -589,17 +606,22 @@ begin
       FStripView.KbdActivate;
     FitStrip;
     FStripDirty := True;
+    SyncMenuFocus(FActive, FStripView.KbdActive);
     MenuKeyDown := True;
     exit;
   end;
-  if not FStripView.KbdActive then exit;
+  if not FStripView.KbdActive then exit;   { menu has no focus: keys pass to widgets }
   mk := MapMenuKey(scancode);
-  if mk = mkPass then exit;   { a stray key while focused: leave it for the window }
-  act := FStripView.KeyDown(mk);
-  if (act = maCommand) and (FActive <> nil) and Assigned(FActive.FWin.OnCommand) then
-    FActive.FWin.OnCommand(FActive.FWin, FStripView.LastCommand);
-  FitStrip;
-  FStripDirty := True;
+  if mk <> mkPass then begin
+    act := FStripView.KeyDown(mk);
+    if (act = maCommand) and (FActive <> nil) and Assigned(FActive.FWin.OnCommand) then
+      FActive.FWin.OnCommand(FActive.FWin, FStripView.LastCommand);
+    FitStrip;
+    FStripDirty := True;
+  end;
+  { the menu holds the focus, so it swallows the key either way; widget focus
+    does not move underneath it. }
+  SyncMenuFocus(FActive, FStripView.KbdActive);
   MenuKeyDown := True;
 end;
 
@@ -619,17 +641,48 @@ begin
     if aw.FView.KbdActive then aw.FView.KbdDeactivate
     else aw.FView.KbdActivate;
     aw.FDirty := True;
+    SyncMenuFocus(aw, aw.FView.KbdActive);
     FrameMenuKey := True;
     exit;
   end;
-  if not aw.FView.KbdActive then exit;
+  if not aw.FView.KbdActive then exit;   { menu has no focus: keys pass to widgets }
   mk := MapMenuKey(scancode);
-  if mk = mkPass then exit;
-  act := aw.FView.KeyDown(mk);
-  if (act = maCommand) and Assigned(aw.FWin.OnCommand) then
-    aw.FWin.OnCommand(aw.FWin, aw.FView.LastCommand);
-  aw.FDirty := True;
+  if mk <> mkPass then begin
+    act := aw.FView.KeyDown(mk);
+    if (act = maCommand) and Assigned(aw.FWin.OnCommand) then
+      aw.FWin.OnCommand(aw.FWin, aw.FView.LastCommand);
+    aw.FDirty := True;
+  end;
+  SyncMenuFocus(aw, aw.FView.KbdActive);
   FrameMenuKey := True;
+end;
+
+{ The application's single focus arbiter. Exactly one owner shows keyboard focus:
+  a window's widgets, or a menu bar. When a bar takes focus this clears its
+  window's focus ring; when the bar gives it up the ring returns to the same
+  widget. aw is the window the bar belongs to (the active window in top mode). }
+procedure TApp.SyncMenuFocus(aw: TAppWindow; menuActive: Boolean);
+begin
+  if menuActive then begin
+    if FMenuFocusWin = aw then exit;
+    { focus moved straight from one window's bar to another's: restore the first }
+    if (FMenuFocusWin <> nil) and (FMenuFocusWin.FWin <> nil) then begin
+      FMenuFocusWin.FWin.FocusVisible := True;
+      FMenuFocusWin.FDirty := True;
+    end;
+    FMenuFocusWin := aw;
+    if (aw <> nil) and (aw.FWin <> nil) then begin
+      aw.FWin.FocusVisible := False;
+      aw.FDirty := True;
+    end;
+  end else begin
+    if FMenuFocusWin = nil then exit;
+    if FMenuFocusWin.FWin <> nil then begin
+      FMenuFocusWin.FWin.FocusVisible := True;
+      FMenuFocusWin.FDirty := True;
+    end;
+    FMenuFocusWin := nil;
+  end;
 end;
 
 procedure TApp.PaintStrip;
@@ -663,6 +716,9 @@ begin
         FActive := nil;
         lostActive := True;
       end;
+      { a window holding the menu focus is gone; drop the arbiter's pointer so it
+        does not touch freed memory. }
+      if FWindows[i] = FMenuFocusWin then FMenuFocusWin := nil;
       FWindows[i].FView.Free;
       FWindows[i].FMenu.Free;
       FWindows[i].FWin.Free;

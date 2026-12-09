@@ -115,6 +115,14 @@ dropped panel overlays its content. The bar reads only an abstract `TMenuKey`, s
 `pgmenu` stays free of any backend's scancodes; the app maps the host key codes
 (`PgKey*` in `pghost`) to it.
 
+One owner shows the keyboard focus at a time. The app is the single arbiter: when
+a bar takes focus it clears the owning window's `FocusVisible`, so the widget
+focus ring hides, and restores it when the bar gives the focus back, leaving the
+focus target itself untouched so the ring returns to the same widget. While a bar
+holds the focus it swallows the keys, so `Tab` does not move widget focus
+underneath an open menu. This holds across windows in top mode, where the strip
+and the focused document are different windows.
+
 ### Module layout
 
 Core, no SDL, no OS:

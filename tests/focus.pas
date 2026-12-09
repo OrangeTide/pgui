@@ -102,6 +102,15 @@ begin
 
   Check(b1.IsFocused and not b2.IsFocused, 'IsFocused tracks the window focus');
 
+  { the focus-ring gate: the shell clears FocusVisible while a menu holds the
+    keyboard focus, hiding the ring without moving the focus target }
+  win.Focus := b1;
+  win.FocusVisible := False;
+  Check(not b1.IsFocused, 'FocusVisible off hides the ring');
+  Check(win.Focus = b1, 'the focus target is unchanged while hidden');
+  win.FocusVisible := True;
+  Check(b1.IsFocused, 'FocusVisible on shows the ring again');
+
   win.Free;
   theme.Free;
 

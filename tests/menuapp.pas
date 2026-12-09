@@ -12,12 +12,17 @@ program menuapp;
 
   Usage: menuapp [frame|top] [--shot]
 
+  The window carries an OK button, so a shot can show that widget focus and menu
+  focus never show at once: Tab rings the button, F10 moves focus to the bar and
+  the ring hides.
+
   With no --shot it runs interactively under Xephyr. In either mode F10 focuses
   the menu bar and the arrows, Enter, and Escape drive its menus from the
-  keyboard. With --shot it sets the label through a command, then drives the bar
-  by keyboard (F10 then Down) to drop a menu before the capture: frame mode saves
-  the window with the menu over its content as build/menuapp.bmp, top mode saves
-  the grown strip as build/menuapp-top.bmp. }
+  keyboard. With --shot it drives the bar by keyboard before each capture. Frame
+  mode writes build/menuapp-focus.bmp (the button ringed, menu idle) and
+  build/menuapp.bmp (the menu dropped, the ring gone). Top mode writes
+  build/menuapp-doc.bmp (the document, its ring gone while the strip has focus)
+  and build/menuapp-top.bmp (the grown strip showing the open menu). }
 
 {$mode objfpc}{$H+}
 
@@ -128,6 +133,9 @@ begin
   end;
   lbl := TLabel.Create(mainWin.Content, 'Pick from File or Edit above.', 8, 8);
   lbl.SetBounds(8, 8, 300, 24);
+  { a focusable control, so a shot can show widget focus and the menu focus not
+    overlapping: Tab rings this button, F10 moves focus to the bar and hides it. }
+  TButton.Create(mainWin.Content, 'OK', 8, 40, 80, 28);
   BuildMenu(mainWin);
 
   if shot then begin
@@ -136,21 +144,35 @@ begin
     { top mode: capture the shared strip, which shows the window's bar. frame
       mode: capture the window, with the bar below its title. }
     if topMode then begin
-      { drive the strip from the keyboard: F10 focuses the bar, Down drops the
-        active window's first menu. The keys go through the real SDL queue and
-        the app pump, so the shot proves the whole keyboard path headless. The
-        drop resizes the strip; the renderer follows a resize a frame late, so
-        pump once more to let the resize settle, then repaint before the read. }
+      { focus the document's OK button first (Tab), so the shot can show its ring
+        vanish once F10 moves the keyboard focus to the strip, even though the two
+        live in different windows. Then F10 focuses the bar and Down drops its
+        first menu. The keys go through the real SDL queue and the app pump, so
+        the shot proves the whole keyboard path headless. The drop resizes the
+        strip; the renderer follows a resize a frame late, so pump once more to
+        let the resize settle, then repaint before the read. }
+      PushKey(theApp.HostId(mainWin), SDL_SCANCODE_TAB);
+      theApp.Pump;
       PushKey(theApp.MenuStripId, SDL_SCANCODE_F10);
       PushKey(theApp.MenuStripId, SDL_SCANCODE_DOWN);
       theApp.Pump;
       theApp.Pump;
       theApp.PaintAll;
+      { the document, whose OK button's ring is now suppressed while the strip
+        holds the keyboard focus. }
+      host.SaveShot(theApp.HostId(mainWin), 'build/menuapp-doc.bmp');
       shotPath := 'build/menuapp-top.bmp';
       shotId := theApp.MenuStripId;
     end else begin
-      { frame mode: drive the window's own bar the same way. The dropped panel
-        overlays the content, so no resize and no second pump is needed. }
+      { frame mode shows the two focus owners in one window. First Tab to focus
+        the OK button and capture it with its ring, the menu idle. }
+      PushKey(theApp.HostId(mainWin), SDL_SCANCODE_TAB);
+      theApp.Pump;
+      theApp.PaintAll;
+      host.SaveShot(theApp.HostId(mainWin), 'build/menuapp-focus.bmp');
+      { then F10 gives the bar the focus and Down drops a menu; the button's ring
+        is suppressed while the menu owns the keyboard. The panel overlays the
+        content, so no resize and no second pump is needed. }
       PushKey(theApp.HostId(mainWin), SDL_SCANCODE_F10);
       PushKey(theApp.HostId(mainWin), SDL_SCANCODE_DOWN);
       theApp.Pump;

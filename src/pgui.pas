@@ -160,6 +160,7 @@ type
     FContent:   TWidget;
     FCapture:   TWidget;
     FFocus:     TWidget;
+    FFocusVisible: Boolean;
     FMenuInset: LongInt;
     FOnClose:   TNotifyProc;
     FOnZoom:    TNotifyProc;
@@ -190,6 +191,11 @@ type
     property Flags:   TWindowFlags read FFlags;
     property Active:  Boolean read FActive write FActive;
     property Focus:   TWidget read FFocus write FFocus;
+    { whether this window's focus ring shows. The shell clears it while a menu
+      bar holds the application's keyboard focus, so only one owner looks focused
+      at a time, and restores it when the menu closes. The focus target itself
+      (Focus) is unchanged, so the ring returns to the same widget. }
+    property FocusVisible: Boolean read FFocusVisible write FFocusVisible;
     { pixels reserved below the title bar for a menu bar the shell draws. }
     property MenuInset: LongInt read FMenuInset write SetMenuInset;
     property OnClose:   TNotifyProc read FOnClose write FOnClose;
@@ -290,7 +296,8 @@ var
   r: TWidget;
 begin
   r := Root;
-  IsFocused := (r is TWindow) and (TWindow(r).Focus = Self);
+  IsFocused := (r is TWindow) and TWindow(r).FocusVisible and
+               (TWindow(r).Focus = Self);
 end;
 
 function TWidget.HitTest(const p: TPoint): TWidget;
@@ -394,6 +401,7 @@ begin
   FTitle := ATitle;
   FFlags := AFlags;
   FActive := True;
+  FFocusVisible := True;
   SetBounds(0, 0, w, h);
   FContent := TWidget.Create(Self);
   UpdateContentBounds;
