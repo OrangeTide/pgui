@@ -12,12 +12,12 @@ program menuapp;
 
   Usage: menuapp [frame|top] [--shot]
 
-  With no --shot it runs interactively under Xephyr. In top mode F10 focuses the
-  shared strip and the arrows, Enter, and Escape drive its menus from the
-  keyboard. With --shot it sets the label through a command and paints; in frame
-  mode it saves the window as build/menuapp.bmp, in top mode it drives the bar by
-  keyboard (F10 then Down) to drop a menu, then saves the strip as
-  build/menuapp-top.bmp. }
+  With no --shot it runs interactively under Xephyr. In either mode F10 focuses
+  the menu bar and the arrows, Enter, and Escape drive its menus from the
+  keyboard. With --shot it sets the label through a command, then drives the bar
+  by keyboard (F10 then Down) to drop a menu before the capture: frame mode saves
+  the window with the menu over its content as build/menuapp.bmp, top mode saves
+  the grown strip as build/menuapp-top.bmp. }
 
 {$mode objfpc}{$H+}
 
@@ -149,6 +149,12 @@ begin
       shotPath := 'build/menuapp-top.bmp';
       shotId := theApp.MenuStripId;
     end else begin
+      { frame mode: drive the window's own bar the same way. The dropped panel
+        overlays the content, so no resize and no second pump is needed. }
+      PushKey(theApp.HostId(mainWin), SDL_SCANCODE_F10);
+      PushKey(theApp.HostId(mainWin), SDL_SCANCODE_DOWN);
+      theApp.Pump;
+      theApp.PaintAll;
       shotPath := 'build/menuapp.bmp';
       shotId := theApp.HostId(mainWin);
     end;

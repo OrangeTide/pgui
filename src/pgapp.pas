@@ -80,7 +80,9 @@ type
     procedure SetActiveMenu(aw: TAppWindow);
     procedure FitStrip;
     function StripHandle(const ue: TUIEvent): Boolean;
+    function MapMenuKey(scancode: LongInt): TMenuKey;
     function MenuKeyDown(scancode: LongInt): Boolean;
+    function FrameMenuKey(aw: TAppWindow; scancode: LongInt): Boolean;
     procedure PaintStrip;
   public
     constructor Create(host: TWindowHost; theme: TTheme);
@@ -386,6 +388,10 @@ begin
     once focused it swallows the navigation keys before the content tree. }
   if (FMenuMode = mmTop) and (e.Kind = peKeyDown) and MenuKeyDown(e.Key) then
     exit;
+  { frame mode: the window's own bar takes the keyboard the same way, F10 to
+    focus it, before the keys reach the content tree. }
+  if (FMenuMode = mmFrame) and (e.Kind = peKeyDown) and FrameMenuKey(aw, e.Key) then
+    exit;
   case e.Kind of
     peWindowClose:
       DoClose(aw);
@@ -555,6 +561,20 @@ end;
   goes to the active window's OnCommand. Returns True when the key was consumed,
   so the caller keeps it from the content tree. The owner window keeps its focus
   throughout, since the keys arrive there and the strip never needs to. }
+function TApp.MapMenuKey(scancode: LongInt): TMenuKey;
+begin
+  case scancode of
+    PgKeyLeft:   MapMenuKey := mkLeft;
+    PgKeyRight:  MapMenuKey := mkRight;
+    PgKeyUp:     MapMenuKey := mkUp;
+    PgKeyDown:   MapMenuKey := mkDown;
+    PgKeyReturn: MapMenuKey := mkEnter;
+    PgKeyEscape: MapMenuKey := mkEscape;
+  else
+    MapMenuKey := mkPass;   { not a menu-navigation key }
+  end;
+end;
+
 function TApp.MenuKeyDown(scancode: LongInt): Boolean;
 var
   mk: TMenuKey;
@@ -573,15 +593,7 @@ begin
     exit;
   end;
   if not FStripView.KbdActive then exit;
-  mk := mkPass;
-  case scancode of
-    PgKeyLeft:   mk := mkLeft;
-    PgKeyRight:  mk := mkRight;
-    PgKeyUp:     mk := mkUp;
-    PgKeyDown:   mk := mkDown;
-    PgKeyReturn: mk := mkEnter;
-    PgKeyEscape: mk := mkEscape;
-  end;
+  mk := MapMenuKey(scancode);
   if mk = mkPass then exit;   { a stray key while focused: leave it for the window }
   act := FStripView.KeyDown(mk);
   if (act = maCommand) and (FActive <> nil) and Assigned(FActive.FWin.OnCommand) then
@@ -589,6 +601,35 @@ begin
   FitStrip;
   FStripDirty := True;
   MenuKeyDown := True;
+end;
+
+{ The frame-mode counterpart: drive a window's own menu bar from the keyboard.
+  F10 toggles the bar's focus; while focused, the arrows, Enter, and Escape
+  navigate it and a chosen command goes to that window's OnCommand. The dropped
+  panel overlays the window content, so no window resize is needed, only a
+  repaint. Returns True when the key was consumed. }
+function TApp.FrameMenuKey(aw: TAppWindow; scancode: LongInt): Boolean;
+var
+  mk: TMenuKey;
+  act: TMenuAction;
+begin
+  FrameMenuKey := False;
+  if (aw = nil) or (aw.FView = nil) then exit;
+  if scancode = PgKeyF10 then begin
+    if aw.FView.KbdActive then aw.FView.KbdDeactivate
+    else aw.FView.KbdActivate;
+    aw.FDirty := True;
+    FrameMenuKey := True;
+    exit;
+  end;
+  if not aw.FView.KbdActive then exit;
+  mk := MapMenuKey(scancode);
+  if mk = mkPass then exit;
+  act := aw.FView.KeyDown(mk);
+  if (act = maCommand) and Assigned(aw.FWin.OnCommand) then
+    aw.FWin.OnCommand(aw.FWin, aw.FView.LastCommand);
+  aw.FDirty := True;
+  FrameMenuKey := True;
 end;
 
 procedure TApp.PaintStrip;

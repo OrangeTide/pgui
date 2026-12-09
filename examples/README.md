@@ -51,8 +51,8 @@ a hit test.
 `Tab` and `Shift-Tab` move keyboard focus between a window's buttons, drawing a
 focus ring on the focused one; `Space` or `Return` presses it.
 
-In `top` mode the menu bar also takes the keyboard. Press `F10` to focus the
-strip, then `Left`/`Right` to move between titles, `Down`/`Up` through a menu's
+The menu bar also takes the keyboard, in either mode. Press `F10` to focus the
+bar, then `Left`/`Right` to move between titles, `Down`/`Up` through a menu's
 items, `Enter` to choose, and `Escape` to back out.
 
 ## Fonts
