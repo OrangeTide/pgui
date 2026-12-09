@@ -21,9 +21,9 @@ FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
 FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
-.PHONY: all check smoke config rendertext hostwin menubar clean
+.PHONY: all check smoke config rendertext hostwin menubar widgets app clean
 
-all: smoke config rendertext hostwin menubar
+all: smoke config rendertext hostwin menubar widgets app
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -44,16 +44,24 @@ hostwin: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 menubar: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/menubar.pas
 
+widgets: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/widgets.pas
+
+app: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/app.pas
+
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: smoke config rendertext hostwin menubar
+check: smoke config rendertext hostwin menubar widgets app
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
 	xvfb-run -a $(BUILDDIR)/rendertext
 	xvfb-run -a $(BUILDDIR)/hostwin --shot
 	xvfb-run -a $(BUILDDIR)/menubar frame --shot
 	xvfb-run -a $(BUILDDIR)/menubar top --shot
+	xvfb-run -a $(BUILDDIR)/widgets --shot
+	xvfb-run -a $(BUILDDIR)/app --shot
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)

@@ -93,15 +93,28 @@ geometry, so the meta-WM layer is thin. There it owns the application-wide set
 of windows, picks the menu-bar mode at startup, routes the menu bar to the
 active window, and runs the shared event pump across every window.
 
+This is the `pgapp` module. `TApp` owns the windows, the shared pump, and the
+host binding today. Routing the menu bar to the active window is the piece still
+to add: it will own a `TMenuBar` per window (or one shared bar in `top` mode) and
+draw and dispatch it through the existing `pgmenu`.
+
 ### Module layout
 
 Core, no SDL, no OS:
 
 - `pgcanvas` -- the drawing seam. The abstract `TCanvas`, the geometry types
   (`TColor`, `TPoint`, `TRect`), the geometry helpers, and the colour constants.
-- `pgui` -- widget core. `TWidget`, `TWindow`, `TLabel`, `TButton`, `TSlider`,
-  `TItemSlot`, `TItemGrid`, `TTabBar`, `TScrollView`, `TPopupMenu`, the abstract
-  `TTheme`, drag-and-drop, and the component-ownership model.
+- `pgui` -- widget core. `TWidget` is the base: component ownership (an owner
+  frees what it owns), a parent-relative bounds, Paint and Draw, and mouse and
+  key handlers. `TWindow` is the top-level widget: it draws the chrome through
+  `TTheme`, lays a content tree inside the frame, and runs the window's own event
+  dispatch with a capture model, handling the close and zoom boxes while the host
+  owns drag-move and resize. `TLabel` and `TButton` are in. `TSlider`,
+  `TItemSlot`, `TItemGrid`, `TTabBar`, `TScrollView`, `TPopupMenu`, drag-and-drop,
+  and keyboard focus are the next widgets to add. The model comes from the game
+  GUI this toolkit grows out of, with LCL naming as inspiration. It draws only
+  through `pgcanvas` and `pgtheme`, so it names no backend; the shell binds it to
+  a host window.
 - `pgtheme` -- the chrome seam and the System 7 theme. The abstract `TTheme`
   draws from a plain `TWindowChrome` descriptor, not a widget, so it serves both
   backends and is usable before the widget tree exists. It also reports chrome
@@ -128,6 +141,18 @@ Window host seam:
 - `pghost` -- abstract `TWindowHost` and the event types it reports.
 - `pghostsdl` -- native backend over SDL3.
 - `pghostembed` -- embedded backend, PGUI's own window manager.
+
+Shell:
+
+- `pgapp` -- the meta-window-manager. `TApp` owns the application-wide set of
+  windows, runs one shared event pump across all of them, and binds each pgui
+  `TWindow` to a host window: it opens the host window, registers the chrome hit
+  test so the OS performs drag-move and resize, translates host events into widget
+  events and routes them to the right window, and repaints a window when it
+  changes. A window close is deferred to the end of the event drain, so a widget
+  can close its own window from a callback without a use-after-free. `pgapp` names
+  only the abstract `TWindowHost`, so the same shell drives the native and
+  embedded backends.
 
 SDL3 and canvas (native build only):
 
