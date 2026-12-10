@@ -45,11 +45,24 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples hooks version release-check install uninstall clean
+        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples hooks version show-version release-check install uninstall clean
 
 # Print the resolved version string (the bare number, or a -dev build).
-version:
+show-version:
 	@echo $(VERSION)
+
+# The version constant, generated from VERSION into an include the pgversion unit
+# pulls in. The cmp guard keeps the mtime stable when the value has not changed,
+# so a rebuild is not forced every make run.
+$(SRCDIR)/pgversion.inc: FORCE
+	@printf "  PGUIVersion = '%s';\n" '$(VERSION)' > $@.tmp
+	@cmp -s $@.tmp $@ 2>/dev/null || mv $@.tmp $@
+	@rm -f $@.tmp
+
+FORCE:
+
+version: $(SRCDIR)/pgversion.inc | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/version.pas
 
 # Guard a release: version.mk, the git tag, docs, and the tree must agree.
 release-check:
@@ -76,7 +89,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples
+all: version smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -209,7 +222,8 @@ run-%: example-%
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples
+check: version smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples
+	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
 	$(BUILDDIR)/fontfind
@@ -282,11 +296,12 @@ $(BUILDDIR):
 # library path and rpath (resolved from pkg-config when pgui-flags runs). The
 # C glue links FreeType through a {$LINKLIB} in the units, so no flag is needed
 # for it. See "Consuming PGUI" in DESIGN.md.
-install: $(BUILDDIR)/pgfont_ft.o
+install: $(BUILDDIR)/pgfont_ft.o $(SRCDIR)/pgversion.inc
 	$(INSTALL) -d $(DESTDIR)$(DATADIR)/src $(DESTDIR)$(DATADIR)/csrc \
 	    $(DESTDIR)$(DATADIR)/assets/fonts $(DESTDIR)$(LIBDIR) $(DESTDIR)$(BINDIR) \
 	    $(DESTDIR)$(MANDIR)/man3
 	$(INSTALL) -m 644 $(SRCDIR)/*.pas $(DESTDIR)$(DATADIR)/src/
+	$(INSTALL) -m 644 $(SRCDIR)/pgversion.inc $(DESTDIR)$(DATADIR)/src/
 	$(INSTALL) -m 644 $(CSRCDIR)/* $(DESTDIR)$(DATADIR)/csrc/
 	$(INSTALL) -m 644 assets/fonts/* $(DESTDIR)$(DATADIR)/assets/fonts/
 	$(INSTALL) -m 644 $(BUILDDIR)/pgfont_ft.o $(DESTDIR)$(LIBDIR)/

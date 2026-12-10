@@ -166,7 +166,7 @@ which was never built.
 - M10.1 A tracked `version.mk` as the single source of truth, with the git tag
   only refining it, so a vendored or tagless tree still produces a sane string. A
   `release-check` target that fails when `version.mk` and the tag disagree.
-- M10.2 A `PgVersion` constant in the library (a small generated include kept in
+- M10.2 A `PGUIVersion` constant in the library (a small generated include kept in
   step with `version.mk`, not a hand-edited duplicate), so a program can report
   the version it built against.
 - M10.3 Thread the version through the docs and the build: the man page `.TH`
