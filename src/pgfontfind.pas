@@ -67,6 +67,8 @@ begin
   if family = '' then fam := 'sans-serif' else fam := family;
   cmd := 'fc-match --format=%{file} ' + fam + ' 2>/dev/null';
   line := '';
+  { POpen forks; flush first so the child does not reprint our buffered stdout. }
+  Flush(Output);
   try
     POpen(f, cmd, 'r');
     if not Eof(f) then ReadLn(f, line);
