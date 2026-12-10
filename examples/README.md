@@ -17,6 +17,11 @@ project `Makefile` from the repository root.
   bar wired through the app. Buttons and menu items open a second window, change a
   status line, or quit. Pass `frame` or `top` to pick the menu-bar mode, or set
   `menubar` in the config file.
+- `embedded.pas` - the embedded backend: one SDL window hosting three PGUI windows
+  on one surface, which PGUI's own window manager stacks, raises, drags, and
+  resizes. It links the stb_truetype text backend, not FreeType. Drag a title bar
+  to move a window, the bottom-right grip to resize, and click a lower window to
+  raise it. Pass `--shot` to render one frame to `build/embedded.bmp`.
 
 The three graded examples (`counter`, `form`, `browser`) are the ones the
 [tutorial](../docs/tutorial.md) draws its snippets from.
@@ -38,6 +43,7 @@ make run-counter
 make run-form
 make run-browser
 make run-gallery
+make run-embedded
 ```
 
 `make run-%` passes no arguments. To run with arguments (a menu mode, say), build

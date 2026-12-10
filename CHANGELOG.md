@@ -58,3 +58,9 @@ tagged, these entries move under it with the date.
 - Horizontal scrolling in the editor: `TScrollArea` grew an opt-in horizontal bar
   with a bottom gutter, and `TEditor` turns it on so a long line pans into view as
   the caret reaches the right edge (`ScrollX`, `ScrollToX`, Shift-wheel to pan).
+- The embedded backend: PGUI windows hosted inside one surface a game owns. The
+  `pgwm` window manager stacks, raises, moves, and resizes them; `pghostembed` is
+  the host over a caller-supplied canvas, drawing each window through a
+  `pgsubcanvas` offset-and-clip canvas; `pgfontembed` is the stb_truetype text
+  backend, so a game links no FreeType. The `examples/embedded.pas` demo hosts
+  three PGUI windows in one SDL window.

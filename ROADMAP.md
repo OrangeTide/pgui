@@ -125,37 +125,40 @@ components, but the tile draw from M5.1 feeds them.
 - `TItemSlot` and `TItemGrid`: a tile grid with drag and drop between slots.
 - `TActionBar`: a hotbar with a hotkey per slot.
 
-## Arc 9 - Embedded backend and the meta window manager
+## Arc 9 - Embedded backend and the meta window manager (done)
 
 The headline of the game-GUI origin, deferred until the native backend was
 proven. In the native backend each PGUI window is a real OS window and the OS
 window manager owns geometry, drag-move, resize, and stacking (handed off through
 `SDL_SetWindowHitTest`). The embedded backend has none of that: many PGUI windows
-live inside one surface a game owns, so PGUI has to manage them itself. This arc
-builds that window manager and the embedded host.
+live inside one surface a game owns, so PGUI manages them itself. This arc built
+that window manager and the embedded host. Done.
 
-- M9.1 The in-surface window manager, in the shell. Z-order and stacking of the
-  app's windows, click-to-raise, title-bar drag to move a window within the host
-  surface, and grow-grip resize, none of which the native path needs because the
-  OS does them. The native backend keeps delegating to the OS WM; this logic is
-  for the embedded case and is proven first through a headless harness that drives
-  it without a real WM. Decide and record whether the native backend ever opts
-  into the PGUI WM or always delegates.
-- M9.2 `pghostembed`, the embedded host over one caller-supplied surface. It
-  implements `TWindowHost` without opening any OS window: `OpenWindow` places a
-  virtual window rect in the surface, `CanvasOf` hands back a clipped, offset
-  sub-canvas onto the shared surface, `PollEvent` drains events the game feeds in,
-  and `Present` composites. No `SDL_CreateWindow`.
-- M9.3 The `stb_truetype` font scheme. A second glue (`csrc/pgfont_stb.c`) behind
-  the existing flat C API (`csrc/pgfont.h`), bound as a `pgfontembed` unit, so a
-  game links no FreeType. One glue links per build.
-- M9.4 The backend-select build flag. A compile-time define picks `pghostembed`
-  plus `pgfontembed` over the native pair, with Make targets for each build. This
-  settles the "Build flags" open question and the backend-select `TBD` in
-  DESIGN.md.
-- M9.5 An embedded example and test: one SDL window hosting several PGUI windows
-  the PGUI WM stacks, raises, moves, and resizes, verified headless like the rest
-  of the suite.
+- M9.1 (done) The in-surface window manager, `pgwm`. A standalone
+  `TWindowManager`, pure geometry: the z-stack, click-to-raise, title-bar
+  drag-move, and edge or corner resize with a minimum-size clamp, with no host or
+  canvas so `tests/wm.pas` drives it headless. Decided and recorded (DESIGN.md):
+  the native backend always delegates to the OS WM and never opts into `pgwm`;
+  `PaintOrder` returns empty there, so the native path is unchanged.
+- M9.2 (done) `pghostembed`, the embedded host over one caller-supplied `TCanvas`.
+  It opens no OS window: `OpenWindow` cascades a virtual window rect, `CanvasOf`
+  hands back a `TSubCanvas` (offset-and-clip decorator) onto the shared surface,
+  `PushEvent`/`PollEvent` run raw surface events through the manager and return
+  window-local ones, and `Present` is a no-op since the game presents the surface.
+  `TApp.PaintAll` paints in the host's `PaintOrder`. `tests/embed.pas` drives the
+  whole path headless through `TApp`.
+- M9.3 (done) The `stb_truetype` font scheme. `csrc/pgfont_stb.c` behind the flat
+  C API (`csrc/pgfont.h`), a vendored public-domain `stb_truetype.h` compiled in,
+  bound as `pgfontembed`, so a game links no FreeType. One glue per build;
+  `tests/fontstb.pas` renders through it.
+- M9.4 (done) The backend select. A program picks the backend by the units it
+  names and the one glue object its Make rule links, not a global define; the
+  `example-embedded` rule links the stb glue and the native rules link FreeType.
+  This settles the "Build flags" question and the backend-select `TBD`.
+- M9.5 (done) `examples/embedded.pas`: one SDL window hosting three PGUI windows
+  the manager stacks, raises, moves, and resizes, with stb text over a desktop.
+  Verified headless through its `--shot` and the `tests/embed.pas`/`tests/wm.pas`
+  logic checks.
 
 ## Arc 10 - Versioning cleanup
 

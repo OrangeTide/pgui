@@ -78,23 +78,51 @@ frame and handles drag-move and resize with `SDL_SetWindowHitTest`, so the OS WM
 performs the move or resize on a borderless window without PGUI tracking the
 pointer itself. Each window owns one `SDL_Renderer` and one canvas.
 
-**Embedded.** One host surface, supplied by the game. PGUI runs its own window
-manager inside that surface: it draws, moves, stacks, and focuses PGUI windows
-the way the original game GUI did. The game supplies the canvas and feeds input
-events in. This is a compile-time backend, so a game ships the widget core, the
-theme, and the embedded host, and nothing that opens an OS window.
+**Embedded.** One host surface, supplied by the game. `pghostembed` opens no OS
+window: the caller passes a `TCanvas` over its surface, and the host draws every
+PGUI window into a sub-region of it. `OpenWindow` places a virtual window rect in
+the surface and cascades the next one; `CanvasOf` hands back a `TSubCanvas`, an
+offset-and-clip decorator over the shared canvas, so the widget tree draws in
+window-local coordinates and cannot reach another window; `Present` is a no-op,
+since the game presents the one surface. Because the OS gives no window
+management here, the host runs its own, in `pgwm` (see below). The caller feeds
+raw surface events through `PushEvent`; `PollEvent` runs them through the manager
+and returns window-local events, so the shell above sees the same stream it sees
+natively. Because the host names only the `TCanvas` seam, the base can be any
+backend, and a stub canvas drives the whole path headless.
 
 The API a caller writes against is nearly identical across the two. Opening a
-window, adding widgets, and reading events look the same. Only the host object
-differs, and the build picks it.
+window, adding widgets, and reading events look the same. The backend a program
+gets is settled by the units it names, `pghostembed` with `pgfontembed` for the
+embedded build or `pghostsdl` with `pgfontnative` for the native one, and by the
+one glue object its Make rule links; there is no single global define to flip.
+Only one font glue links per build, since both export the same `pgfont_*` symbols.
 
 ### The meta-window-manager
 
 The name is real in the embedded backend, where PGUI genuinely manages window
-geometry and z-order inside one surface. In the native backend the OS WM owns
-geometry, so the meta-WM layer is thin. There it owns the application-wide set
-of windows, picks the menu-bar mode at startup, routes the menu bar to the
-active window, and runs the shared event pump across every window.
+geometry and z-order inside one surface. That logic lives in `pgwm`, a standalone
+`TWindowManager` that is pure geometry: it holds an ordered list of window frames
+with a per-window chrome hit test, keeps the z-order, and runs the interaction
+state machine for click-to-raise, title-bar drag-move, and edge or corner resize
+with a minimum-size clamp. It names no host and no canvas, so it is driven and
+checked headless. The embedded host owns one and hands the shell its back-to-front
+order through `PaintOrder`, which `TApp.PaintAll` paints in, so overlapping windows
+composite correctly. The chrome hit test the manager consults is the same one the
+native path registers for the OS, so a title drag or an edge resize means the same
+thing either way.
+
+Decided: the native backend never opts into the PGUI window manager. The OS window
+manager already owns geometry, stacking, and desktop integration (the taskbar,
+alt-tab, multiple monitors), so duplicating it there would fight the OS. `pgwm`
+exists only for the embedded case, where there is no OS WM to delegate to.
+`PaintOrder` returns empty in the native host, which tells the shell the paint
+order does not matter, so the native path is unchanged.
+
+In the native backend the OS WM owns geometry, so the meta-WM layer is thin. There
+it owns the application-wide set of windows, picks the menu-bar mode at startup,
+routes the menu bar to the active window, and runs the shared event pump across
+every window.
 
 This is the `pgapp` module. `TApp` owns the windows, the shared pump, and the
 host binding. The `MenuMode` property picks where menu bars are drawn. In
@@ -504,7 +532,9 @@ own build. `make install` lays them out under `PREFIX`:
 
 - `share/pgui/src` -- the `.pas` units.
 - `share/pgui/csrc` -- the C glue source and header.
-- `lib/pgui/pgfont_ft.o` -- the prebuilt FreeType glue object.
+- `lib/pgui/pgfont_ft.o` -- the prebuilt FreeType glue object, and
+  `lib/pgui/pgfont_stb.o`, the stb_truetype one for an embedded build. A program
+  links whichever its backend needs; only one per build.
 - `share/pgui/assets/fonts` -- the bundled font, found at run time by the font
   discovery (see `pgfontfind`) when no `PGUI_FONT` or system font is set.
 - `bin/pgui-flags` -- a script that prints the FPC flags to build against the
@@ -528,9 +558,14 @@ with it, mirroring the flags in this repo's `Makefile`.
 
 ## Build
 
-FreePascal and GNU Make. A build flag selects the host backend, so the native
-shell and an embedded game build from the same core without touching the widget
-code. SDL3 is a dependency of the native backend only.
+FreePascal and GNU Make. A program selects the host backend by the units it names
+and the glue object its Make rule links, so the native shell and an embedded game
+build from the same widget core without touching it. The native suite links the
+FreeType glue (`pgfont_ft.o`) and uses `pghostsdl`; the embedded example links the
+stb_truetype glue (`pgfont_stb.o`) through `example-embedded` and uses
+`pghostembed`. SDL3 is a dependency of the native backend only; the embedded host
+needs only a caller-supplied canvas, though the example happens to use SDL3 to
+provide one.
 
 The version is a tracked `version.mk` as the single source of truth, which the
 git tag only refines: a tagged clean tree reports the bare number, any other tree
@@ -543,8 +578,6 @@ release-check` guards a release: the tag, the tree, and the docs must agree.
 virtual framebuffer). `make examples` builds just the hand-run examples, and
 `make run-<name>` launches one. `make install` installs for consumption; see
 "Consuming PGUI" above.
-
-`TBD`: the backend-select flag spelling, once the embedded backend lands.
 
 ## First Milestone
 

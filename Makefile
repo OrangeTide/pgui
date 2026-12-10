@@ -230,12 +230,21 @@ menuapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 # Hand-run examples. Add a name here and drop examples/<name>.pas in to get it.
 # `make examples` builds them all; `make run-<name>` builds and launches one on
 # the caller's DISPLAY (use your own X server, e.g. Xephyr; never screen :0).
-EXAMPLES := hello counter form browser gallery
+EXAMPLES := hello counter form browser gallery embedded
 
 examples: $(EXAMPLES:%=example-%)
 
 example-%: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) examples/$*.pas
+
+# The embedded example is the one program that links the embedded backend: the
+# stb_truetype glue instead of the FreeType one, over pghostembed. An explicit
+# rule overrides the native example-% pattern so it never links FreeType. The
+# backend a program gets is settled by the units it names (pgfontembed and
+# pghostembed here, pgfontnative and pghostsdl for the native build) and the
+# glue object this rule links; there is no single global define to flip.
+example-embedded: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) examples/embedded.pas
 
 run-%: example-%
 	$(BUILDDIR)/$*
@@ -397,6 +406,7 @@ check: version smoke config menumode fontfind menukbd focus layout scrollbar sli
 	xvfb-run -a $(BUILDDIR)/menuapp top --shot
 	xvfb-run -a $(BUILDDIR)/gallery frame --shot
 	xvfb-run -a $(BUILDDIR)/gallery top --shot
+	xvfb-run -a $(BUILDDIR)/embedded --shot
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
@@ -409,7 +419,7 @@ $(BUILDDIR):
 # library path and rpath (resolved from pkg-config when pgui-flags runs). The
 # C glue links FreeType through a {$LINKLIB} in the units, so no flag is needed
 # for it. See "Consuming PGUI" in DESIGN.md.
-install: $(BUILDDIR)/pgfont_ft.o $(SRCDIR)/pgversion.inc
+install: $(BUILDDIR)/pgfont_ft.o $(BUILDDIR)/pgfont_stb.o $(SRCDIR)/pgversion.inc
 	$(INSTALL) -d $(DESTDIR)$(DATADIR)/src $(DESTDIR)$(DATADIR)/csrc \
 	    $(DESTDIR)$(DATADIR)/assets/fonts $(DESTDIR)$(LIBDIR) $(DESTDIR)$(BINDIR) \
 	    $(DESTDIR)$(MANDIR)/man3
@@ -417,7 +427,7 @@ install: $(BUILDDIR)/pgfont_ft.o $(SRCDIR)/pgversion.inc
 	$(INSTALL) -m 644 $(SRCDIR)/pgversion.inc $(DESTDIR)$(DATADIR)/src/
 	$(INSTALL) -m 644 $(CSRCDIR)/* $(DESTDIR)$(DATADIR)/csrc/
 	$(INSTALL) -m 644 assets/fonts/* $(DESTDIR)$(DATADIR)/assets/fonts/
-	$(INSTALL) -m 644 $(BUILDDIR)/pgfont_ft.o $(DESTDIR)$(LIBDIR)/
+	$(INSTALL) -m 644 $(BUILDDIR)/pgfont_ft.o $(BUILDDIR)/pgfont_stb.o $(DESTDIR)$(LIBDIR)/
 	$(INSTALL) -m 644 docs/pgui.3 $(DESTDIR)$(MANDIR)/man3/
 	@printf '%s\n' \
 	    '#!/bin/sh' \

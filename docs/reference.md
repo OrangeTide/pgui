@@ -22,9 +22,13 @@ Conventions used below:
 |---|---|
 | `pgcanvas` | geometry (`TPoint`, `TRect`), colours, the `TCanvas` drawing surface |
 | `pgtheme` | `TTheme` and `TSystem7Theme`, window flags, icon glyph record |
-| `pghost` | `TWindowHost`, the native-window seam, and its event records |
-| `pghostsdl` | `TSdlHost`, the SDL3 host |
+| `pghost` | `TWindowHost`, the window-host seam, and its event records |
+| `pghostsdl` | `TSdlHost`, the native SDL3 host |
+| `pghostembed` | `TEmbeddedHost`, the embedded host over one caller surface |
+| `pgwm` | `TWindowManager`, the in-surface window manager for the embedded host |
+| `pgsubcanvas` | `TSubCanvas`, the offset-and-clip canvas each embedded window draws through |
 | `pgfontnative` | the FreeType text backend (linked, no public API) |
+| `pgfontembed` | the stb_truetype text backend for an embedded build (linked, no public API) |
 | `pgfontfind` | `PgFindFont`, the default-font discovery |
 | `pgui` | the widget set, windows, dialogs, layout box |
 | `pgapp` | `TApp`, the shell, and the one event loop |
@@ -100,6 +104,28 @@ not call it directly; `TApp` drives it.
   before using the host.
 - `function SaveShot(id, path): Boolean` - write a window's pixels to a BMP, used
   by the headless screenshot tests.
+
+## pghostembed, pgwm, and pgsubcanvas
+
+The embedded backend hosts many PGUI windows inside one surface a game owns.
+
+- `pghostembed.TEmbeddedHost: TWindowHost` - `constructor Create(base: TCanvas;
+  surfW, surfH)` draws into the caller's surface canvas. It opens no OS window:
+  `CanvasOf` returns a `TSubCanvas` onto the surface, `PushEvent(ev)` feeds one raw
+  surface event (surface pixels), `PollEvent` returns window-local events after the
+  window manager has seen them, and `PaintOrder` gives the shell the back-to-front
+  order. `property Wm` exposes the manager.
+- `pgwm.TWindowManager` - the in-surface window manager, pure geometry: `AddWindow`,
+  `RemoveWindow`, `SetBounds`/`GetBounds`, `SetHitTest`, `BringToFront`,
+  `WindowAt`, `TopWindow`, `FrameByZ`, and the `MouseDown`/`MouseMove`/`MouseUp`
+  interaction that raises, moves, and resizes. It names no host or canvas.
+- `pgsubcanvas.TSubCanvas: TCanvas` - an offset-and-clip decorator over a base
+  canvas, so an embedded window draws in window-local coordinates. `SetOrigin`
+  moves it when the manager drags a window.
+
+A program picks the backend by the units it names: `pghostsdl` with `pgfontnative`
+for the native build, or `pghostembed` with `pgfontembed` for an embedded one. See
+`examples/embedded.pas`.
 
 ## pgfontfind
 
