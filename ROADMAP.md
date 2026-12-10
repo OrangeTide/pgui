@@ -226,6 +226,26 @@ deliberate minimalism (rectangles, lines, text, 1-bit bitmaps).
 - M13.4 Screenshot checks across the widget gallery in the new theme, like the
   System 7 shots.
 
+## Arc 14 - Config subsection overrides
+
+A `[pgui "app"]` subsection overrides the general `[pgui]` section, so a user
+keeps common settings in `[pgui]` and tweaks one app without copying the rest.
+The reader already resolves subsection-first (`TPgConfig.GetFallback` checks
+`[section "sub"]`, then `[section]`, then the default); what is missing is an app
+identity and PGUI's startup using it, since the shell reads `[pgui]` with an empty
+subsection today.
+
+- M14.1 An app identity the lookup keys on. The app supplies a name at startup;
+  with none, fall back to the `ParamStr(0)` basename. Decide the source and where
+  it is set.
+- M14.2 Route PGUI's own startup settings (`menubar`, `theme`) through
+  `GetFallback` with that identity, so `[pgui "myapp"]` overrides `[pgui]`.
+- M14.3 Settle and document the resolved key list and the override order in the
+  DESIGN config section, closing the open question and the `TBD`.
+- M14.4 A test over override, fallback, and default for a named app.
+
+Independent; needs only `pgconfig` and the shell, both built.
+
 ## Dependency spine
 
 Arc 1 unblocks all. Arc 2 is independent after M1.1. The Finder in Arc 6 needs
@@ -234,5 +254,5 @@ needs Arcs 2 through 5. The filesystem model (M6.1) and the icon set (M6.2) have
 no widget dependency and can run alongside Arc 1. Arc 9 needs the whole widget
 core and the shell (Arcs 1 through 8), since it hosts the finished windows inside
 a surface; its one genuinely new piece is the window manager in M9.1. Arcs 10
-through 13 are independent of each other and of Arc 9, and each needs only the
+through 14 are independent of each other and of Arc 9, and each needs only the
 native backend and shell that are already built.

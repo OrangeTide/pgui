@@ -581,6 +581,8 @@ now.
 
 ## Open Questions
 
-- **Config subsections.** Whether `[pgui "app"]` or a per-window subsection
-  overrides `[pgui]`, and the final key list.
+- **Config subsections.** Resolved: a `[pgui "app"]` subsection overrides
+  `[pgui]`, so a user keeps common settings general and tweaks one app. The reader
+  already does the fallback; Arc 14 wires the shell to use it with an app
+  identity, and settles the key list there.
 - **Build flags.** The backend-select define and the Make target names.
