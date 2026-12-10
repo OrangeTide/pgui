@@ -32,9 +32,9 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets panels scroll popup app menuapp examples install uninstall clean
+        widgets panels scroll textfield popup app menuapp examples install uninstall clean
 
-all: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll popup app menuapp examples
+all: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -85,6 +85,9 @@ panels: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 scroll: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/scroll.pas
 
+textfield: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/textfield.pas
+
 popup: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/popup.pas
 
@@ -110,7 +113,7 @@ run-%: example-%
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll popup app menuapp examples
+check: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield popup app menuapp examples
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
 	$(BUILDDIR)/fontfind
@@ -120,6 +123,7 @@ check: smoke config fontfind menukbd focus layout scrollbar slider textedit rend
 	$(BUILDDIR)/scrollbar
 	$(BUILDDIR)/slider
 	$(BUILDDIR)/textedit
+	$(BUILDDIR)/textfield
 	$(BUILDDIR)/popup
 	xvfb-run -a $(BUILDDIR)/rendertext
 	xvfb-run -a $(BUILDDIR)/hostwin --shot
@@ -128,6 +132,7 @@ check: smoke config fontfind menukbd focus layout scrollbar slider textedit rend
 	xvfb-run -a $(BUILDDIR)/widgets --shot
 	xvfb-run -a $(BUILDDIR)/panels --shot
 	xvfb-run -a $(BUILDDIR)/scroll --shot
+	xvfb-run -a $(BUILDDIR)/textfield --shot
 	xvfb-run -a $(BUILDDIR)/popup --shot
 	xvfb-run -a $(BUILDDIR)/app --shot
 	xvfb-run -a $(BUILDDIR)/menuapp frame --shot

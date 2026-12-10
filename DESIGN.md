@@ -180,7 +180,17 @@ Core, no SDL, no OS:
   an integer value in a range: a press or a drag moves the knob to the pointer,
   the arrow keys nudge it by `Step`, it takes keyboard focus and draws a focus
   ring, and it fires `OnChange`. A horizontal slider rises to the right and a
-  vertical one upward.
+  vertical one upward. `TTextField` is a single-line editor over the `pgtextedit`
+  engine: it draws a white well with the text, a caret, and an inverted
+  selection, scrolls to keep the caret in view, and handles typing, the
+  navigation keys (Shift extends, Ctrl steps by word), Backspace and Delete, and
+  the Ctrl shortcuts (select-all, copy, cut, paste, undo, redo). A click sets the
+  caret and a drag selects. `TInputLine` is the command-line variant whose Return
+  fires `OnAccept` and clears. The engine (`pgtextedit`) is a backend-neutral unit
+  holding the UTF-8 text, caret, selection, and undo; its clipboard goes through
+  the `pgclip` seam the host wires, so the widget tree still names no backend.
+  Typed characters reach the focus through a `uiTextInput` event the window
+  routes, the same path as a key.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the

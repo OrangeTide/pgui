@@ -75,6 +75,8 @@ type
     procedure DrawPanel(cv: TCanvas; const r: TRect); virtual; abstract;
     { an etched frame with a caption set into the top edge }
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); virtual; abstract;
+    { a text field's box: a white well with a frame, heavier when focused }
+    procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); virtual; abstract;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); virtual; abstract;
     { a slider: a groove along r with a knob at the value position }
     procedure DrawSlider(cv: TCanvas; const r, knob: TRect); virtual; abstract;
@@ -114,6 +116,7 @@ type
     procedure DrawFocusRing(cv: TCanvas; const r: TRect); override;
     procedure DrawPanel(cv: TCanvas; const r: TRect); override;
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); override;
+    procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); override;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); override;
     procedure DrawSlider(cv: TCanvas; const r, knob: TRect); override;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); override;
@@ -362,6 +365,14 @@ begin
     cv.FillRect(Rect(r.Left + 8, midY, r.Left + 12 + tw, midY + 1), clWhite);
     cv.DrawText(r.Left + 10, r.Top, caption, clBlack);
   end;
+end;
+
+procedure TSystem7Theme.DrawField(cv: TCanvas; const r: TRect; focused: Boolean);
+begin
+  cv.FillRect(r, clWhite);
+  cv.FrameRect(r, clBlack);
+  { a focused field doubles its frame inward, the keyboard-focus cue }
+  if focused then cv.FrameRect(Inset(r, 1), clBlack);
 end;
 
 procedure TSystem7Theme.DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean);

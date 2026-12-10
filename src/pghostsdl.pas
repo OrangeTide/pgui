@@ -375,12 +375,14 @@ begin
         ev.Kind := peKeyDown; ev.Window := e.Key.WindowID;
         ev.Key := e.Key.Scancode;
         ev.Shift := (e.Key.Mods and SDL_KMOD_SHIFT) <> 0;
+        ev.Ctrl := (e.Key.Mods and SDL_KMOD_CTRL) <> 0;
       end;
     SDL_EVENT_KEY_UP:
       begin
         ev.Kind := peKeyUp; ev.Window := e.Key.WindowID;
         ev.Key := e.Key.Scancode;
         ev.Shift := (e.Key.Mods and SDL_KMOD_SHIFT) <> 0;
+        ev.Ctrl := (e.Key.Mods and SDL_KMOD_CTRL) <> 0;
       end;
     SDL_EVENT_TEXT_INPUT:
       begin
