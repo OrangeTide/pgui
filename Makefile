@@ -45,7 +45,7 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm embed findbar items popup app menuapp examples hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
+        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm embed fontstb findbar items popup app menuapp examples hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -89,11 +89,17 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm embed findbar items popup app menuapp examples
+all: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm embed fontstb findbar items popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
 	$(CC) -c -O2 -Wall -I$(CSRCDIR) $(FT_CFLAGS) -o $@ $<
+
+# The embedded backend's font glue: stb_truetype, a single vendored public-domain
+# header compiled in, so a game links no FreeType. No pkg-config dependency.
+$(BUILDDIR)/pgfont_stb.o: $(CSRCDIR)/pgfont_stb.c $(CSRCDIR)/pgfont.h \
+                          $(CSRCDIR)/stb_truetype.h | $(BUILDDIR)
+	$(CC) -c -O2 -Wall -I$(CSRCDIR) -o $@ $<
 
 smoke: | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/smoke.pas
@@ -130,6 +136,9 @@ wm: | $(BUILDDIR)
 
 embed: | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/embed.pas
+
+fontstb: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/fontstb.pas
 
 slider: | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/slider.pas
@@ -321,7 +330,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm embed findbar items popup app menuapp examples
+check: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm embed fontstb findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
@@ -353,6 +362,7 @@ check: version smoke config menumode fontfind menukbd focus layout scrollbar sli
 	$(BUILDDIR)/hscroll
 	$(BUILDDIR)/wm
 	$(BUILDDIR)/embed
+	@$(BUILDDIR)/fontstb; s=$$?; if [ $$s -eq 77 ]; then echo "fontstb: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(BUILDDIR)/findbar
 	$(BUILDDIR)/items
 	$(BUILDDIR)/popup
