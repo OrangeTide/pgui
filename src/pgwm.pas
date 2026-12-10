@@ -66,6 +66,7 @@ type
     CollapsedH:   LongInt;      { the shade height when collapsed }
     PreIconState: TWmWinState;  { the state to return to when de-iconified }
     SnapZone:     TWmSnap;      { the edge a snapped window is tiled to }
+    TitleBarH:    LongInt;      { the collapsed height, from the chrome }
   end;
 
   {** The window manager. Frames are stored back-to-front: index 0 is the
@@ -97,6 +98,9 @@ type
     procedure SetBounds(id: TPgWindowId; const bounds: TRect);
     function GetBounds(id: TPgWindowId; out bounds: TRect): Boolean;
     procedure SetHitTest(id: TPgWindowId; proc: TPgHitTest; user: Pointer);
+    {** the window's collapsed height, so a collapse-box click can roll it up to
+      its title bar without the manager knowing the theme. }
+    procedure SetTitleBarHeight(id: TPgWindowId; h: LongInt);
 
     {** set the workspace size, so maximize has an extent to fill. }
     procedure SetSurface(w, h: LongInt);
@@ -276,6 +280,14 @@ begin
     FFrames[idx].HitProc := proc;
     FFrames[idx].HitUser := user;
   end;
+end;
+
+procedure TWindowManager.SetTitleBarHeight(id: TPgWindowId; h: LongInt);
+var
+  idx: LongInt;
+begin
+  idx := IndexOf(id);
+  if idx >= 0 then FFrames[idx].TitleBarH := h;
 end;
 
 procedure TWindowManager.SetSurface(w, h: LongInt);
@@ -622,6 +634,16 @@ begin
         FDrag := wdResize;
         FDragId := FFrames[idx].Id;
         FDragKind := hit;
+        MouseDown.Action := wmConsumed;
+      end;
+    phCollapse:
+      begin
+        Collapse(FFrames[idx].Id, FFrames[idx].TitleBarH);
+        MouseDown.Action := wmConsumed;
+      end;
+    phIconify:
+      begin
+        Iconify(FFrames[idx].Id);
         MouseDown.Action := wmConsumed;
       end;
   else

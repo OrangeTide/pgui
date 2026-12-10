@@ -27,7 +27,7 @@ uses
   pgcanvas;
 
 type
-  TWindowFlag  = (wfClose, wfZoom, wfGrow, wfDrag);
+  TWindowFlag  = (wfClose, wfZoom, wfGrow, wfDrag, wfCollapse, wfMinimize);
   TWindowFlags = set of TWindowFlag;
 
   {** What a theme needs to draw a window's chrome. W and H are the window size;
@@ -139,6 +139,10 @@ type
     function CloseBoxRect(const wc: TWindowChrome): TRect; virtual;
     { the zoom box, or an empty rect when the window has no zoom box }
     function ZoomBoxRect(const wc: TWindowChrome): TRect; virtual;
+    { the collapse (window-shade) box, or empty when the window has none }
+    function CollapseBoxRect(const wc: TWindowChrome): TRect; virtual;
+    { the iconify box, or empty when the window has none }
+    function IconifyBoxRect(const wc: TWindowChrome): TRect; virtual;
   end;
 
   {** The System 7 theme: white windows, a lined title bar with racing stripes
@@ -185,6 +189,8 @@ type
     procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); override;
     function CloseBoxRect(const wc: TWindowChrome): TRect; override;
     function ZoomBoxRect(const wc: TWindowChrome): TRect; override;
+    function CollapseBoxRect(const wc: TWindowChrome): TRect; override;
+    function IconifyBoxRect(const wc: TWindowChrome): TRect; override;
   end;
 
   {** The Windows XP (Luna) theme: a blue gradient title bar with the caption at
@@ -237,6 +243,8 @@ type
     procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); override;
     function CloseBoxRect(const wc: TWindowChrome): TRect; override;
     function ZoomBoxRect(const wc: TWindowChrome): TRect; override;
+    function CollapseBoxRect(const wc: TWindowChrome): TRect; override;
+    function IconifyBoxRect(const wc: TWindowChrome): TRect; override;
   end;
 
 {** Make a theme from a name, for the `theme` config key. `winxp` gives the Luna
@@ -270,6 +278,16 @@ end;
 function TTheme.ZoomBoxRect(const wc: TWindowChrome): TRect;
 begin
   ZoomBoxRect := Rect(0, 0, 0, 0);
+end;
+
+function TTheme.CollapseBoxRect(const wc: TWindowChrome): TRect;
+begin
+  CollapseBoxRect := Rect(0, 0, 0, 0);
+end;
+
+function TTheme.IconifyBoxRect(const wc: TWindowChrome): TRect;
+begin
+  IconifyBoxRect := Rect(0, 0, 0, 0);
 end;
 
 { ---- TSystem7Theme ---- }
@@ -320,6 +338,22 @@ begin
     ZoomBoxRect := Rect(0, 0, 0, 0);
 end;
 
+function TSystem7Theme.CollapseBoxRect(const wc: TWindowChrome): TRect;
+begin
+  if wfCollapse in wc.Flags then
+    CollapseBoxRect := Rect(wc.W - 34, 6, wc.W - 22, 18)
+  else
+    CollapseBoxRect := Rect(0, 0, 0, 0);
+end;
+
+function TSystem7Theme.IconifyBoxRect(const wc: TWindowChrome): TRect;
+begin
+  if wfMinimize in wc.Flags then
+    IconifyBoxRect := Rect(wc.W - 50, 6, wc.W - 38, 18)
+  else
+    IconifyBoxRect := Rect(0, 0, 0, 0);
+end;
+
 procedure TSystem7Theme.DrawWindow(cv: TCanvas; const wc: TWindowChrome);
 var
   tb, cb, zb, gb: TRect;
@@ -364,6 +398,22 @@ begin
     cv.FillRect(zb, clWhite);
     cv.FrameRect(zb, clBlack);
     cv.FrameRect(Rect(zb.Left + 2, zb.Top + 2, zb.Left + 7, zb.Top + 7), clBlack);
+  end;
+
+  { collapse box, with a horizontal bar for the window-shade roll-up }
+  if wfCollapse in wc.Flags then begin
+    cb := CollapseBoxRect(wc);
+    cv.FillRect(cb, clWhite);
+    cv.FrameRect(cb, clBlack);
+    cv.HLine(cb.Left + 3, cb.Right - 4, cb.Top + 6, clBlack);
+  end;
+
+  { iconify box, with a small square low in the box }
+  if wfMinimize in wc.Flags then begin
+    zb := IconifyBoxRect(wc);
+    cv.FillRect(zb, clWhite);
+    cv.FrameRect(zb, clBlack);
+    cv.FillRect(Rect(zb.Left + 3, zb.Bottom - 6, zb.Right - 3, zb.Bottom - 3), clBlack);
   end;
 
   { grow box in the bottom-right corner }
@@ -819,6 +869,22 @@ begin
     ZoomBoxRect := Rect(0, 0, 0, 0);
 end;
 
+function TWinXpTheme.IconifyBoxRect(const wc: TWindowChrome): TRect;
+begin
+  if wfMinimize in wc.Flags then
+    IconifyBoxRect := Rect(wc.W - 70, 6, wc.W - 50, 23)
+  else
+    IconifyBoxRect := Rect(0, 0, 0, 0);
+end;
+
+function TWinXpTheme.CollapseBoxRect(const wc: TWindowChrome): TRect;
+begin
+  if wfCollapse in wc.Flags then
+    CollapseBoxRect := Rect(wc.W - 92, 6, wc.W - 72, 23)
+  else
+    CollapseBoxRect := Rect(0, 0, 0, 0);
+end;
+
 procedure TWinXpTheme.DrawWindow(cv: TCanvas; const wc: TWindowChrome);
 var
   tb, cb, zb, gb: TRect;
@@ -863,6 +929,24 @@ begin
     gb := Rect(zb.Left + 5, zb.Top + 4, zb.Right - 5, zb.Bottom - 4);
     cv.FrameRect(gb, clWhite);
     cv.HLine(gb.Left, gb.Right - 1, gb.Top + 1, clWhite);   { the title band }
+  end;
+
+  { iconify (minimize) button: a blue face with a low bar }
+  if wfMinimize in wc.Flags then begin
+    zb := IconifyBoxRect(wc);
+    if wc.Active then VGrad(cv, zb, clXpTitleTop, clXpTitleBot)
+    else VGrad(cv, zb, clXpTitleTopIn, clXpTitleBotIn);
+    cv.FrameRect(zb, clXpBtnLine);
+    cv.FillRect(Rect(zb.Left + 5, zb.Bottom - 7, zb.Right - 5, zb.Bottom - 4), clWhite);
+  end;
+
+  { collapse (window-shade) button: a blue face with a top bar }
+  if wfCollapse in wc.Flags then begin
+    zb := CollapseBoxRect(wc);
+    if wc.Active then VGrad(cv, zb, clXpTitleTop, clXpTitleBot)
+    else VGrad(cv, zb, clXpTitleTopIn, clXpTitleBotIn);
+    cv.FrameRect(zb, clXpBtnLine);
+    cv.FillRect(Rect(zb.Left + 5, zb.Top + 4, zb.Right - 5, zb.Top + 7), clWhite);
   end;
 
   { a resize grip of grey dots in the bottom-right corner }

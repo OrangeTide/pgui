@@ -25,7 +25,7 @@ unit pghostembed;
 interface
 
 uses
-  pgcanvas, pghost, pgwm, pgsubcanvas;
+  pgcanvas, pghost, pgwm, pgsubcanvas, pgtheme;
 
 type
   TEmbWindow = record
@@ -48,9 +48,16 @@ type
     FInQ:     array of TPgEvent;
     FOutQ:    array of TPgEvent;
     FCapture: TPgWindowId;      { a window holding a content mouse drag, or 0 }
+    FLastFocus: TPgWindowId;    { the last focus we emitted events for }
+    FStripH:  LongInt;          { the icon strip height along the bottom }
     function IndexOf(id: TPgWindowId): LongInt;
     function OriginOf(id: TPgWindowId; out ox, oy: LongInt): Boolean;
+    function TitleOf(id: TPgWindowId): String;
     procedure OutPush(const ev: TPgEvent);
+    procedure EmitResize(id: TPgWindowId);
+    procedure EmitFocusChange;
+    function StripSlotRect(i: LongInt): TRect;
+    function StripHit(x, y: LongInt; out id: TPgWindowId): Boolean;
     procedure ProcessOne(const raw: TPgEvent);
     procedure ProcessMouseDown(const raw: TPgEvent);
     procedure ProcessMouseMove(const raw: TPgEvent);
@@ -75,10 +82,19 @@ type
     procedure SetWindowSize(id: TPgWindowId; w, h: LongInt); override;
     procedure SetWindowPosition(id: TPgWindowId; x, y: LongInt); override;
     procedure SetHitTest(id: TPgWindowId; proc: TPgHitTest; user: Pointer); override;
+    procedure SetChromeMetrics(id: TPgWindowId; titleBarH: LongInt); override;
     procedure Present(id: TPgWindowId); override;
     function PollEvent(out ev: TPgEvent): Boolean; override;
     function WindowCount: LongInt; override;
     function PaintOrder: TPgWindowIdArray; override;
+
+    {** draw the window-manager decorations the caller composites over the windows,
+      after TApp.PaintAll and before presenting the surface: a focus ring on the
+      focused window, the icon strip of iconified windows along the bottom, and the
+      snap preview outline during a drag to an edge. }
+    procedure DrawDecorations(theme: TTheme);
+    {** the icon strip height, so a caller can keep its content clear of it. }
+    property StripHeight: LongInt read FStripH;
   end;
 
 implementation
@@ -90,10 +106,13 @@ begin
   FSurfW := surfW;
   FSurfH := surfH;
   FWm := TWindowManager.Create;
+  FWm.SetSurface(surfW, surfH);
   FNextId := 1;
   FNextX := 24;
   FNextY := 24;
   FCapture := 0;
+  FLastFocus := 0;
+  FStripH := 26;
 end;
 
 destructor TEmbeddedHost.Destroy;
@@ -130,6 +149,74 @@ procedure TEmbeddedHost.OutPush(const ev: TPgEvent);
 begin
   SetLength(FOutQ, Length(FOutQ) + 1);
   FOutQ[High(FOutQ)] := ev;
+end;
+
+{ Tell the shell a window changed size, so it re-lays-out at the new bounds. }
+procedure TEmbeddedHost.EmitResize(id: TPgWindowId);
+var
+  b: TRect;
+  re: TPgEvent;
+begin
+  if not FWm.GetBounds(id, b) then exit;
+  re := Default(TPgEvent);
+  re.Kind := peWindowResized;
+  re.Window := id;
+  re.W := RectW(b);
+  re.H := RectH(b);
+  OutPush(re);
+end;
+
+{ When the manager's focus moved, emit blur then focus so the shell repaints the
+  windows with the right active look. }
+procedure TEmbeddedHost.EmitFocusChange;
+var
+  now_: TPgWindowId;
+  ev: TPgEvent;
+begin
+  now_ := FWm.Focus;
+  if now_ = FLastFocus then exit;
+  if FLastFocus <> 0 then begin
+    ev := Default(TPgEvent);
+    ev.Kind := peWindowBlur;
+    ev.Window := FLastFocus;
+    OutPush(ev);
+  end;
+  if now_ <> 0 then begin
+    ev := Default(TPgEvent);
+    ev.Kind := peWindowFocus;
+    ev.Window := now_;
+    OutPush(ev);
+  end;
+  FLastFocus := now_;
+end;
+
+{ The i-th slot in the icon strip along the bottom of the surface. }
+function TEmbeddedHost.StripSlotRect(i: LongInt): TRect;
+const
+  SlotW = 124;
+  SlotGap = 4;
+var
+  x: LongInt;
+begin
+  x := SlotGap + i * (SlotW + SlotGap);
+  StripSlotRect := Rect(x, FSurfH - FStripH + 2, x + SlotW, FSurfH - 2);
+end;
+
+{ A point in a strip slot that belongs to an iconified window; id is set to it. }
+function TEmbeddedHost.StripHit(x, y: LongInt; out id: TPgWindowId): Boolean;
+var
+  ids: TPgWindowIdArray;
+  n, i: LongInt;
+begin
+  id := 0;
+  StripHit := False;
+  if y < FSurfH - FStripH then exit;        { above the strip }
+  n := FWm.Iconified(ids);
+  for i := 0 to n - 1 do
+    if PtInRect(StripSlotRect(i), Pt(x, y)) then begin
+      id := ids[i];
+      exit(True);
+    end;
 end;
 
 { ---- windows ---- }
@@ -228,6 +315,19 @@ begin
   FWm.SetHitTest(id, proc, user);
 end;
 
+procedure TEmbeddedHost.SetChromeMetrics(id: TPgWindowId; titleBarH: LongInt);
+begin
+  FWm.SetTitleBarHeight(id, titleBarH);
+end;
+
+function TEmbeddedHost.TitleOf(id: TPgWindowId): String;
+var
+  i: LongInt;
+begin
+  i := IndexOf(id);
+  if i >= 0 then TitleOf := FWindows[i].Title else TitleOf := '';
+end;
+
 procedure TEmbeddedHost.Present(id: TPgWindowId);
 begin
   { all windows share the caller's surface; the caller presents it. Nothing to
@@ -246,14 +346,62 @@ end;
 
 function TEmbeddedHost.PaintOrder: TPgWindowIdArray;
 var
-  i: LongInt;
+  i, n: LongInt;
   f: TWmFrame;
 begin
+  { back-to-front, but iconified windows do not paint as windows (they show only
+    in the icon strip) }
   PaintOrder := nil;
   SetLength(PaintOrder, FWm.Count);
+  n := 0;
   for i := 0 to FWm.Count - 1 do
-    if FWm.FrameByZ(i, f) then PaintOrder[i] := f.Id
-    else PaintOrder[i] := 0;
+    if FWm.FrameByZ(i, f) and (f.State <> wsIconified) then begin
+      PaintOrder[n] := f.Id;
+      Inc(n);
+    end;
+  SetLength(PaintOrder, n);
+end;
+
+{ ---- decorations the caller composites over the windows ---- }
+
+procedure TEmbeddedHost.DrawDecorations(theme: TTheme);
+var
+  b, slot: TRect;
+  ids: TPgWindowIdArray;
+  n, i: LongInt;
+  zone: TWmSnap;
+  title: String;
+begin
+  { the snap preview outline, under a drag toward an edge }
+  zone := FWm.DragSnapZone;
+  if zone <> snNone then begin
+    b := FWm.SnapRectFor(zone);
+    FBase.FrameRect(b, clBlack);
+    FBase.FrameRect(Rect(b.Left + 1, b.Top + 1, b.Right - 1, b.Bottom - 1), clWhite);
+    FBase.FrameRect(Rect(b.Left + 2, b.Top + 2, b.Right - 2, b.Bottom - 2), clBlack);
+  end;
+
+  { the focus ring on the focused window, when it is in the workspace }
+  if (FWm.Focus <> 0) and (FWm.StateOf(FWm.Focus) <> wsIconified)
+     and FWm.GetBounds(FWm.Focus, b) then
+    theme.DrawFocusRing(FBase, Rect(b.Left - 2, b.Top - 2, b.Right + 2, b.Bottom + 2));
+
+  { the icon strip of iconified windows along the bottom }
+  n := FWm.Iconified(ids);
+  if n > 0 then begin
+    FBase.FillRect(Rect(0, FSurfH - FStripH, FSurfW, FSurfH), clLtGray);
+    FBase.HLine(0, FSurfW - 1, FSurfH - FStripH, clDkGray);
+    for i := 0 to n - 1 do begin
+      slot := StripSlotRect(i);
+      FBase.FillRect(slot, clWhite);
+      FBase.FrameRect(slot, clBlack);
+      title := TitleOf(ids[i]);
+      if title = '' then title := 'Window';
+      FBase.DrawText(slot.Left + 6,
+                     slot.Top + (RectH(slot) - FBase.TextHeight) div 2,
+                     title, clBlack);
+    end;
+  end;
 end;
 
 { ---- events ---- }
@@ -270,7 +418,25 @@ procedure TEmbeddedHost.ProcessMouseDown(const raw: TPgEvent);
 var
   res: TWmResult;
   ev: TPgEvent;
+  stripId, wid: TPgWindowId;
+  before, after: TRect;
+  haveBefore: Boolean;
 begin
+  { a press on an iconified window's strip icon restores and raises it }
+  if StripHit(raw.X, raw.Y, stripId) then begin
+    FWm.Restore(stripId);
+    FWm.BringToFront(stripId);
+    FWm.SetFocus(stripId);
+    EmitResize(stripId);
+    EmitFocusChange;
+    exit;
+  end;
+
+  { remember the window under the pointer, so a collapse or iconify box press that
+    changes its size can tell the shell to re-lay it out }
+  wid := FWm.WindowAt(raw.X, raw.Y);
+  haveBefore := (wid <> 0) and FWm.GetBounds(wid, before);
+
   res := FWm.MouseDown(raw.X, raw.Y);
   case res.Action of
     wmPass:
@@ -283,8 +449,14 @@ begin
         OutPush(ev);
       end;
     wmConsumed, wmNone:
-      ;   { the manager took it (raise/move/resize), or it hit the bare surface }
+      ;   { the manager took it (raise/move/resize/collapse/iconify), or the surface }
   end;
+
+  { a collapse or iconify-from-maximized box press changes the window size }
+  if haveBefore and FWm.GetBounds(wid, after) and
+     ((RectW(before) <> RectW(after)) or (RectH(before) <> RectH(after))) then
+    EmitResize(wid);
+  EmitFocusChange;
 end;
 
 procedure TEmbeddedHost.ProcessMouseMove(const raw: TPgEvent);
@@ -336,9 +508,17 @@ procedure TEmbeddedHost.ProcessMouseUp(const raw: TPgEvent);
 var
   ev: TPgEvent;
   ox, oy: LongInt;
+  wid: TPgWindowId;
+  before, after: TRect;
 begin
   if FWm.Dragging then begin
+    { the dragged window is on top; a release in a snap zone tiles it }
+    wid := FWm.TopWindow;
+    FWm.GetBounds(wid, before);
     FWm.MouseUp(raw.X, raw.Y);
+    if FWm.GetBounds(wid, after) and
+       ((RectW(before) <> RectW(after)) or (RectH(before) <> RectH(after))) then
+      EmitResize(wid);
     exit;
   end;
   if FCapture <> 0 then begin
@@ -359,14 +539,24 @@ procedure TEmbeddedHost.ProcessOne(const raw: TPgEvent);
 var
   ev: TPgEvent;
 begin
+  { Ctrl+Tab cycles the window focus, forward, or backward with Shift. The manager
+    raises and, for an iconified target, restores the next window. }
+  if (raw.Kind = peKeyDown) and raw.Ctrl and (raw.Key = PgKeyTab) then begin
+    FWm.CycleFocus(not raw.Shift);
+    EmitResize(FWm.Focus);     { a restored window re-lays-out at its bounds }
+    EmitFocusChange;
+    exit;
+  end;
+
   case raw.Kind of
     peMouseDown: ProcessMouseDown(raw);
     peMouseMove: ProcessMouseMove(raw);
     peMouseUp:   ProcessMouseUp(raw);
     peMouseWheel, peKeyDown, peKeyUp, peTextInput:
       begin
-        { input with no surface point of its own goes to the top window }
+        { input with no surface point of its own goes to the focused window }
         ev := raw;
+        if ev.Window = 0 then ev.Window := FWm.Focus;
         if ev.Window = 0 then ev.Window := FWm.TopWindow;
         if ev.Window <> 0 then OutPush(ev);
       end;
@@ -374,6 +564,7 @@ begin
     { quit, window, and expose events pass straight through }
     OutPush(raw);
   end;
+  EmitFocusChange;
 end;
 
 function TEmbeddedHost.PollEvent(out ev: TPgEvent): Boolean;

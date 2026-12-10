@@ -4497,7 +4497,8 @@ begin
   r := AbsRect;
   theme.DrawCheckBox(cv, Rect(r.Left, r.Top + 1, r.Left + CheckBoxBox, r.Top + 1 + CheckBoxBox), FChecked);
   cv.DrawText(r.Left + CheckBoxBox + 6, r.Top + 1, Caption, clBlack);
-  if FEnabled and IsFocused then theme.DrawFocusRing(cv, r);
+  { the ring wraps the box and label, so outset it past the control's tight bounds }
+  if FEnabled and IsFocused then theme.DrawFocusRing(cv, Inset(r, -3));
 end;
 
 procedure TCheckBox.OnMouseUp(var e: TUIEvent);
@@ -4583,7 +4584,8 @@ begin
     theme.DrawRadio(cv, br, i = FSelected);
     cv.DrawText(r.Left + RadioBox + 6, y + 2, FItems[i], clBlack);
   end;
-  if FEnabled and IsFocused then theme.DrawFocusRing(cv, r);
+  { the ring wraps every row and its label, so outset it past the tight bounds }
+  if FEnabled and IsFocused then theme.DrawFocusRing(cv, Inset(r, -3));
 end;
 
 procedure TRadioGroup.OnMouseDown(var e: TUIEvent);
