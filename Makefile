@@ -329,6 +329,11 @@ FT_WIN_VER   ?= 2.13.3
 MINGW_CC     ?= x86_64-w64-mingw32-gcc
 WINFTDIR     := $(WINBUILDDIR)/ft
 
+# A build-local Wine prefix for the test run, so the suite never touches the
+# developer's own ~/.wine and starts from a known state. Exported so every wine
+# command in wine-check uses it.
+export WINEPREFIX := $(abspath $(WINBUILDDIR)/wineprefix)
+
 # The mingw runtime the FreeType static lib pulls in, located through the cross gcc.
 MINGW_LIBDIR := $(shell dirname `$(MINGW_CC) -print-file-name=libmingwex.a` 2>/dev/null)
 MINGW_GCCDIR := $(shell dirname `$(MINGW_CC) -print-libgcc-file-name` 2>/dev/null)
@@ -398,17 +403,26 @@ win-gui-build: $(WINBUILDDIR)/pgfont_ft.o $(WINBUILDDIR)/pgvec_art.o | $(WINBUIL
 # Cross-build everything and run it under Wine: the logic tests and the SDL3
 # binding as console programs, then the GUI tests rendering one frame each under
 # Xvfb with the software renderer. Needs wine64, the win64 RTL, mingw, and Xvfb.
+# Run the whole Wine phase inside one Xvfb display. wineboot initialises the
+# prefix with the display already present, so Wine's desktop and window station
+# bind to it and every later window creation targets the same display. Giving
+# each GUI test its own short-lived display instead left some Wine builds unable
+# to create a window ("Invalid window handle" under Wine 10). The logic tests
+# need no display but running them here too is harmless.
 wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
-	WINEDEBUG=-all wine64 $(WINBUILDDIR)/version.exe $(PGUI_VERSION)
-	@for t in config menumode fontfind menukbd focus layout scrollbar slider textedit hscroll wm fillpoly embed browse fs smoke; do \
-	  echo "== wine $$t =="; \
-	  WINEDEBUG=-all wine64 $(WINBUILDDIR)/$$t.exe || exit 1; \
-	done
-	@for t in $(WINGUITESTS); do \
-	  echo "== wine(gui) $$t =="; \
-	  $(XVFB) env SDL_RENDER_DRIVER=software WINEDEBUG=-all \
-	    wine64 $(WINBUILDDIR)/$$t.exe --shot || exit 1; \
-	done
+	$(XVFB) sh -ec '\
+	  WINEDEBUG=-all wine64 wineboot --init >/dev/null 2>&1 || true; \
+	  echo "== wine version =="; \
+	  WINEDEBUG=-all wine64 $(WINBUILDDIR)/version.exe $(PGUI_VERSION); \
+	  for t in config menumode fontfind menukbd focus layout scrollbar slider textedit hscroll wm fillpoly embed browse fs smoke; do \
+	    echo "== wine $$t =="; \
+	    WINEDEBUG=-all wine64 $(WINBUILDDIR)/$$t.exe || exit 1; \
+	  done; \
+	  for t in $(WINGUITESTS); do \
+	    echo "== wine(gui) $$t =="; \
+	    env SDL_RENDER_DRIVER=software WINEDEBUG=-all \
+	      wine64 $(WINBUILDDIR)/$$t.exe --shot || exit 1; \
+	  done'
 
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and

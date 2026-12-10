@@ -63,6 +63,7 @@ jobs:
             libxrandr-dev \
             libxrender-dev \
             libxss-dev \
+            libxtst-dev \
             libxkbcommon-dev
 
       - name: Cache SDL3
@@ -117,5 +118,6 @@ jobs:
       - name: Cross-build and test under Wine
         run: |
           export WINEDEBUG=-all
-          wine64 wineboot --init || true
+          # wine-check uses a build-local WINEPREFIX and inits it itself, so no
+          # prefix setup is needed here.
           make wine-check
