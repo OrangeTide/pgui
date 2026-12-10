@@ -177,11 +177,11 @@ which was never built.
   tagged version when one is cut). Correct the DESIGN.md build note to the real
   scheme.
 
-## Arc 11 - Windows port
+## Arc 11 - Windows port (done)
 
 PGUI builds and runs on Windows, tested under Wine so the suite needs no Windows
-host. macOS stays deferred (see DESIGN.md Non-Goals). M11.1 through M11.4 are done;
-the filesystem composites (M11.5) are the remaining follow-up.
+host. macOS stays deferred (see DESIGN.md Non-Goals). M11.1 through M11.5 are done,
+so the whole suite, the Finder, and the file dialog run on Windows.
 
 - M11.1 (done) Cross-build to Win64 with FPC's own backend and the installed win64
   RTL. SDL3 links by import (no import library); `SDL3.dll` is fetched from the SDL
@@ -199,13 +199,18 @@ the filesystem composites (M11.5) are the remaining follow-up.
   The OS-driven drag-move and resize path (`SDL_SetWindowHitTest`) is not exercised
   by the headless shot, the same limit the Linux check records for a synthetic
   pointer.
-- M11.5 Windows filesystem support, so the Finder and file dialog work on Windows.
-  The `pgfs` model is Unix-shaped: one `/` root, native-separator path joins, and no
-  drive letters. Windows needs drive roots (a `Computer` view of `C:\`, `D:\`), the
-  right separators, and the finder and filedlg tests made path-neutral. They are
-  left out of the Windows render set until then.
+- M11.5 (done) Windows filesystem support, so the Finder and file dialog work on
+  Windows. `pgfs` gained a computer root (`FsComputerRoot`) that lists the drive
+  letters through a new `TFsProvider.Roots`, a `ChildPath` that joins with the
+  platform separator and turns a drive like `C:` into the root `C:\`, and an `Up`
+  that steps from a drive root back to the drives view. `AddDefaultPlaces` reads
+  `USERPROFILE` on Windows. The Finder and file dialog join through `ChildPath`
+  instead of a raw separator, and their tests are path-neutral (a `P()` helper maps
+  `/` to the native separator), so both are back in the Windows render set. A
+  Windows-only block in `tests/fs.pas` checks the drives view under Wine.
 
-Independent of Arc 9; needs only the native backend (Arcs 1 through 8).
+Arc 11 is complete. Independent of Arc 9; needs only the native backend (Arcs 1
+through 8).
 
 ## Arc 12 - Auto menu-mode detection (done)
 

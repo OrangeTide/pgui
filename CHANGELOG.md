@@ -53,8 +53,12 @@ tagged, these entries move under it with the date.
 - A Windows port: FPC cross-compiles to Win64 and the suite runs under Wine
   (`make wine-check`), with the SDL3 binding, Windows font discovery, and the
   System 7 chrome and widgets rendering through SDL3 and a Win64 FreeType. The
-  Finder and file dialog are not yet Windows-ready (the filesystem model is
-  Unix-shaped). macOS stays deferred.
+  macOS stays deferred.
+- Windows filesystem support, so the Finder and file dialog work on Windows: `pgfs`
+  gained a computer root that lists the drive letters, a `ChildPath` that joins with
+  the native separator and turns a drive `C:` into the root `C:\`, an `Up` from a
+  drive root to the drives view, and `USERPROFILE` as the home place. The Finder and
+  file dialog are back in the Windows (Wine) render set.
 - Horizontal scrolling in the editor: `TScrollArea` grew an opt-in horizontal bar
   with a bottom gutter, and `TEditor` turns it on so a long line pans into view as
   the caret reaches the right edge (`ScrollX`, `ScrollToX`, Shift-wheel to pan).

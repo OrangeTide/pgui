@@ -53,6 +53,10 @@ type
     function MakeDir(const path: String): Boolean; virtual; abstract;
     {** whether a path names a directory, so the model can refuse a bad GoTo. }
     function DirExists(const path: String): Boolean; virtual; abstract;
+    {** the top-level roots for the computer view: the drive letters on Windows,
+      empty elsewhere, where the single '/' root is a normal directory. Each root
+      is a folder entry whose Name is a drive like 'C:'. }
+    function Roots: TFsEntryArray; virtual;
   end;
 
   {** The real filesystem, over SysUtils directory walking. }
@@ -61,8 +65,16 @@ type
     function ReadDir(const path: String): TFsEntryArray; override;
     function MakeDir(const path: String): Boolean; override;
     function DirExists(const path: String): Boolean; override;
+    function Roots: TFsEntryArray; override;
   end;
 
+const
+  {** The computer-root path: a drives view on Windows, where there is no single
+    filesystem root. GoToPath accepts it on Windows, and navigating up from a
+    drive root (C:\) lands here. On Unix it is unused, since '/' is the root. }
+  FsComputerRoot = '';
+
+type
   {** A directory view: the entries of one path, filtered and sorted. }
   TFsModel = class
   private
@@ -80,6 +92,8 @@ type
     FMaxRecent: LongInt;
     procedure Rebuild;
     function Passes(const e: TFsEntry): Boolean;
+    function HasDriveRoots: Boolean;
+    function IsComputerRoot: Boolean;
   public
     constructor Create(provider: TFsProvider = nil);
     destructor Destroy; override;
@@ -98,6 +112,15 @@ type
     procedure ClearFilter;
     {** make a folder in the current directory and re-read; returns success. }
     function MakeFolder(const name: String): Boolean;
+
+    {** the path of a child entry of the current directory, joined with the
+      platform separator. At the computer root a child is a drive like 'C:', so
+      the result is the drive root 'C:\'; otherwise it is Path joined with name.
+      Widgets use this instead of joining a path themselves, so navigation is
+      correct on Windows as well as Unix. }
+    function ChildPath(const name: String): String;
+    {** True while the view is the computer root, the drives listing on Windows. }
+    function AtComputerRoot: Boolean;
 
     {** add a named place (bookmark). }
     procedure AddPlace(const name, path: String);
@@ -143,7 +166,45 @@ begin
   end;
 end;
 
+{ ---- TFsProvider ---- }
+
+function TFsProvider.Roots: TFsEntryArray;
+begin
+  Roots := nil;   { no separate roots: the single '/' root is a normal directory }
+end;
+
+{ True for a bare drive root like 'C:' or 'C:\'. Never true for a Unix path. }
+function IsDriveRoot(const p: String): Boolean;
+begin
+  IsDriveRoot := (Length(p) >= 2) and (p[2] = ':') and
+                 ((Length(p) = 2) or ((Length(p) = 3) and (p[3] = PathDelim)));
+end;
+
 { ---- TRealFsProvider ---- }
+
+function TRealFsProvider.Roots: TFsEntryArray;
+{$IFDEF WINDOWS}
+var
+  c: Char;
+  e: TFsEntry;
+begin
+  Roots := nil;
+  for c := 'A' to 'Z' do
+    if DirectoryExists(c + ':\') then begin
+      e.Name := c + ':';
+      e.Kind := fkFolder;
+      e.Size := 0;
+      e.MTime := 0;
+      e.Hidden := False;
+      SetLength(Roots, Length(Roots) + 1);
+      Roots[High(Roots)] := e;
+    end;
+end;
+{$ELSE}
+begin
+  Roots := nil;
+end;
+{$ENDIF}
 
 function TRealFsProvider.ReadDir(const path: String): TFsEntryArray;
 var
@@ -201,6 +262,34 @@ destructor TFsModel.Destroy;
 begin
   if FOwnProv then FProvider.Free;
   inherited Destroy;
+end;
+
+function TFsModel.HasDriveRoots: Boolean;
+begin
+{$IFDEF WINDOWS}
+  HasDriveRoots := True;
+{$ELSE}
+  HasDriveRoots := False;
+{$ENDIF}
+end;
+
+function TFsModel.IsComputerRoot: Boolean;
+begin
+  IsComputerRoot := HasDriveRoots and (FPath = FsComputerRoot);
+end;
+
+function TFsModel.AtComputerRoot: Boolean;
+begin
+  AtComputerRoot := IsComputerRoot;
+end;
+
+function TFsModel.ChildPath(const name: String): String;
+begin
+  if IsComputerRoot then
+    { a child of the drives view is a drive like 'C:', which becomes 'C:\' }
+    ChildPath := IncludeTrailingPathDelimiter(name)
+  else
+    ChildPath := IncludeTrailingPathDelimiter(FPath) + name;
 end;
 
 function TFsModel.Passes(const e: TFsEntry): Boolean;
@@ -263,11 +352,26 @@ begin
 end;
 
 function TFsModel.GoToPath(const path: String): Boolean;
+var
+  np: String;
 begin
   GoToPath := False;
-  if not FProvider.DirExists(path) then exit;
-  FPath := ExcludeTrailingPathDelimiter(path);
-  if FPath = '' then FPath := path;   { keep a bare root like '/' }
+  { the computer root is a view with no real path; accept it on Windows }
+  if (path = FsComputerRoot) and HasDriveRoots then begin
+    FPath := FsComputerRoot;
+    Refresh;
+    exit(True);
+  end;
+  { normalize a drive root to 'C:\' so it is not mistaken for the drive's
+    current directory; keep other paths as given, minus a trailing separator }
+  if HasDriveRoots and IsDriveRoot(path) then
+    np := UpCase(path[1]) + ':\'
+  else begin
+    np := ExcludeTrailingPathDelimiter(path);
+    if np = '' then np := path;   { keep a bare root like '/' }
+  end;
+  if not FProvider.DirExists(np) then exit;
+  FPath := np;
   Refresh;                            { reads, sorts, and records the recent }
   GoToPath := True;
 end;
@@ -277,7 +381,8 @@ var
   i: LongInt;
   found: Boolean;
 begin
-  FAll := FProvider.ReadDir(FPath);
+  if IsComputerRoot then FAll := FProvider.Roots
+  else FAll := FProvider.ReadDir(FPath);
   Rebuild;
   { move the current path to the front of recents, newest first }
   if FPath = '' then exit;
@@ -299,6 +404,10 @@ function TFsModel.Up: Boolean;
 var
   parent: String;
 begin
+  Up := False;
+  if IsComputerRoot then exit;              { already at the top }
+  { from a drive root, up goes to the drives view, not off the drive }
+  if HasDriveRoots and IsDriveRoot(FPath) then exit(GoToPath(FsComputerRoot));
   parent := ExtractFileDir(FPath);
   if (parent = '') or (parent = FPath) then exit(False);
   Up := GoToPath(parent);
@@ -346,9 +455,17 @@ procedure TFsModel.AddDefaultPlaces;
 var
   home: String;
 begin
+{$IFDEF WINDOWS}
+  { no HOME on Windows; the user profile is the home directory, and Computer is
+    the drives view rather than a single root. }
+  home := GetEnvironmentVariable('USERPROFILE');
+  if home <> '' then AddPlace('Home', home);
+  AddPlace('Computer', FsComputerRoot);
+{$ELSE}
   home := GetEnvironmentVariable('HOME');
   if home <> '' then AddPlace('Home', home);
   AddPlace('Computer', PathDelim);
+{$ENDIF}
 end;
 
 function TFsModel.PlaceCount: LongInt;

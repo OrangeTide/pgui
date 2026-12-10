@@ -381,8 +381,13 @@ Core, no SDL, no OS:
   navigation, caller-supplied places, and a recents list. The provider is where
   the platform lives: `TRealFsProvider` walks the disk with SysUtils, and a test
   injects a synthetic provider, so the model runs with no disk. It names no widget.
-  `AddDefaultPlaces` reads `HOME` from the environment, so no machine path is in the
-  source.
+  `AddDefaultPlaces` reads `HOME` (or `USERPROFILE` on Windows) from the
+  environment, so no machine path is in the source. Paths are platform-correct on
+  Windows as well as Unix: `ChildPath` joins with the native separator, the computer
+  root (`FsComputerRoot`) lists the drive letters through the provider's `Roots`, a
+  drive like `C:` becomes the root `C:\`, and `Up` from a drive root returns to the
+  drives view. The Finder and file dialog join through `ChildPath` rather than a raw
+  separator, so they navigate correctly on both.
 - `pgicons` -- the desktop icon set: folder, open folder, document, app, disk, and
   an up arrow, as two-plane `TIconGlyph` values the icon view and Finder window
   draw. Each glyph is built from ASCII art in the source (a `#` is ink, a `.` is

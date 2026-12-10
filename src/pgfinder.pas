@@ -66,7 +66,7 @@ begin
   if (tag < 0) or (tag >= f.FModel.Count) then exit;
   e := f.FModel.Entry(tag);
   if e.Kind = fkFolder then
-    f.Navigate(IncludeTrailingPathDelimiter(f.FModel.Path) + e.Name)
+    f.Navigate(f.FModel.ChildPath(e.Name))
   else if Assigned(f.OnOpenFile) then
     f.OnOpenFile(f);
 end;

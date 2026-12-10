@@ -61,19 +61,30 @@ end;
 function TStubProvider.MakeDir(const path: String): Boolean; begin MakeDir := False; end;
 function TStubProvider.DirExists(const path: String): Boolean; begin DirExists := Find(path) >= 0; end;
 
+{ map a '/'-form literal to the native separator, so the synthetic paths match
+  the separator the dialog joins with on Windows as well as Unix. }
+function P(const s: String): String;
+var
+  i: LongInt;
+begin
+  P := s;
+  for i := 1 to Length(P) do
+    if P[i] = '/' then P[i] := PathDelim;
+end;
+
 function MakeModel: TFsModel;
 var stub: TStubProvider; m: TFsModel;
 begin
   stub := TStubProvider.Create;
-  stub.AddDir('/work');
-  stub.AddEntry('/work', 'images',  fkFolder, 0);
-  stub.AddEntry('/work', 'notes.txt', fkFile, 120);
-  stub.AddEntry('/work', 'draft.txt', fkFile, 800);
-  stub.AddEntry('/work', 'photo.png', fkFile, 40000);
-  stub.AddDir('/work/images');
-  stub.AddEntry('/work/images', 'a.png', fkFile, 1000);
+  stub.AddDir(P('/work'));
+  stub.AddEntry(P('/work'), 'images',  fkFolder, 0);
+  stub.AddEntry(P('/work'), 'notes.txt', fkFile, 120);
+  stub.AddEntry(P('/work'), 'draft.txt', fkFile, 800);
+  stub.AddEntry(P('/work'), 'photo.png', fkFile, 40000);
+  stub.AddDir(P('/work/images'));
+  stub.AddEntry(P('/work/images'), 'a.png', fkFile, 1000);
   m := TFsModel.Create(stub);
-  m.AddPlace('Work', '/work');
+  m.AddPlace('Work', P('/work'));
   MakeModel := m;
 end;
 
@@ -155,7 +166,7 @@ begin
   d.AddFilter('All Files', []);
   d.AddFilter('Text', ['txt']);
   d.OnAccept := @OnPick;
-  d.Navigate('/work');
+  d.Navigate(P('/work'));
   d.ShowModal(win);
   win.Paint(cv, theme);
 
@@ -173,7 +184,7 @@ begin
   accepted := 0;
   KeyTo(win, UIKeyReturn);
   Check(accepted = 1, 'Return accepts the chosen file');
-  Check(lastPath = '/work/draft.txt', 'the result path joins the directory and name');
+  Check(lastPath = P('/work/draft.txt'), 'the result path joins the directory and name');
   Check(win.ModalCount = 0, 'accepting closes the dialog');
 
   win.Free;
@@ -182,14 +193,14 @@ begin
   win := TWindow.Create(theme, 'Host', [wfClose], 480, 320);
   d := TFileDialog.Create(theme, MakeModel, fmOpen);
   d.AddFilter('All Files', []);
-  d.Navigate('/work');
+  d.Navigate(P('/work'));
   d.ShowModal(win);
   win.Paint(cv, theme);
   folderId := RowIdByName(d, 'images');
   d.Table.Selected := folderId;
   e := Default(TUIEvent); e.Kind := uiKeyDown; e.Key := UIKeyReturn;
   d.Table.OnKeyDown(e);              { table activate -> open the folder }
-  Check(d.Model.Path = '/work/images', 'activating a folder row enters it');
+  Check(d.Model.Path = P('/work/images'), 'activating a folder row enters it');
   win.Free;
 
   { ---- save mode with an overwrite confirm ---- }
@@ -197,7 +208,7 @@ begin
   d := TFileDialog.Create(theme, MakeModel, fmSave);
   d.AddFilter('All Files', []);
   d.OnAccept := @OnPick;
-  d.Navigate('/work');
+  d.Navigate(P('/work'));
   d.ShowModal(win);
   win.Paint(cv, theme);
   d.PathField.SetText('notes.txt');  { an existing file }
@@ -208,7 +219,7 @@ begin
   win.Paint(cv, theme);
   KeyTo(win, UIKeyReturn);           { confirm the notice default (OK) }
   Check(accepted = 1, 'confirming the notice completes the save');
-  Check(lastPath = '/work/notes.txt', 'the save returns the overwritten path');
+  Check(lastPath = P('/work/notes.txt'), 'the save returns the overwritten path');
   Check(win.ModalCount = 0, 'both modals close after the save');
   win.Free;
 end;
@@ -252,7 +263,7 @@ begin
   d := TFileDialog.Create(theme, MakeModel, fmOpen);
   d.AddFilter('All Files', []);
   d.AddFilter('Text', ['txt']);
-  d.Navigate('/work');
+  d.Navigate(P('/work'));
   d.ShowModal(win);
   d.PathField.SetText('notes.txt');
 

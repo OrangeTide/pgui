@@ -401,13 +401,18 @@ The filesystem model behind the Finder and the file dialog.
 - `TFsKind` = `(fkFolder, fkFile)`; `TFsEntry` - a directory entry (`Name`,
   `Kind`, size, mtime).
 - `TFsSortKey` = `(fsName, fsSize, fsKind, fsMTime)`.
-- `TFsProvider` - the disk seam: `ReadDir`, `MakeDir`, `DirExists`.
-  `TRealFsProvider` walks the real disk; a synthetic subclass drives a test.
+- `TFsProvider` - the disk seam: `ReadDir`, `MakeDir`, `DirExists`, and `Roots`
+  (the drive letters on Windows, empty elsewhere). `TRealFsProvider` walks the real
+  disk; a synthetic subclass drives a test.
 - `TFsModel` - the model. `Create(provider = nil)` (nil uses the real disk),
   `GoToPath(path)`, `Up`, `Refresh`, `SetSort(key, asc)`,
-  `SetFilter(exts)`/`ClearFilter`, `MakeFolder(name)`, `AddPlace(name, path)`,
-  `AddDefaultPlaces`, `PlaceCount`/`Place(i)`, `RecentCount`/`Recent(i)`,
-  `Count`/`Entry(i)`, `Path`, `SortKey`, `ShowHidden`, `MaxRecent`.
+  `SetFilter(exts)`/`ClearFilter`, `MakeFolder(name)`, `ChildPath(name)` (a child's
+  path, joined with the platform separator; a drive `C:` becomes `C:\`),
+  `AtComputerRoot`, `AddPlace(name, path)`, `AddDefaultPlaces`,
+  `PlaceCount`/`Place(i)`, `RecentCount`/`Recent(i)`, `Count`/`Entry(i)`, `Path`,
+  `SortKey`, `ShowHidden`, `MaxRecent`.
+- `FsComputerRoot` - the computer-root path: a drives view on Windows (where
+  `GoToPath` accepts it and `Up` from a drive root lands on it), unused on Unix.
 - `FsExt(name): String` - a file's extension.
 
 ## pgfinder

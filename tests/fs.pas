@@ -99,6 +99,35 @@ begin
   else begin WriteLn('FAIL ', label_); Inc(failures); end;
 end;
 
+{$IFDEF WINDOWS}
+{ On Windows the computer root is a drives view: the real provider lists the drive
+  letters, a child of that view is a drive root like 'C:\', and Up from a drive
+  returns to the view. Runs under Wine; compiled out on Unix, where '/' is the
+  single root. }
+procedure RunWindowsRoots;
+var
+  rp: TRealFsProvider;
+  wm: TFsModel;
+  drive: String;
+begin
+  rp := TRealFsProvider.Create;
+  wm := TFsModel.Create(rp);
+  Check(wm.GoToPath(FsComputerRoot), 'the computer root opens the drives view');
+  Check(wm.AtComputerRoot, 'the drives view reports the computer root');
+  Check(wm.Count > 0, 'at least one drive shows in the computer view');
+  if wm.Count > 0 then begin
+    drive := wm.ChildPath(wm.Entry(0).Name);   { 'C:' becomes 'C:\' }
+    Check((Length(drive) = 3) and (drive[2] = ':'), 'a drive child path is a drive root');
+    Check(wm.GoToPath(drive), 'entering a drive root works');
+    Check(not wm.AtComputerRoot, 'inside a drive is not the computer root');
+    Check(wm.Up, 'Up from a drive root returns to the computer view');
+    Check(wm.AtComputerRoot, 'Up lands back on the drives view');
+  end;
+  wm.Free;
+  rp.Free;
+end;
+{$ENDIF}
+
 var
   stub: TStubProvider;
   m: TFsModel;
@@ -160,6 +189,10 @@ begin
   { recents hold the visited paths, newest first }
   Check(m.RecentCount >= 2, 'recents record the visited directories');
   Check(m.Recent(0) = '/root', 'the most recent path is at the front');
+
+{$IFDEF WINDOWS}
+  RunWindowsRoots;
+{$ENDIF}
 
   m.Free;
   stub.Free;

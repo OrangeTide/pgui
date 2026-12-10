@@ -89,7 +89,7 @@ begin
   if (tag < 0) or (tag >= d.FModel.Count) then exit;
   e := d.FModel.Entry(tag);
   if e.Kind = fkFolder then
-    d.Navigate(IncludeTrailingPathDelimiter(d.FModel.Path) + e.Name)
+    d.Navigate(d.FModel.ChildPath(e.Name))
   else
     d.DoAccept;
 end;
@@ -269,7 +269,7 @@ end;
 
 procedure TFileDialog.Finalize;
 begin
-  FResultPath := IncludeTrailingPathDelimiter(FModel.Path) + FPathField.Text;
+  FResultPath := FModel.ChildPath(FPathField.Text);
   if Assigned(OnAccept) then OnAccept(Self);
   CloseModal;
 end;

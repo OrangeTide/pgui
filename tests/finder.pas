@@ -72,17 +72,28 @@ begin MakeDir := False; end;
 function TStubProvider.DirExists(const path: String): Boolean;
 begin DirExists := Find(path) >= 0; end;
 
+{ map a '/'-form literal to the native separator, so the synthetic paths match
+  the separator the Finder joins with on Windows as well as Unix. }
+function P(const s: String): String;
+var
+  i: LongInt;
+begin
+  P := s;
+  for i := 1 to Length(P) do
+    if P[i] = '/' then P[i] := PathDelim;
+end;
+
 procedure Populate(stub: TStubProvider);
 begin
-  stub.AddDir('/home');
-  stub.AddEntry('/home', 'docs',    fkFolder, 0);
-  stub.AddEntry('/home', 'photos',  fkFolder, 0);
-  stub.AddEntry('/home', 'read.me', fkFile,   400);
-  stub.AddEntry('/home', 'todo.txt',fkFile,   120);
-  stub.AddEntry('/home', 'run.sh',  fkFile,   64);
-  stub.AddDir('/home/docs');
-  stub.AddEntry('/home/docs', 'letter.txt', fkFile, 900);
-  stub.AddEntry('/home/docs', 'budget.csv', fkFile, 2048);
+  stub.AddDir(P('/home'));
+  stub.AddEntry(P('/home'), 'docs',    fkFolder, 0);
+  stub.AddEntry(P('/home'), 'photos',  fkFolder, 0);
+  stub.AddEntry(P('/home'), 'read.me', fkFile,   400);
+  stub.AddEntry(P('/home'), 'todo.txt',fkFile,   120);
+  stub.AddEntry(P('/home'), 'run.sh',  fkFile,   64);
+  stub.AddDir(P('/home/docs'));
+  stub.AddEntry(P('/home/docs'), 'letter.txt', fkFile, 900);
+  stub.AddEntry(P('/home/docs'), 'budget.csv', fkFile, 2048);
 end;
 
 var
@@ -103,8 +114,8 @@ begin
   stub := TStubProvider.Create;
   Populate(stub);
   m := TFsModel.Create(stub);
-  m.AddPlace('Home', '/home');
-  m.AddPlace('Documents', '/home/docs');
+  m.AddPlace('Home', P('/home'));
+  m.AddPlace('Documents', P('/home/docs'));
   MakeModel := m;
 end;
 
@@ -151,7 +162,7 @@ begin
   f := TFinderWindow.Create(win.Content, theme, MakeModel);
   f.AlignFill := True;
 
-  Check(f.Navigate('/home'), 'the finder enters a directory');
+  Check(f.Navigate(P('/home')), 'the finder enters a directory');
   win.Paint(cv, theme);
   Check(f.View.Count = 5, 'the grid shows the directory entries');
   Check(f.Model.Entry(0).Kind = fkFolder, 'folders sort to the front of the model');
@@ -160,17 +171,17 @@ begin
   f.View.SelectIndex(0);
   FillChar(e, SizeOf(e), 0); e.Kind := uiKeyDown; e.Key := UIKeyReturn;
   f.View.OnKeyDown(e);
-  Check(f.Model.Path = '/home/docs', 'opening a folder tile enters it');
+  Check(f.Model.Path = P('/home/docs'), 'opening a folder tile enters it');
   Check(f.View.Count = 2, 'the grid reloads with the subdirectory');
 
   { click the Home place to go back }
   f.Places.Selected := 0;   { Home; fires OnSelect -> navigate }
-  Check(f.Model.Path = '/home', 'clicking a place navigates there');
+  Check(f.Model.Path = P('/home'), 'clicking a place navigates there');
 
   { go into docs again, then Up }
-  f.Navigate('/home/docs');
+  f.Navigate(P('/home/docs'));
   Check(f.UpDir, 'Up returns to the parent');
-  Check(f.Model.Path = '/home', 'Up lands on the parent directory');
+  Check(f.Model.Path = P('/home'), 'Up lands on the parent directory');
 
   win.Free;   { frees the finder tree and the model's window parent }
   cv.Free;
@@ -213,7 +224,7 @@ begin
   win := TWindow.Create(theme, 'Macintosh HD', [wfClose, wfZoom, wfGrow], 420, 260);
   f := TFinderWindow.Create(win.Content, theme, MakeModel);
   f.AlignFill := True;
-  f.Navigate('/home');
+  f.Navigate(P('/home'));
   f.View.SelectIndex(2);
 
   cvh := host.CanvasOf(id);

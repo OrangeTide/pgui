@@ -279,10 +279,10 @@ WINTESTS    := version config menumode fontfind menukbd focus layout scrollbar \
                slider textedit hscroll wm embed fs smoke
 # Tests that render through SDL3 and FreeType; run under Xvfb + Wine with the
 # software renderer, which reads back reliably where the D3D path does not.
-# finder and filedlg are left out: their filesystem model is Unix-shaped (one /
-# root, no drive letters), so Windows path support is a follow-up (ROADMAP Arc 11).
+# finder and filedlg run here too: pgfs gained Windows drive roots and separator-
+# correct path joins (ROADMAP Arc 11 M11.5), and their tests are path-neutral.
 WINGUITESTS := hostwin widgets winxp controls panels dialog table tree list scroll \
-               iconview editor
+               iconview editor finder filedlg
 
 $(WINBUILDDIR):
 	mkdir -p $(WINBUILDDIR)
