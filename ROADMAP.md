@@ -395,7 +395,7 @@ the embedded host manages its own windows, as with the rest of `pgwm`.
 Built on the embedded backend and the window manager (Arc 9) and the chrome and
 themes (Arc 1, Arc 13); independent of the other arcs. Native backend unaffected.
 
-## Arc 18 - Vector icons (planned)
+## Arc 18 - Vector icons (done)
 
 The icon set is the last machine-authored art in the toolkit: `pgicons` builds its
 glyphs from ASCII art in source, and they are bitmaps, so they do not scale. This
@@ -426,24 +426,28 @@ Licensing: Jon authorized PD, CC0, and the SVG Repo license for icons here. A
 collections (operating-system monocolor, monochrome-common, commonly-used-line,
 file-folder-and-email) and the PandaSuite free navigation icons.
 
-- M18.1 The `.xvh` format and the `svg2xvh` tool. Vendor `nanosvg.h`, define the
+- M18.1 (done) The `.xvh` format and the `svg2xvh` tool. Vendor `nanosvg.h`, define the
   `.xvh` header layout (a monochrome stroke icon: a viewBox, a default stroke
   width, and a list of polyline subpaths), and write the C tool that parses an SVG,
   flattens its paths, and emits the header. Prove it on a few icons.
-- M18.2 The canvas vector primitive. Add a filled convex polygon (`FillPoly`, a
+- M18.2 (done) The canvas vector primitive. Add a filled convex polygon (`FillPoly`, a
   triangle fan) to `TCanvas`, implemented in the SDL canvas (`SDL_RenderGeometry`),
   forwarded by the sub-canvas, and a no-op in the stub. A test covers it.
-- M18.3 The vector icon runtime. A `pgvec` unit binds the compiled `.xvh` data
+- M18.3 (done) The vector icon runtime. A `pgvec` unit binds the compiled `.xvh` data
   through the C glue, and a stroke renderer flattens a path, expands it to
   scaled-width quads, and fills them through the canvas, drawing an icon into any
   target rect. Headless and visual tests.
-- M18.4 Cook and commit the icon set. Convert the orangetide CC0 icons (and the
-  gap-fillers) to `.xvh`, commit them, wire the build (the `.xvh` to `.o` step, and
-  an `svg2xvh` step a maintainer runs to recook from source), and write
-  `CREDITS.md`.
-- M18.5 Swap the set in. The Finder, the icon view, and the file dialog draw the
-  vector icons; refresh the screenshots; update DESIGN, `docs/reference.md`, the
-  CHANGELOG, and the README; retire the ASCII-art glyphs.
+- M18.4 (done) Cook and commit the icon set. Convert the orangetide CC0 icons to
+  `.xvh` (the full 28-icon line set), commit them, wire the build (the `.xvh` to
+  `.o` step, and an `svg2xvh` step a maintainer runs to recook from source), and
+  write `CREDITS.md`. The SVG Repo gap-fillers were deferred: svgrepo sits behind
+  bot protection that refuses an automated fetch, and Jon chose to ship the CC0
+  line set as the deliverable. Game-specific icons (keyboard, mouse, gamepad,
+  trophy, map, inventory) are left for a later pass when a source is at hand.
+- M18.5 (done) Swap the set in. The Finder, the icon view, and the item widgets
+  draw the vector icons (the file dialog is a text table, so it shows none);
+  refresh the screenshots; update DESIGN, `docs/reference.md`, the CHANGELOG, and
+  the README; retire the ASCII-art glyphs.
 
 Built on the icon view and Finder (Arcs 5, 6) and the canvas seam (Arc 1); the new
 C glue mirrors the font pipeline (Arc 9, M9.3). It touches the canvas, so both
