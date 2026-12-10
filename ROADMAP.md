@@ -395,6 +395,60 @@ the embedded host manages its own windows, as with the rest of `pgwm`.
 Built on the embedded backend and the window manager (Arc 9) and the chrome and
 themes (Arc 1, Arc 13); independent of the other arcs. Native backend unaffected.
 
+## Arc 18 - Vector icons (planned)
+
+The icon set is the last machine-authored art in the toolkit: `pgicons` builds its
+glyphs from ASCII art in source, and they are bitmaps, so they do not scale. This
+arc replaces them with a native monochrome vector pipeline, so icons are drawn from
+human-made art (CC0 and similarly licensed) and stay crisp at any size.
+
+The shape of it, decided with Jon:
+
+- A small embedded vector format, `.xvh` (X Vector Header), in the style of `.xbm`:
+  a C header that compiles into the project. Where `.xbm` stores pixels, `.xvh`
+  stores strokes (polylines in a normalized box), monochrome. The cooked `.xvh`
+  art is committed to the repo.
+- A host tool `svg2xvh` (in C, since it is a build-time tool) converts an SVG to an
+  `.xvh` header. It may depend on a third-party SVG parser; it uses vendored
+  `nanosvg.h` (zlib, single-header, the stb pattern), flattening the SVG's curves
+  to polylines at conversion.
+- The art compiles in the way the font glue already does: a `.c` includes the
+  `.xvh` headers and exposes a flat C API, built to a `.o` and linked into Pascal
+  with `{$L}` and `external`.
+- Rendering is native and scalable: the canvas gains one primitive (a filled convex
+  polygon), and the icon runtime flattens an `.xvh` path, expands each stroke
+  segment to a quad of the scaled stroke width, and fills it. Non-antialiased and
+  crisp, which suits the spare look, and it draws at any size.
+
+Licensing: Jon authorized PD, CC0, and the SVG Repo license for icons here. A
+`CREDITS.md` points to the original authors as a courtesy. Sources: the CC0 set in
+`REF/orangetide.neocities.org/icons/`, with gaps filled from the SVG Repo
+collections (operating-system monocolor, monochrome-common, commonly-used-line,
+file-folder-and-email) and the PandaSuite free navigation icons.
+
+- M18.1 The `.xvh` format and the `svg2xvh` tool. Vendor `nanosvg.h`, define the
+  `.xvh` header layout (a monochrome stroke icon: a viewBox, a default stroke
+  width, and a list of polyline subpaths), and write the C tool that parses an SVG,
+  flattens its paths, and emits the header. Prove it on a few icons.
+- M18.2 The canvas vector primitive. Add a filled convex polygon (`FillPoly`, a
+  triangle fan) to `TCanvas`, implemented in the SDL canvas (`SDL_RenderGeometry`),
+  forwarded by the sub-canvas, and a no-op in the stub. A test covers it.
+- M18.3 The vector icon runtime. A `pgvec` unit binds the compiled `.xvh` data
+  through the C glue, and a stroke renderer flattens a path, expands it to
+  scaled-width quads, and fills them through the canvas, drawing an icon into any
+  target rect. Headless and visual tests.
+- M18.4 Cook and commit the icon set. Convert the orangetide CC0 icons (and the
+  gap-fillers) to `.xvh`, commit them, wire the build (the `.xvh` to `.o` step, and
+  an `svg2xvh` step a maintainer runs to recook from source), and write
+  `CREDITS.md`.
+- M18.5 Swap the set in. The Finder, the icon view, and the file dialog draw the
+  vector icons; refresh the screenshots; update DESIGN, `docs/reference.md`, the
+  CHANGELOG, and the README; retire the ASCII-art glyphs.
+
+Built on the icon view and Finder (Arcs 5, 6) and the canvas seam (Arc 1); the new
+C glue mirrors the font pipeline (Arc 9, M9.3). It touches the canvas, so both
+backends gain the one new primitive.
+
 ## Dependency spine
 
 Arc 1 unblocks all. Arc 2 is independent after M1.1. The Finder in Arc 6 needs
