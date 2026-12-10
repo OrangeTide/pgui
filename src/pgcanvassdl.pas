@@ -50,8 +50,8 @@ type
     constructor Create(renderer: PSDL_Renderer; face: TFontFace);
     destructor Destroy; override;
 
-    procedure SetClip(const r: TRect); override;
-    procedure ClearClip; override;
+    procedure DoApplyClip(const r: TRect); override;
+    procedure DoDisableClip; override;
     procedure FillRect(const r: TRect; c: TColor); override;
     procedure FrameRect(const r: TRect; c: TColor); override;
     procedure HLine(x1, x2, y: LongInt; c: TColor); override;
@@ -110,7 +110,7 @@ end;
 
 { ---- clipping ---- }
 
-procedure TSdlCanvas.SetClip(const r: TRect);
+procedure TSdlCanvas.DoApplyClip(const r: TRect);
 var
   cr: TSDL_Rect;
 begin
@@ -118,7 +118,7 @@ begin
   SDL_SetRenderClipRect(FRen, @cr);
 end;
 
-procedure TSdlCanvas.ClearClip;
+procedure TSdlCanvas.DoDisableClip;
 begin
   SDL_SetRenderClipRect(FRen, nil);
 end;

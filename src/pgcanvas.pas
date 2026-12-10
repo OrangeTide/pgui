@@ -35,9 +35,19 @@ type
     the widget tree lays out. DrawBitmap paints a 1-bit mask in one ink colour,
     scaled by an integer factor, for icons and custom glyphs. }
   TCanvas = class
+  private
+    FClipStack: array of TRect;   { nested clips, innermost last }
+  protected
+    { backend hooks: set the hardware clip to r, or turn clipping off. The base
+      SetClip and ClearClip call these; a backend implements only these two. }
+    procedure DoApplyClip(const r: TRect); virtual; abstract;
+    procedure DoDisableClip; virtual; abstract;
   public
-    procedure SetClip(const r: TRect); virtual; abstract;
-    procedure ClearClip; virtual; abstract;
+    {** clip drawing to the intersection of r and the current clip. ClearClip
+      restores the clip in force before the matching SetClip, so the pair nests:
+      a widget clips inside its parent's clip without knowing it. }
+    procedure SetClip(const r: TRect);
+    procedure ClearClip;
     procedure FillRect(const r: TRect; c: TColor); virtual; abstract;
     procedure FrameRect(const r: TRect; c: TColor); virtual; abstract;
     procedure HLine(x1, x2, y: LongInt; c: TColor); virtual; abstract;
@@ -59,6 +69,8 @@ function PtInRect(const r: TRect; const p: TPoint): Boolean;
 function RectW(const r: TRect): LongInt;
 function RectH(const r: TRect): LongInt;
 function Inset(const r: TRect; d: LongInt): TRect;
+{ the overlap of two rects, empty (zero width or height) when they do not meet }
+function IntersectRect(const a, b: TRect): TRect;
 
 const
   clBlack  = TColor($FF000000);
@@ -106,6 +118,44 @@ begin
   Inset.Top := r.Top + d;
   Inset.Right := r.Right - d;
   Inset.Bottom := r.Bottom - d;
+end;
+
+function IntersectRect(const a, b: TRect): TRect;
+begin
+  if a.Left > b.Left then IntersectRect.Left := a.Left else IntersectRect.Left := b.Left;
+  if a.Top > b.Top then IntersectRect.Top := a.Top else IntersectRect.Top := b.Top;
+  if a.Right < b.Right then IntersectRect.Right := a.Right else IntersectRect.Right := b.Right;
+  if a.Bottom < b.Bottom then IntersectRect.Bottom := a.Bottom else IntersectRect.Bottom := b.Bottom;
+  if IntersectRect.Right < IntersectRect.Left then IntersectRect.Right := IntersectRect.Left;
+  if IntersectRect.Bottom < IntersectRect.Top then IntersectRect.Bottom := IntersectRect.Top;
+end;
+
+{ ---- TCanvas clip stack ---- }
+
+procedure TCanvas.SetClip(const r: TRect);
+var
+  top: TRect;
+begin
+  if Length(FClipStack) > 0 then
+    top := IntersectRect(FClipStack[High(FClipStack)], r)
+  else
+    top := r;
+  SetLength(FClipStack, Length(FClipStack) + 1);
+  FClipStack[High(FClipStack)] := top;
+  DoApplyClip(top);
+end;
+
+procedure TCanvas.ClearClip;
+begin
+  if Length(FClipStack) = 0 then begin
+    DoDisableClip;
+    exit;
+  end;
+  SetLength(FClipStack, Length(FClipStack) - 1);
+  if Length(FClipStack) > 0 then
+    DoApplyClip(FClipStack[High(FClipStack)])
+  else
+    DoDisableClip;
 end;
 
 end.

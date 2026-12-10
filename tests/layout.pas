@@ -17,9 +17,10 @@ type
   { A canvas that draws nothing and reports fixed metrics, so layout is
     deterministic without a font or a display. }
   TStubCanvas = class(TCanvas)
+  protected
+    procedure DoApplyClip(const r: TRect); override;
+    procedure DoDisableClip; override;
   public
-    procedure SetClip(const r: TRect); override;
-    procedure ClearClip; override;
     procedure FillRect(const r: TRect; c: TColor); override;
     procedure FrameRect(const r: TRect; c: TColor); override;
     procedure HLine(x1, x2, y: LongInt; c: TColor); override;
@@ -31,8 +32,8 @@ type
                          ofs, scale: LongInt; ink: TColor); override;
   end;
 
-procedure TStubCanvas.SetClip(const r: TRect); begin end;
-procedure TStubCanvas.ClearClip; begin end;
+procedure TStubCanvas.DoApplyClip(const r: TRect); begin end;
+procedure TStubCanvas.DoDisableClip; begin end;
 procedure TStubCanvas.FillRect(const r: TRect; c: TColor); begin end;
 procedure TStubCanvas.FrameRect(const r: TRect; c: TColor); begin end;
 procedure TStubCanvas.HLine(x1, x2, y: LongInt; c: TColor); begin end;

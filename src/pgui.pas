@@ -269,6 +269,55 @@ type
     property LineStep: LongInt read FLineStep write FLineStep;
   end;
 
+  {** A vertical scroll area: the shared base behind a scroll view and, later,
+    the list, tree, and table. It owns a vertical scrollbar in a gutter on the
+    right, computes the viewport (its box minus the gutter), keeps the scroll
+    offset in step with the bar, clips the content to the viewport, and routes
+    the wheel to the bar. A subclass supplies three things: the content extent
+    (ContentExtent), how to lay the content out at the current offset
+    (LayoutContent), and how to paint it (PaintContent). The scrollbar is a
+    child, so the window's own dispatch drives a drag; the area only reads the
+    bar's Position each layout. }
+  TScrollArea = class(TWidget)
+  protected
+    FTheme:   TTheme;
+    FVBar:    TScrollBar;
+    FScrollY: LongInt;
+    function Gutter: LongInt;
+    {** total content height in pixels; the subclass reports it. }
+    function ContentExtent(cv: TCanvas): LongInt; virtual; abstract;
+    {** lay the content into the viewport (self-local, 0,0 at the top-left) at
+      the current ScrollY. The default does nothing, for a subclass that only
+      draws. }
+    procedure LayoutContent(const vp: TRect; cv: TCanvas); virtual;
+    {** paint the content, already clipped to the viewport vp (window pixels),
+      offset by ScrollY. }
+    procedure PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect); virtual; abstract;
+  public
+    constructor Create(AParent: TWidget; ATheme: TTheme);
+    procedure Arrange(const r: TRect; cv: TCanvas); override;
+    procedure Paint(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseWheel(var e: TUIEvent); override;
+    {** scroll so the given content pixel is at the top, clamped to the range. }
+    procedure ScrollTo(y: LongInt);
+    property ScrollY: LongInt read FScrollY;
+  end;
+
+  {** A scroll view: a scroll area whose content is a widget tree. Add widgets to
+    Content, a column box that sizes to its children; when it is taller than the
+    viewport the bar scrolls it. }
+  TScrollView = class(TScrollArea)
+  private
+    FContent: TBox;
+  protected
+    function ContentExtent(cv: TCanvas): LongInt; override;
+    procedure LayoutContent(const vp: TRect; cv: TCanvas); override;
+    procedure PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect); override;
+  public
+    constructor Create(AParent: TWidget; ATheme: TTheme);
+    property Content: TBox read FContent;
+  end;
+
   {** A push button. OnClick fires on a release inside the button. }
   TButton = class(TWidget)
   private
@@ -933,6 +982,98 @@ begin
   if FTotal <= FPage then exit;
   ChangePos(FPos - e.Wheel * FLineStep);
   e.Handled := True;
+end;
+
+{ ---- TScrollArea ---- }
+
+constructor TScrollArea.Create(AParent: TWidget; ATheme: TTheme);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FScrollY := 0;
+  FVBar := TScrollBar.Create(Self, soVert, ATheme);
+end;
+
+function TScrollArea.Gutter: LongInt;
+begin
+  Gutter := FTheme.ScrollbarSize;
+end;
+
+procedure TScrollArea.LayoutContent(const vp: TRect; cv: TCanvas);
+begin
+  { the default draws without child widgets, so there is nothing to place }
+end;
+
+procedure TScrollArea.Arrange(const r: TRect; cv: TCanvas);
+var
+  g, vpW, vpH, ext: LongInt;
+begin
+  FBounds := r;
+  g := Gutter;
+  vpW := RectW(r) - g;
+  if vpW < 0 then vpW := 0;
+  vpH := RectH(r);
+  { the bar fills the gutter down the right edge }
+  FVBar.Arrange(Rect(RectW(r) - g, 0, RectW(r), RectH(r)), cv);
+  ext := ContentExtent(cv);
+  FVBar.SetRange(ext, vpH);
+  FScrollY := FVBar.Position;
+  LayoutContent(Rect(0, 0, vpW, vpH), cv);
+end;
+
+procedure TScrollArea.Paint(cv: TCanvas; theme: TTheme);
+var
+  ar, vp: TRect;
+  g: LongInt;
+begin
+  if not FVisible then exit;
+  Draw(cv, theme);
+  ar := AbsRect;
+  g := Gutter;
+  vp := Rect(ar.Left, ar.Top, ar.Right - g, ar.Bottom);
+  cv.SetClip(vp);                 { nests inside the window's content clip }
+  PaintContent(cv, theme, vp);
+  cv.ClearClip;
+  FVBar.Paint(cv, theme);         { the bar sits in the gutter, unclipped by vp }
+end;
+
+procedure TScrollArea.OnMouseWheel(var e: TUIEvent);
+begin
+  FVBar.OnMouseWheel(e);          { the next layout reads the bar's new Position }
+end;
+
+procedure TScrollArea.ScrollTo(y: LongInt);
+begin
+  FVBar.Position := y;            { clamps to the range set by the last layout }
+  FScrollY := FVBar.Position;
+end;
+
+{ ---- TScrollView ---- }
+
+constructor TScrollView.Create(AParent: TWidget; ATheme: TTheme);
+begin
+  inherited Create(AParent, ATheme);
+  FContent := TBox.Create(Self, bdColumn);
+end;
+
+function TScrollView.ContentExtent(cv: TCanvas): LongInt;
+begin
+  ContentExtent := FContent.Measure(cv).Y;
+end;
+
+procedure TScrollView.LayoutContent(const vp: TRect; cv: TCanvas);
+var
+  ext: LongInt;
+begin
+  { the content column fills the viewport width and takes its natural height,
+    offset up by the scroll position }
+  ext := FContent.Measure(cv).Y;
+  FContent.Arrange(Rect(0, -FScrollY, RectW(vp), -FScrollY + ext), cv);
+end;
+
+procedure TScrollView.PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect);
+begin
+  FContent.Paint(cv, theme);
 end;
 
 { ---- TButton ---- }

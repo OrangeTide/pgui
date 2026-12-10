@@ -129,6 +129,11 @@ Core, no SDL, no OS:
 
 - `pgcanvas` -- the drawing seam. The abstract `TCanvas`, the geometry types
   (`TColor`, `TPoint`, `TRect`), the geometry helpers, and the colour constants.
+  `SetClip` and `ClearClip` are a nesting pair: `SetClip` clips to the
+  intersection of its rect and the current clip and `ClearClip` restores the
+  previous one, so a widget clips inside its parent's clip without knowing it.
+  The base keeps the clip stack; a backend implements only `DoApplyClip` and
+  `DoDisableClip`.
 - `pgui` -- widget core. `TWidget` is the base: component ownership (an owner
   frees what it owns), a parent-relative bounds, Paint and Draw, and mouse and
   key handlers. `TWindow` is the top-level widget: it draws the chrome through
@@ -164,7 +169,14 @@ Core, no SDL, no OS:
   box at each end: it models a content extent and a viewport page through
   `SetRange`, reports the scroll offset through `Position`, and fires `OnScroll`
   when a drag, a track page, an arrow step, or the wheel moves it. A host reads
-  `Position` to scroll its content, the way a scroll view will.
+  `Position` to scroll its content. `TScrollArea` is the shared base behind a
+  scroll view and, later, the list, tree, and table: it owns a vertical scrollbar
+  in a right-hand gutter, computes the viewport, keeps the scroll offset in step
+  with the bar, clips the content to the viewport, and routes the wheel to the
+  bar. A subclass supplies the content extent, how to lay the content out at the
+  offset, and how to paint it, so the scroll machinery is written once, not once
+  per widget. `TScrollView` is the widget-content subclass: add widgets to its
+  `Content` column and the bar scrolls them when they overflow.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
