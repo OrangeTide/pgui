@@ -35,9 +35,10 @@ These are settled. The rest of the document builds on them.
   component ownership (an owner frees what it owns). Match LCL class and method
   names only where a component is genuinely the same thing. Do not force a name
   that does not fit.
-- **Platforms, first version.** Linux/X11, Windows, macOS. Wayland is a later
-  stretch goal. On Wayland we run as an X11 client for now, which XWayland still
-  supports well.
+- **Platforms, first version.** Linux/X11 first, then Windows, which is tested
+  under Wine so the suite needs no Windows host (Arc 11). macOS is deferred (see
+  Non-Goals). Wayland is a later stretch goal; on Wayland we run as an X11 client
+  for now, which XWayland still supports well.
 - **License.** Multi-licensed: `0BSD OR CC0-1.0 OR Unlicense`. Every source
   file carries the SPDX line `SPDX-License-Identifier: 0BSD OR CC0-1.0 OR
   Unlicense` at the top, in a comment appropriate to the file. This is project
@@ -58,7 +59,9 @@ implementations.
 2. **`TTheme` -- the chrome seam.** Every border, title bar, button face, slot,
    tab, and scrollbar is drawn here, never by the widget. This is also what
    draws window decorations, so client-side chrome is just the theme drawing a
-   frame. The System 7 theme is the first one.
+   frame. The System 7 theme is the first one; a retro Windows XP (Luna) theme is
+   under investigation to prove the seam carries a genuinely different style
+   (Arc 13).
 3. **`TWindowHost` -- the window seam.** Creates and destroys host windows,
    gives each one a canvas, pumps input, and reports window events (resize,
    close, focus). The native and embedded backends implement it.
@@ -431,11 +434,13 @@ The menu bar mode is a startup option, read from config. Three values.
   service gets `top` and will later export its menus to the panel. Everything
   else gets `frame`.
 
-For the first version, `auto` resolves to `frame` everywhere except where
-forced, and `top` draws PGUI's own bar rather than integrating with a system
-bar. Drawing our own top bar means the `top` mode is testable under Xephyr
-without a global-menu panel and without macOS. The macOS system-bar integration
-and the Linux global-menu export over DBus are both deferred.
+Today `auto` resolves to `frame` everywhere, and each program does that
+resolution itself rather than a shared helper. Arc 12 moves the resolution into
+the shell and adds the platform detection, so `auto` picks `top` on a desktop
+that advertises a global menu. `top` still draws PGUI's own bar rather than
+integrating with a system bar: drawing our own top bar means `top` mode is
+testable under Xephyr without a global-menu panel and without macOS. The macOS
+system-bar integration and the Linux global-menu export over DBus stay deferred.
 
 ## Config Format
 
@@ -503,10 +508,13 @@ with it, mirroring the flags in this repo's `Makefile`.
 
 ## Build
 
-FreePascal and GNU Make. The version string derives from the git tag. A build
-flag selects the host backend, so the native shell and an embedded game build
-from the same core without touching the widget code. SDL3 is a dependency of the
-native backend only.
+FreePascal and GNU Make. A build flag selects the host backend, so the native
+shell and an embedded game build from the same core without touching the widget
+code. SDL3 is a dependency of the native backend only.
+
+The version string is not wired yet. The plan (Arc 10) is a tracked `version.mk`
+as the single source of truth, which the git tag only refines, so a vendored or
+tagless tree still builds a sane string.
 
 `make` builds the tests and examples; `make check` runs them (headless, under a
 virtual framebuffer). `make examples` builds just the hand-run examples, and
@@ -564,7 +572,10 @@ now.
 - A published-property model and a form-description format for a visual
   designer. This is the heaviest part of LCL and it is not in.
 - LCL drop-in compatibility.
+- Native macOS support. Deferred. The first ports are Linux/X11 and Windows (the
+  Windows build tested under Wine, Arc 11). macOS comes later.
 - The embedded backend and its `stb_truetype` font scheme. Native backend first.
+  Planned as Arc 9.
 - Global-menu integration with the macOS system bar or the Linux DBus app-menu.
   `top` mode draws PGUI's own bar for now.
 
