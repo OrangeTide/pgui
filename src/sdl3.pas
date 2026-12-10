@@ -320,6 +320,13 @@ function SDL_PushEvent(event: PSDL_Event): ByteBool; cdecl; external 'SDL3';
 function SDL_StartTextInput(window: PSDL_Window): ByteBool; cdecl; external 'SDL3';
 function SDL_StopTextInput(window: PSDL_Window): ByteBool; cdecl; external 'SDL3';
 
+{ ---- clipboard ---- }
+{ SDL_GetClipboardText returns a freshly allocated UTF-8 string; free it with
+  SDL_free. }
+function SDL_GetClipboardText: PAnsiChar; cdecl; external 'SDL3';
+function SDL_SetClipboardText(const text: PAnsiChar): ByteBool; cdecl; external 'SDL3';
+procedure SDL_free(mem: Pointer); cdecl; external 'SDL3';
+
 implementation
 
 end.

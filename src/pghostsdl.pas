@@ -18,7 +18,7 @@ unit pghostsdl;
 interface
 
 uses
-  ctypes, sdl3, sdl3util, pgcanvas, pgfont, pgcanvassdl, pghost, pgfontfind;
+  ctypes, sdl3, sdl3util, pgcanvas, pgfont, pgcanvassdl, pghost, pgfontfind, pgclip;
 
 type
   TSdlWindowRec = record
@@ -113,6 +113,25 @@ end;
 
 { ---- lifetime ---- }
 
+{ ---- clipboard hooks, wired into the pgclip seam at start-up ---- }
+
+function SdlClipGet: String;
+var
+  p: PAnsiChar;
+begin
+  SdlClipGet := '';
+  p := SDL_GetClipboardText;    { a fresh allocation, even when empty }
+  if p <> nil then begin
+    SdlClipGet := String(p);
+    SDL_free(p);
+  end;
+end;
+
+procedure SdlClipSet(const s: String);
+begin
+  SDL_SetClipboardText(PAnsiChar(s));
+end;
+
 constructor TSdlHost.Create(const fontPath: String; fontSize: LongInt);
 begin
   inherited Create;
@@ -122,6 +141,9 @@ begin
     exUnderflow, exPrecision]);
   FReady := SDL_Init(SDL_INIT_VIDEO);
   FFace := TFontFace.CreateFromFile(fontPath, fontSize);
+  { route the widget clipboard through SDL }
+  PgClipGetHook := @SdlClipGet;
+  PgClipSetHook := @SdlClipSet;
 end;
 
 constructor TSdlHost.Create(fontSize: LongInt);
@@ -219,6 +241,8 @@ begin
   rec.InUse := True;
   Add(rec);
   SDL_SetWindowHitTest(rec.Win, @HostHitTrampoline, Pointer(Self));
+  { let the window deliver peTextInput events for the text widgets }
+  SDL_StartTextInput(rec.Win);
   OpenWindow := rec.Id;
 end;
 
