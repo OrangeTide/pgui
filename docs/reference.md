@@ -198,7 +198,8 @@ A layout container. Lays children along one axis.
   `VisLineCount`, `VisLineText(i)`, `Edit`, `OnChange`.
 - `TEditor: TTextArea` - a non-wrapping code editor with a row API: `LineCount`,
   `LineText(i)`, `CaretLine`, `CaretCol`, `GotoLineCol(line, col)`,
-  `ApplyStyles(runs)` (syntax colours from `pgsyntax`), `ClearStyles`.
+  `ApplyStyles(runs)` (syntax colours from `pgsyntax`), `ClearStyles`. It turns on
+  the horizontal bar, so a long line pans into view as the caret reaches it.
 - `TFindBar: TBox` - a find bar bound to an editor. `Create(parent, theme, editor)`;
   `Live`, `FindNext`, `FindPrev`, `MatchCount`, `Query`.
 
@@ -241,7 +242,9 @@ A layout container. Lays children along one axis.
   `Position`, `MaxPos`, `Total`, `Page`, `LineStep`, `OnScroll`.
 - `TScrollArea` - the base behind the lists, tree, table, icon view, and text
   area. A subclass overrides `ContentExtent`, `LayoutContent`, `PaintContent`, and
-  optionally `HeaderExtent`/`PaintHeader`. `ScrollTo(y)`, `ScrollY`.
+  optionally `HeaderExtent`/`PaintHeader`. `ScrollTo(y)`, `ScrollY`. A subclass
+  that overrides `ContentWidth` and opts into the horizontal bar also gets
+  `ScrollToX(x)` and `ScrollX`, with a bottom gutter and a Shift-wheel to pan.
 
 ### TWindow
 

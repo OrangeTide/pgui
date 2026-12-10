@@ -308,10 +308,17 @@ type
   protected
     FTheme:   TTheme;
     FVBar:    TScrollBar;
+    FHBar:    TScrollBar;     { the horizontal bar, used only when FHScroll }
     FScrollY: LongInt;
+    FScrollX: LongInt;
+    FHScroll: Boolean;        { a subclass sets this to reserve a bottom gutter }
     function Gutter: LongInt;
     {** total content height in pixels; the subclass reports it. }
     function ContentExtent(cv: TCanvas): LongInt; virtual; abstract;
+    {** total content width in pixels, read only when FHScroll is set; the
+      subclass reports it. The base returns 0, so with no override there is
+      nothing to scroll horizontally. }
+    function ContentWidth(cv: TCanvas): LongInt; virtual;
     {** lay the content into the viewport (self-local, 0,0 at the top-left) at
       the current ScrollY. The default does nothing, for a subclass that only
       draws. }
@@ -331,7 +338,10 @@ type
     procedure OnMouseWheel(var e: TUIEvent); override;
     {** scroll so the given content pixel is at the top, clamped to the range. }
     procedure ScrollTo(y: LongInt);
+    {** scroll so the given content pixel is at the left, clamped to the range. }
+    procedure ScrollToX(x: LongInt);
     property ScrollY: LongInt read FScrollY;
+    property ScrollX: LongInt read FScrollX;
   end;
 
   {** A slider: a knob dragged along a track to pick a value in an integer range.
@@ -419,9 +429,11 @@ type
     function OffsetInLine(cv: TCanvas; lineIdx, xpix: LongInt): LongInt;
     procedure VerticalMove(delta: LongInt; extend: Boolean);
     procedure EnsureCaretVisibleV;
+    procedure EnsureCaretVisibleH;
     procedure Changed;
   protected
     function ContentExtent(cv: TCanvas): LongInt; override;
+    function ContentWidth(cv: TCanvas): LongInt; override;
     procedure PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect); override;
   public
     OnChange: TNotifyProc;
@@ -1921,12 +1933,21 @@ begin
   inherited Create(AParent);
   FTheme := ATheme;
   FScrollY := 0;
+  FScrollX := 0;
+  FHScroll := False;
   FVBar := TScrollBar.Create(Self, soVert, ATheme);
+  FHBar := TScrollBar.Create(Self, soHoriz, ATheme);
+  FHBar.Visible := False;
 end;
 
 function TScrollArea.Gutter: LongInt;
 begin
   Gutter := FTheme.ScrollbarSize;
+end;
+
+function TScrollArea.ContentWidth(cv: TCanvas): LongInt;
+begin
+  ContentWidth := 0;   { no horizontal overflow unless a subclass reports one }
 end;
 
 procedure TScrollArea.LayoutContent(const vp: TRect; cv: TCanvas);
@@ -1946,52 +1967,76 @@ end;
 
 procedure TScrollArea.Arrange(const r: TRect; cv: TCanvas);
 var
-  g, vpW, vpH, hdr, bodyH, ext: LongInt;
+  g, hg, vpW, vpH, hdr, bodyH, ext, cw: LongInt;
 begin
   FBounds := r;
   g := Gutter;
   hdr := HeaderExtent;
+  hg := 0;
+  if FHScroll then hg := g;      { reserve a bottom gutter for the horizontal bar }
+  FHBar.Visible := FHScroll;
   vpW := RectW(r) - g;
   if vpW < 0 then vpW := 0;
-  vpH := RectH(r);
+  vpH := RectH(r) - hg;
   bodyH := vpH - hdr;
   if bodyH < 0 then bodyH := 0;
-  { the bar fills the gutter below the header }
-  FVBar.Arrange(Rect(RectW(r) - g, hdr, RectW(r), RectH(r)), cv);
+  { the vertical bar fills the right gutter, between the header and the corner }
+  FVBar.Arrange(Rect(RectW(r) - g, hdr, RectW(r), RectH(r) - hg), cv);
   ext := ContentExtent(cv);
   FVBar.SetRange(ext, bodyH);
   FScrollY := FVBar.Position;
-  LayoutContent(Rect(0, hdr, vpW, vpH), cv);
+  if FHScroll then begin
+    { the horizontal bar fills the bottom gutter, left of the corner }
+    FHBar.Arrange(Rect(0, RectH(r) - hg, vpW, RectH(r)), cv);
+    cw := ContentWidth(cv);
+    FHBar.SetRange(cw, vpW);
+    FScrollX := FHBar.Position;
+  end;
+  LayoutContent(Rect(0, hdr, vpW, hdr + bodyH), cv);
 end;
 
 procedure TScrollArea.Paint(cv: TCanvas; theme: TTheme);
 var
   ar, vp: TRect;
-  g, hdr: LongInt;
+  g, hdr, hg: LongInt;
 begin
   if not FVisible then exit;
   Draw(cv, theme);
   ar := AbsRect;
   g := Gutter;
   hdr := HeaderExtent;
+  hg := 0;
+  if FHScroll then hg := g;
   if hdr > 0 then
     PaintHeader(cv, theme, Rect(ar.Left, ar.Top, ar.Right - g, ar.Top + hdr));
-  vp := Rect(ar.Left, ar.Top + hdr, ar.Right - g, ar.Bottom);
+  vp := Rect(ar.Left, ar.Top + hdr, ar.Right - g, ar.Bottom - hg);
   cv.SetClip(vp);                 { nests inside the window's content clip }
   PaintContent(cv, theme, vp);
   cv.ClearClip;
-  FVBar.Paint(cv, theme);         { the bar sits in the gutter, unclipped by vp }
+  FVBar.Paint(cv, theme);         { the bars sit in the gutters, unclipped by vp }
+  if FHScroll then FHBar.Paint(cv, theme);
 end;
 
 procedure TScrollArea.OnMouseWheel(var e: TUIEvent);
 begin
-  FVBar.OnMouseWheel(e);          { the next layout reads the bar's new Position }
+  { Shift with the wheel pans horizontally where that is enabled; otherwise the
+    wheel scrolls vertically. The next layout reads the bar's new Position. }
+  if FHScroll and e.Shift then
+    FHBar.OnMouseWheel(e)
+  else
+    FVBar.OnMouseWheel(e);
 end;
 
 procedure TScrollArea.ScrollTo(y: LongInt);
 begin
   FVBar.Position := y;            { clamps to the range set by the last layout }
   FScrollY := FVBar.Position;
+end;
+
+procedure TScrollArea.ScrollToX(x: LongInt);
+begin
+  FHBar.Position := x;            { clamps to the range set by the last layout }
+  FScrollX := FHBar.Position;
 end;
 
 { ---- TScrollView ---- }
@@ -2238,6 +2283,23 @@ begin
   ContentExtent := Length(FLines) * FLineH + 2 * TextAreaPad;
 end;
 
+function TTextArea.ContentWidth(cv: TCanvas): LongInt;
+var
+  s: String;
+  i, w, widest: LongInt;
+begin
+  { the widest visual line, for the horizontal bar an editor turns on. The lines
+    are the current wrap (for a non-wrap editor, the hard lines). }
+  s := FEdit.Text;
+  widest := 0;
+  for i := 0 to High(FLines) do begin
+    w := cv.TextWidth(System.Copy(s, FLines[i].Start + 1,
+                                  FLines[i].Stop - FLines[i].Start));
+    if w > widest then widest := w;
+  end;
+  ContentWidth := widest + 2 * TextAreaPad;
+end;
+
 function TTextArea.LineOfCaret: LongInt;
 var
   i, res: LongInt;
@@ -2295,17 +2357,34 @@ var
 begin
   li := LineOfCaret;
   lineTop := TextAreaPad + li * FLineH;
-  vpH := RectH(AbsRect);
+  vpH := RectH(AbsRect) - HeaderExtent;
+  if FHScroll then vpH := vpH - Gutter;   { leave room for the horizontal bar }
   if lineTop < FScrollY then
     ScrollTo(lineTop)
   else if lineTop + FLineH > FScrollY + vpH then
     ScrollTo(lineTop + FLineH - vpH);
 end;
 
+procedure TTextArea.EnsureCaretVisibleH;
+var
+  li, cx, vpW, margin: LongInt;
+begin
+  if (not FHScroll) or (FCv = nil) then exit;
+  li := LineOfCaret;
+  cx := TextAreaPad + CaretXInLine(FCv, li, FEdit.Caret);
+  vpW := RectW(AbsRect) - Gutter;
+  margin := 8;    { keep a little room past the caret so the next glyph shows }
+  if cx - margin < FScrollX then
+    ScrollToX(cx - margin)
+  else if cx + margin > FScrollX + vpW then
+    ScrollToX(cx + margin - vpW);
+end;
+
 procedure TTextArea.Changed;
 begin
   FDirty := True;
   EnsureCaretVisibleV;
+  EnsureCaretVisibleH;
   if Assigned(OnChange) then OnChange(Self);
 end;
 
@@ -2367,7 +2446,7 @@ var
 
 begin
   s := FEdit.Text;
-  textLeft := vp.Left + TextAreaPad;
+  textLeft := vp.Left + TextAreaPad - FScrollX;   { pan horizontally when enabled }
   th := cv.TextHeight;
   if th <= 0 then th := 12;
   foc := FEnabled and IsFocused;
@@ -2421,7 +2500,7 @@ begin
   li := (e.Pos.Y - ar.Top - TextAreaPad + FScrollY) div FLineH;
   if li < 0 then li := 0;
   if li > High(FLines) then li := High(FLines);
-  x := e.Pos.X - (ar.Left + TextAreaPad);
+  x := e.Pos.X - (ar.Left + TextAreaPad) + FScrollX;
   FEdit.SetCaret(OffsetInLine(FCv, li, x), e.Shift);
   FDragging := True;
 end;
@@ -2436,7 +2515,7 @@ begin
   li := (e.Pos.Y - ar.Top - TextAreaPad + FScrollY) div FLineH;
   if li < 0 then li := 0;
   if li > High(FLines) then li := High(FLines);
-  x := e.Pos.X - (ar.Left + TextAreaPad);
+  x := e.Pos.X - (ar.Left + TextAreaPad) + FScrollX;
   FEdit.SetCaret(OffsetInLine(FCv, li, x), True);
 end;
 
@@ -2472,6 +2551,7 @@ begin
     exit;
   end;
   EnsureCaretVisibleV;    { a plain caret move: keep it in view }
+  EnsureCaretVisibleH;
   e.Handled := True;
 end;
 
@@ -2502,6 +2582,7 @@ constructor TEditor.Create(AParent: TWidget; ATheme: TTheme);
 begin
   inherited Create(AParent, ATheme);
   FNoWrap := True;
+  FHScroll := True;   { long lines run off the right, so offer a horizontal bar }
 end;
 
 function TEditor.LineCount: LongInt;

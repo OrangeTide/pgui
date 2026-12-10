@@ -290,7 +290,11 @@ Core, no SDL, no OS:
   row API (LineCount, LineText, CaretLine, CaretCol, GotoLineCol) and ApplyStyles,
   which loads a set of style runs, a highlighter's output, onto the engine so the
   text draws coloured. The non-wrap mode is a flag on `TTextArea`, so the area and
-  the editor share one engine and one renderer.
+  the editor share one engine and one renderer. Because a long line no longer
+  wraps, the editor turns on `TScrollArea`'s horizontal bar: `TTextArea.ContentWidth`
+  reports the widest line, the paint and the click map through a horizontal
+  `ScrollX`, and the caret pans the view as it reaches the right edge. The bar is
+  opt-in, so the wrapping area keeps only its vertical bar.
 
   `TFindBar` is a search strip bound to an editor: a query field, Previous and Next
   buttons, and a match count, in a row. Typing searches live, selecting the first

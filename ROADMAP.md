@@ -257,24 +257,27 @@ subsection today.
 
 Independent; needs only `pgconfig` and the shell, both built.
 
-## Arc 15 - Horizontal scrolling in the text views
+## Arc 15 - Horizontal scrolling in the text views (done)
 
 The non-wrapping editor can reach text past the right edge. Today `TEditor` breaks
 lines only at newlines, so a long line runs off the right with no way to scroll to
 it; `TScrollArea` carries a vertical bar only. (`TTextField` already scrolls
-itself, and `TTextArea` wraps, so neither needs this.)
+itself, and `TTextArea` wraps, so neither needs this.) Done.
 
-- M15.1 A horizontal bar in `TScrollArea`, a bottom gutter mirroring the vertical
-  one, off by default so the wrapping views keep only the vertical bar. The
-  viewport shrinks for whichever bars show, with a corner where both meet.
-- M15.2 `TEditor` reports its content width (the widest line) and paints offset by
-  a horizontal scroll position, mapping a click's x through the offset.
-- M15.3 Caret-follows-horizontally and keys: Left, Right, Home, and End scroll so
-  the caret stays visible, and a Shift-wheel (or a horizontal wheel) pans.
-- M15.4 A shot and logic test for a long line: the caret reaches the end, the view
-  scrolls, and a click past the old edge lands on the right character.
+- M15.1 (done) An opt-in horizontal bar in `TScrollArea` (`FHScroll`), a bottom
+  gutter mirroring the vertical one, off by default so the wrapping views keep
+  only the vertical bar. The viewport shrinks for whichever bars show.
+- M15.2 (done) `TTextArea.ContentWidth` reports the widest line, and `TEditor`
+  (which sets `FHScroll`) paints offset by `ScrollX`, mapping a click's x through
+  the offset in `OnMouseDown` and `OnMouseMove`.
+- M15.3 (done) The caret follows horizontally: `EnsureCaretVisibleH` runs on every
+  key move and on an edit, so Left, Right, Home, and End keep the caret in view,
+  and a Shift-wheel pans.
+- M15.4 (done) `tests/hscroll.pas`, a stub-canvas logic test for a long line: the
+  caret reaches the end, `ScrollX` leaves zero, and a click at the left visible
+  edge lands well into the line rather than on the first character.
 
-Builds on the scroll area and the text engine (Arcs 1 and 2); independent of the
+Built on the scroll area and the text engine (Arcs 1 and 2); independent of the
 other pending arcs.
 
 ## Dependency spine

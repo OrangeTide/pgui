@@ -55,3 +55,6 @@ tagged, these entries move under it with the date.
   System 7 chrome and widgets rendering through SDL3 and a Win64 FreeType. The
   Finder and file dialog are not yet Windows-ready (the filesystem model is
   Unix-shaped). macOS stays deferred.
+- Horizontal scrolling in the editor: `TScrollArea` grew an opt-in horizontal bar
+  with a bottom gutter, and `TEditor` turns it on so a long line pans into view as
+  the caret reaches the right edge (`ScrollX`, `ScrollToX`, Shift-wheel to pan).
