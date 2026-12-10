@@ -1,0 +1,105 @@
+{ SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
+program wm;
+
+{** The in-surface window manager (pgwm). All checks are pure geometry, no
+  display: two overlapping windows, click-to-raise reordering the z-stack, a
+  title-bar drag moving a window, a corner drag resizing it with a minimum-size
+  clamp, and a press on the bare surface landing on no window. Exits non-zero on
+  a failure. }
+
+{$mode objfpc}{$H+}
+
+uses
+  pgcanvas, pghost, pgwm;
+
+const
+  TitleH = 20;   { the stub chrome: a title band this tall }
+  Grip   = 8;    { and a resize grip this big in the bottom-right corner }
+
+var
+  failures: LongInt = 0;
+
+procedure Check(cond: Boolean; const label_: String);
+begin
+  if cond then WriteLn('ok   ', label_)
+  else begin WriteLn('FAIL ', label_); Inc(failures); end;
+end;
+
+{ A stand-in chrome hit test: the top band drags, the bottom-right corner
+  resizes, everything else is normal content. }
+function StubHit(x, y, w, h: LongInt; user: Pointer): TPgHitKind;
+begin
+  if (x >= w - Grip) and (y >= h - Grip) then StubHit := phResizeBR
+  else if y < TitleH then StubHit := phDrag
+  else StubHit := phNormal;
+end;
+
+var
+  mgr: TWindowManager;
+  r:  TWmResult;
+  b:  TRect;
+begin
+  mgr := TWindowManager.Create;
+
+  { two windows; w2 opens on top of w1, overlapping it }
+  mgr.AddWindow(1, Rect(0, 0, 200, 150));
+  mgr.AddWindow(2, Rect(100, 100, 300, 260));
+  mgr.SetHitTest(1, @StubHit, nil);
+  mgr.SetHitTest(2, @StubHit, nil);
+
+  Check(mgr.Count = 2, 'the manager holds both windows');
+  Check(mgr.TopWindow = 2, 'the newest window opens on top');
+  Check(mgr.WindowAt(150, 120) = 2, 'the top window wins an overlap');
+  Check(mgr.WindowAt(50, 50) = 1, 'a point in only one window finds it');
+  Check(mgr.WindowAt(500, 500) = 0, 'a point on the bare surface finds none');
+
+  { click-to-raise: a press on w1 content brings it to the front }
+  r := mgr.MouseDown(50, 50);
+  Check(r.Action = wmPass, 'a press on content passes through');
+  Check((r.Window = 1) and (r.LocalX = 50) and (r.LocalY = 50),
+        'the press reports the window and local point');
+  Check(mgr.TopWindow = 1, 'the pressed window is raised to the front');
+  Check(mgr.WindowAt(150, 120) = 1, 'the overlap now finds the raised window');
+  mgr.MouseUp(50, 50);
+
+  { title-bar drag moves the window }
+  r := mgr.MouseDown(10, 5);
+  Check(r.Action = wmConsumed, 'a press on the title bar is consumed');
+  Check(mgr.Dragging, 'the title press starts a drag');
+  r := mgr.MouseMove(40, 35);
+  Check(r.Action = wmConsumed, 'the move during a drag is consumed');
+  mgr.GetBounds(1, b);
+  Check((b.Left = 30) and (b.Top = 30) and (RectW(b) = 200) and (RectH(b) = 150),
+        'the drag moves the window and keeps its size');
+  r := mgr.MouseUp(40, 35);
+  Check((r.Action = wmConsumed) and (not mgr.Dragging), 'the release ends the drag');
+
+  { bottom-right corner drag resizes the window (now at 30,30,230,180) }
+  r := mgr.MouseDown(228, 178);
+  Check((r.Action = wmConsumed) and mgr.Dragging, 'a press on the grip starts a resize');
+  mgr.MouseMove(260, 210);
+  mgr.GetBounds(1, b);
+  Check((b.Right = 260) and (b.Bottom = 210), 'the grip drag grows the window');
+
+  { shrinking past the minimum clamps to MinW by MinH }
+  mgr.MouseMove(40, 40);
+  mgr.GetBounds(1, b);
+  Check((RectW(b) = mgr.MinW) and (RectH(b) = mgr.MinH),
+        'the resize clamps to the minimum size');
+  mgr.MouseUp(40, 40);
+  Check(not mgr.Dragging, 'the release ends the resize');
+
+  { a press on the bare surface lands on no window }
+  r := mgr.MouseDown(500, 500);
+  Check(r.Action = wmNone, 'a press on the bare surface is handled by none');
+
+  { removing a window drops it from the stack }
+  mgr.RemoveWindow(1);
+  Check((mgr.Count = 1) and (mgr.TopWindow = 2), 'removing a window updates the stack');
+
+  mgr.Free;
+
+  if failures = 0 then WriteLn('all wm checks passed')
+  else WriteLn(failures, ' wm check(s) failed');
+  Halt(Ord(failures <> 0));
+end.
