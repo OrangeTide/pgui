@@ -434,13 +434,16 @@ The menu bar mode is a startup option, read from config. Three values.
   service gets `top` and will later export its menus to the panel. Everything
   else gets `frame`.
 
-Today `auto` resolves to `frame` everywhere, and each program does that
-resolution itself rather than a shared helper. Arc 12 moves the resolution into
-the shell and adds the platform detection, so `auto` picks `top` on a desktop
-that advertises a global menu. `top` still draws PGUI's own bar rather than
-integrating with a system bar: drawing our own top bar means `top` mode is
-testable under Xephyr without a global-menu panel and without macOS. The macOS
-system-bar integration and the Linux global-menu export over DBus stay deferred.
+The shell resolves `auto` from the platform. `PgMenuMode` maps a `menubar` value
+(`frame`, `top`, or `auto`) to a mode, and `PgAutoMenuMode` picks the platform
+default: `top` on macOS and on a Linux desktop that advertises the DBus app-menu
+registrar (asked through `gdbus`, so no DBus binding is pulled in), `frame`
+elsewhere, including Windows. A program reads the value with the per-app fallback
+and resolves it in one line, so no app reimplements the rule. `top` still draws
+PGUI's own bar rather than integrating with a system bar: drawing our own top bar
+means `top` mode is testable under Xephyr without a global-menu panel and without
+macOS. The macOS system-bar integration and the Linux global-menu export over DBus
+stay deferred, so `auto` only chooses the mode.
 
 ## Config Format
 

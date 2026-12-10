@@ -204,19 +204,20 @@ the filesystem composites (M11.5) are the remaining follow-up.
 
 Independent of Arc 9; needs only the native backend (Arcs 1 through 8).
 
-## Arc 12 - Auto menu-mode detection
+## Arc 12 - Auto menu-mode detection (done)
 
-Finish the `auto` menu mode so it resolves from the platform instead of always
-falling back to `frame`. Today each program resolves `auto` to `frame` by hand
-(see `examples/gallery.pas`); the platform half is unbuilt.
+The `auto` menu mode resolves from the platform instead of always falling back to
+`frame`. Done.
 
-- M12.1 A shared resolver in the shell so every app stops reimplementing the
-  `menubar = frame | top | auto` lookup and its fallback.
-- M12.2 Platform detection for `auto`: a Linux desktop that advertises the
-  global-menu service resolves to `top`, macOS would resolve to `top` (the branch
-  exists though macOS is deferred), Windows and everything else to `frame`. Only
-  the mode is chosen here; the system-bar integration itself stays a non-goal.
-- M12.3 A test over the three values and the resolution.
+- M12.1 (done) A shared resolver in the shell, `PgMenuMode`, so a program maps a
+  `menubar` value to a mode in one line, through `TPgConfig.GetApp` for the per-app
+  fallback, without reimplementing the rule. The gallery uses it.
+- M12.2 (done) Platform detection, `PgAutoMenuMode`: a Linux desktop that
+  advertises the DBus app-menu registrar resolves to `top` (asked through `gdbus`),
+  macOS to `top` (the branch exists though macOS is deferred), Windows and the rest
+  to `frame`. Only the mode is chosen; the system-bar integration stays a non-goal.
+- M12.3 (done) A `menumode` test over the values, the platform default, and the
+  per-app override, in `make check` and the Wine run.
 
 ## Arc 13 - Windows XP theme
 

@@ -284,6 +284,10 @@ The top-level widget. One maps to one OS window.
   - `Pump` - one loop iteration, for a host-embedded caller.
   - `Quit` - end the loop.
   - `Theme`, `MenuMode`, `IdleMs`.
+- `PgMenuMode(setting): TMenuMode` - map a `menubar` config value (`frame`, `top`,
+  or `auto`) to a mode; `auto`, empty, or unknown follow the platform.
+- `PgAutoMenuMode: TMenuMode` - the platform default for `auto`: `top` on macOS and
+  a global-menu Linux desktop, `frame` elsewhere.
 
 ## pgmenu
 

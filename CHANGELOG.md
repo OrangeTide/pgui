@@ -36,7 +36,8 @@ tagged, these entries move under it with the date.
   search.
 - Item widgets: `TItemSlot`, `TItemGrid`, and `TActionBar`.
 - The menu model (`pgmenu`) and the `TApp` shell with one event loop and a
-  frame-mode or top-mode menu bar.
+  frame-mode or top-mode menu bar, resolved from config with `PgMenuMode`, where
+  `auto` follows the platform (top on macOS and a global-menu Linux desktop).
 - The native backend: the window-host seam (`pghost`), the SDL3 host
   (`pghostsdl`), the FreeType text backend (`pgfontnative`), and default-font
   discovery (`pgfontfind`), so a host needs no hardcoded font path.
