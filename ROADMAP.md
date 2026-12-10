@@ -336,7 +336,7 @@ arcs.
 
 The embedded window manager (Arc 9) moves, resizes, and raises windows, but a
 game that hosts PGUI windows still lacks the comforts a desktop expects:
-minimize and maximize, keyboard window switching, and snapping a window to an
+iconify and maximize, keyboard window switching, and snapping a window to an
 edge. This arc fills that in. It is an embedded-backend arc: the native backend
 delegates all of this to the real OS window manager and gains nothing here, so
 the whole arc lives in `pgwm`, `pghostembed`, and the chrome. The seam stays
@@ -370,8 +370,8 @@ the embedded host manages its own windows, as with the rest of `pgwm`.
   (corner), or the full surface (top edge), with a snap-zone threshold and a
   restore when the drag pulls back out. Pure geometry in `pgwm`, so the snap
   targets and the hysteresis are headless tested with no compositor.
-- M17.4 Chrome and compositor. The title bar gains a collapse box and a minimize
-  box, with new hit kinds (`phCollapse`, `phMinimize`) the hit test returns and
+- M17.4 Chrome and compositor. The title bar gains a collapse box and an iconify
+  box, with new hit kinds (`phCollapse`, `phIconify`) the hit test returns and
   both themes (`TSystem7Theme`, `TWinXpTheme`) draw. The embedded compositor
   (`pghostembed`) draws a focus ring on the focused window via the theme's
   `DrawFocusRing`, shows iconified windows as a clickable strip of icons along a
