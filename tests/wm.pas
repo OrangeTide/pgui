@@ -163,6 +163,42 @@ begin
   Check((mgr.Focus = 2) and (mgr.StateOf(2) = wsNormal),
         'cycling to an iconified window restores and focuses it');
 
+  { ---- snap and tile on drag (M17.3) ---- }
+  { the snap zones, as a pure function of the pointer and the 640x480 surface }
+  Check(mgr.SnapZoneAt(5, 240) = snLeft, 'the left edge is the left snap zone');
+  Check(mgr.SnapZoneAt(635, 240) = snRight, 'the right edge is the right snap zone');
+  Check(mgr.SnapZoneAt(320, 5) = snTop, 'the top edge is the maximize snap zone');
+  Check(mgr.SnapZoneAt(5, 5) = snTopLeft, 'a corner is a quadrant snap zone');
+  Check(mgr.SnapZoneAt(635, 475) = snBottomRight, 'the far corner is its quadrant');
+  Check(mgr.SnapZoneAt(320, 240) = snNone, 'the middle is no snap zone');
+  Check((mgr.SnapRectFor(snLeft).Right = 320) and (mgr.SnapRectFor(snLeft).Bottom = 480),
+        'the left snap rect is the left half');
+  b := mgr.SnapRectFor(snTopRight);
+  Check((b.Left = 320) and (b.Top = 0) and (b.Right = 640) and (b.Bottom = 240),
+        'the top-right snap rect is that quadrant');
+
+  { drag w1 by its title to the left edge: it tiles to the left half }
+  mgr.SetBounds(1, Rect(50, 50, 250, 170));
+  mgr.MouseDown(60, 55);                { title grab, offset (10, 5) }
+  r := mgr.MouseMove(300, 100);
+  Check(mgr.DragSnapZone = snNone, 'a drag in the middle previews no snap');
+  mgr.MouseMove(5, 100);                { into the left snap zone }
+  Check(mgr.DragSnapZone = snLeft, 'a drag to the left edge previews a left snap');
+  mgr.MouseUp(5, 100);
+  Check(mgr.StateOf(1) = wsSnapped, 'releasing in the zone snaps the window');
+  mgr.GetBounds(1, b);
+  Check((b.Left = 0) and (b.Right = 320) and (b.Bottom = 480),
+        'the snapped window fills the left half');
+
+  { drag the snapped window off the edge: it restores to its floating size }
+  mgr.MouseDown(100, 5);
+  mgr.MouseMove(300, 240);
+  mgr.MouseUp(300, 240);
+  Check(mgr.StateOf(1) = wsNormal, 'dragging a snapped window off the edge restores it');
+  mgr.GetBounds(1, b);
+  Check((RectW(b) = 200) and (RectH(b) = 120),
+        'the restored window has its floating size back');
+
   { removing a window drops it from the stack }
   mgr.RemoveWindow(1);
   Check((mgr.Count = 1) and (mgr.TopWindow = 2), 'removing a window updates the stack');

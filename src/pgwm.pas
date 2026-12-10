@@ -27,6 +27,7 @@ uses
 const
   WmDefaultMinW = 80;   { a window will not resize smaller than this }
   WmDefaultMinH = 48;
+  WmDefaultSnapMargin = 16;   { how near an edge a drag snaps }
 
 type
   {** What the WM did with a surface event. wmPass means the event falls to the
@@ -45,8 +46,14 @@ type
 
   {** A window's display state. wsNormal is a plain floating window; wsCollapsed is
     the System 7 window-shade, rolled up to its title bar; wsMaximized fills the
-    surface; wsIconified is hidden from the workspace, shown only as an icon. }
-  TWmWinState = (wsNormal, wsCollapsed, wsMaximized, wsIconified);
+    surface; wsIconified is hidden from the workspace, shown only as an icon;
+    wsSnapped is tiled to a surface half or quadrant by a drag to an edge. }
+  TWmWinState = (wsNormal, wsCollapsed, wsMaximized, wsIconified, wsSnapped);
+
+  {** Where a drag to a surface edge snaps a window. The side edges give halves,
+    the corners give quadrants, and the top edge maximizes. }
+  TWmSnap = (snNone, snLeft, snRight, snTop,
+             snTopLeft, snTopRight, snBottomLeft, snBottomRight);
 
   TWmFrame = record
     Id:           TPgWindowId;
@@ -55,9 +62,10 @@ type
     HitUser:      Pointer;
     InUse:        Boolean;
     State:        TWmWinState;
-    NormalBounds: TRect;        { the restore target for maximize and collapse }
+    NormalBounds: TRect;        { the restore target for maximize, collapse, snap }
     CollapsedH:   LongInt;      { the shade height when collapsed }
     PreIconState: TWmWinState;  { the state to return to when de-iconified }
+    SnapZone:     TWmSnap;      { the edge a snapped window is tiled to }
   end;
 
   {** The window manager. Frames are stored back-to-front: index 0 is the
@@ -72,10 +80,14 @@ type
     FMinW, FMinH:   LongInt;
     FSurfW, FSurfH: LongInt;   { the workspace size, for maximize }
     FFocus:         TPgWindowId;  { the focused window, apart from the z-top }
+    FSnapMargin:    LongInt;      { the edge-zone thickness for snapping }
+    FDragSnap:      TWmSnap;      { the snap zone under the pointer during a move }
     function IndexOf(id: TPgWindowId): LongInt;
     function TopAt(x, y: LongInt): LongInt;    { z-index of the topmost window at a point, or -1 }
     procedure BringIndexToFront(idx: LongInt);
     procedure ApplyResize(idx, x, y: LongInt);
+    procedure ApplySnap(idx: LongInt; zone: TWmSnap);
+    procedure UnsnapForDrag(idx, x, y: LongInt);
   public
     constructor Create;
 
@@ -114,6 +126,17 @@ type
     {** focus and raise the next window in a stable round-robin (by id), wrapping.
       The cycle reaches iconified windows: cycling to one restores it. }
     procedure CycleFocus(forward: Boolean);
+
+    {** the snap zone a pointer at (x, y) is in, by the surface edges and the snap
+      margin. snNone when the pointer is away from every edge. }
+    function SnapZoneAt(x, y: LongInt): TWmSnap;
+    {** the target rect for a snap zone: a half, a quadrant, or the full surface. }
+    function SnapRectFor(zone: TWmSnap): TRect;
+    {** the snap zone under the pointer during a move drag, for the preview; snNone
+      when no move drag is active or the pointer is away from the edges. }
+    function DragSnapZone: TWmSnap;
+
+    property SnapMargin: LongInt read FSnapMargin write FSnapMargin;
 
     {** raise a window to the top of the z-order. }
     procedure BringToFront(id: TPgWindowId);
@@ -156,6 +179,8 @@ begin
   FDragId := 0;
   FMinW := WmDefaultMinW;
   FMinH := WmDefaultMinH;
+  FSnapMargin := WmDefaultSnapMargin;
+  FDragSnap := snNone;
 end;
 
 function TWindowManager.IndexOf(id: TPgWindowId): LongInt;
@@ -322,7 +347,7 @@ begin
   idx := IndexOf(id);
   if idx < 0 then exit;
   case FFrames[idx].State of
-    wsMaximized, wsCollapsed:
+    wsMaximized, wsCollapsed, wsSnapped:
       begin
         FFrames[idx].State := wsNormal;
         FFrames[idx].Bounds := FFrames[idx].NormalBounds;
@@ -339,6 +364,11 @@ begin
             FFrames[idx].State := wsCollapsed;
             FFrames[idx].Bounds :=
               CollapsedRect(FFrames[idx].NormalBounds, FFrames[idx].CollapsedH);
+          end;
+        wsSnapped:
+          begin
+            FFrames[idx].State := wsSnapped;
+            FFrames[idx].Bounds := SnapRectFor(FFrames[idx].SnapZone);
           end;
       else
         begin
@@ -403,6 +433,86 @@ begin
   if StateOf(target) = wsIconified then Restore(target);
   BringToFront(target);
   FFocus := target;
+end;
+
+function TWindowManager.SnapZoneAt(x, y: LongInt): TWmSnap;
+var
+  nearL, nearR, nearT, nearB: Boolean;
+begin
+  SnapZoneAt := snNone;
+  if (FSurfW <= 0) or (FSurfH <= 0) then exit;
+  nearL := x <= FSnapMargin;
+  nearR := x >= FSurfW - FSnapMargin;
+  nearT := y <= FSnapMargin;
+  nearB := y >= FSurfH - FSnapMargin;
+  if nearT and nearL then SnapZoneAt := snTopLeft
+  else if nearT and nearR then SnapZoneAt := snTopRight
+  else if nearB and nearL then SnapZoneAt := snBottomLeft
+  else if nearB and nearR then SnapZoneAt := snBottomRight
+  else if nearL then SnapZoneAt := snLeft
+  else if nearR then SnapZoneAt := snRight
+  else if nearT then SnapZoneAt := snTop;
+  { the bottom edge alone does nothing }
+end;
+
+function TWindowManager.SnapRectFor(zone: TWmSnap): TRect;
+var
+  hw, hh: LongInt;
+begin
+  hw := FSurfW div 2;
+  hh := FSurfH div 2;
+  case zone of
+    snLeft:        SnapRectFor := Rect(0, 0, hw, FSurfH);
+    snRight:       SnapRectFor := Rect(hw, 0, FSurfW, FSurfH);
+    snTop:         SnapRectFor := Rect(0, 0, FSurfW, FSurfH);
+    snTopLeft:     SnapRectFor := Rect(0, 0, hw, hh);
+    snTopRight:    SnapRectFor := Rect(hw, 0, FSurfW, hh);
+    snBottomLeft:  SnapRectFor := Rect(0, hh, hw, FSurfH);
+    snBottomRight: SnapRectFor := Rect(hw, hh, FSurfW, FSurfH);
+  else
+    SnapRectFor := Rect(0, 0, 0, 0);
+  end;
+end;
+
+function TWindowManager.DragSnapZone: TWmSnap;
+begin
+  if FDrag = wdMove then DragSnapZone := FDragSnap else DragSnapZone := snNone;
+end;
+
+{ Tile a window to a snap zone, remembering its floating bounds to restore to.
+  The top edge maximizes; the others snap to a half or a quadrant. }
+procedure TWindowManager.ApplySnap(idx: LongInt; zone: TWmSnap);
+begin
+  if zone = snNone then exit;
+  if FFrames[idx].State = wsNormal then
+    FFrames[idx].NormalBounds := FFrames[idx].Bounds;
+  if zone = snTop then begin
+    FFrames[idx].State := wsMaximized;
+    FFrames[idx].Bounds := Rect(0, 0, FSurfW, FSurfH);
+  end else begin
+    FFrames[idx].State := wsSnapped;
+    FFrames[idx].SnapZone := zone;
+    FFrames[idx].Bounds := SnapRectFor(zone);
+  end;
+end;
+
+{ Pull a maximized or snapped window back to its floating size under the pointer,
+  so a drag off an edge restores it. The pointer keeps its grab on the title. }
+procedure TWindowManager.UnsnapForDrag(idx, x, y: LongInt);
+var
+  nw, nh: LongInt;
+begin
+  if not (FFrames[idx].State in [wsMaximized, wsSnapped]) then exit;
+  nw := RectW(FFrames[idx].NormalBounds);
+  nh := RectH(FFrames[idx].NormalBounds);
+  FFrames[idx].State := wsNormal;
+  { keep the horizontal grab proportional, so the title stays under the pointer }
+  if RectW(FFrames[idx].Bounds) > 0 then
+    FGrabX := Round(FGrabX * nw / RectW(FFrames[idx].Bounds));
+  if FGrabX > nw - 1 then FGrabX := nw - 1;
+  FFrames[idx].Bounds := Rect(x - FGrabX, y - FGrabY,
+                              x - FGrabX + nw, y - FGrabY + nh);
+  FFrames[idx].NormalBounds := FFrames[idx].Bounds;
 end;
 
 procedure TWindowManager.BringToFront(id: TPgWindowId);
@@ -503,6 +613,7 @@ begin
         FDragId := FFrames[idx].Id;
         FGrabX := x - r.Left;
         FGrabY := y - r.Top;
+        FDragSnap := snNone;
         MouseDown.Action := wmConsumed;
       end;
     phResizeTL, phResizeT, phResizeTR, phResizeR,
@@ -528,11 +639,18 @@ begin
   if FDrag = wdMove then begin
     idx := IndexOf(FDragId);
     if idx >= 0 then begin
-      r := FFrames[idx].Bounds;
-      r := Rect(x - FGrabX, y - FGrabY,
-                x - FGrabX + RectW(r), y - FGrabY + RectH(r));
-      FFrames[idx].Bounds := r;
-      if FFrames[idx].State = wsNormal then FFrames[idx].NormalBounds := r;
+      { a drag pulls a maximized or snapped window back to its floating size }
+      if FFrames[idx].State in [wsMaximized, wsSnapped] then
+        UnsnapForDrag(idx, x, y)
+      else begin
+        r := FFrames[idx].Bounds;
+        r := Rect(x - FGrabX, y - FGrabY,
+                  x - FGrabX + RectW(r), y - FGrabY + RectH(r));
+        FFrames[idx].Bounds := r;
+        FFrames[idx].NormalBounds := r;
+      end;
+      { record the snap zone under the pointer, for the preview and the release }
+      FDragSnap := SnapZoneAt(x, y);
     end;
     MouseMove.Window := FDragId;
     MouseMove.Action := wmConsumed;
@@ -562,10 +680,16 @@ var
 begin
   FillChar(MouseUp, SizeOf(MouseUp), 0);
   if FDrag <> wdNone then begin
+    { a move that ended in a snap zone tiles the window to that edge }
+    if (FDrag = wdMove) and (FDragSnap <> snNone) then begin
+      idx := IndexOf(FDragId);
+      if idx >= 0 then ApplySnap(idx, FDragSnap);
+    end;
     MouseUp.Window := FDragId;
     MouseUp.Action := wmConsumed;
     FDrag := wdNone;
     FDragId := 0;
+    FDragSnap := snNone;
     exit;
   end;
   idx := TopAt(x, y);
