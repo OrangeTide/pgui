@@ -49,15 +49,18 @@ begin
   { no explicit Invalidate: the loop recomposites the whole surface each frame. }
 end;
 
-{ build one embedded window: a title, a label, and a button that bumps it }
-procedure MakeWindow(const title: String);
+{ build one embedded window: a title, a label, and a button that bumps it. The
+  flags give it the full set of chrome boxes: close, zoom, iconify, collapse. }
+function MakeWindow(const title: String): TWindow;
 var
   w:   TWindow;
   col: TBox;
   lbl: TLabel;
   btn: TButton;
 begin
-  w := app.NewWindow(title, [wfClose, wfZoom, wfDrag, wfGrow], 200, 130);
+  w := app.NewWindow(title,
+    [wfClose, wfZoom, wfDrag, wfGrow, wfCollapse, wfMinimize], 220, 140);
+  MakeWindow := w;
   if w = nil then exit;
   col := TBox.Create(w.Content, bdColumn);
   col.AlignFill := True;
@@ -69,6 +72,53 @@ begin
   btn.SetPreferred(80, 30);
   btn.Data := lbl;              { the callback finds its label here }
   btn.OnClick := @OnBump;
+end;
+
+{ a window of instructions, so a visitor knows what to try }
+procedure MakeHelpWindow;
+var
+  w:   TWindow;
+  col: TBox;
+begin
+  w := app.NewWindow('Try me', [wfClose, wfDrag, wfCollapse, wfMinimize], 240, 150);
+  if w = nil then exit;
+  col := TBox.Create(w.Content, bdColumn);
+  col.AlignFill := True;
+  col.Pad := 12;
+  col.Gap := 4;
+  TLabel.Create(col, 'Title boxes: iconify, collapse,', 0, 0);
+  TLabel.Create(col, 'zoom (maximize), close.', 0, 0);
+  TLabel.Create(col, 'Drag to a screen edge to snap.', 0, 0);
+  TLabel.Create(col, 'Ctrl+Tab cycles the windows.', 0, 0);
+  TLabel.Create(col, 'Click a bottom icon to restore.', 0, 0);
+end;
+
+{ click a chrome box (by its theme rect) to drive the shot deterministically }
+procedure ClickBox(id: TPgWindowId; const box: TRect);
+var
+  b: TRect;
+  cx, cy: LongInt;
+  ev: TPgEvent;
+begin
+  if (RectW(box) = 0) or not host.Wm.GetBounds(id, b) then exit;
+  cx := b.Left + (box.Left + box.Right) div 2;
+  cy := b.Top + (box.Top + box.Bottom) div 2;
+  ev := Default(TPgEvent); ev.Kind := peMouseDown; ev.X := cx; ev.Y := cy;
+  host.PushEvent(ev);
+  ev.Kind := peMouseUp;
+  host.PushEvent(ev);
+  app.Pump;
+end;
+
+function ChromeOf(w: TWindow; id: TPgWindowId): TWindowChrome;
+var
+  b: TRect;
+begin
+  ChromeOf := Default(TWindowChrome);
+  if host.Wm.GetBounds(id, b) then begin
+    ChromeOf.W := RectW(b); ChromeOf.H := RectH(b);
+  end;
+  ChromeOf.Flags := w.Flags; ChromeOf.Active := True;
 end;
 
 { map one SDL event to a surface-level PGUI event; False for events we ignore }
@@ -98,6 +148,14 @@ begin
       end;
     SDL_EVENT_MOUSE_WHEEL:
       begin ev.Kind := peMouseWheel; ev.Wheel := Round(e.Wheel.Y); end;
+    SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP:
+      begin
+        if e.Etype = SDL_EVENT_KEY_DOWN then ev.Kind := peKeyDown
+        else ev.Kind := peKeyUp;
+        ev.Key := e.Key.Scancode;
+        ev.Shift := (e.Key.Mods and SDL_KMOD_SHIFT) <> 0;
+        ev.Ctrl := (e.Key.Mods and SDL_KMOD_CTRL) <> 0;
+      end;
   else
     Translate := False;
   end;
@@ -109,6 +167,7 @@ begin
     windows back-to-front through the host's paint order. }
   base.FillRect(Rect(0, 0, SurfW, SurfH), clDesktop);
   app.PaintAll;
+  host.DrawDecorations(theme);   { the focus ring, icon strip, and snap preview }
   SDL_RenderPresent(ren);
 end;
 
@@ -119,6 +178,8 @@ var
   ev:    TPgEvent;
   surf:  PSDL_Surface;
   running: Boolean;
+  w1, w2, w3: TWindow;
+  id1, id2, id3: TPgWindowId;
 begin
   shot := (ParamCount >= 1) and (ParamStr(1) = '--shot');
 
@@ -143,11 +204,23 @@ begin
   theme := TSystem7Theme.Create;
   app := TApp.Create(host, theme);
 
-  MakeWindow('Window One');
-  MakeWindow('Window Two');
-  MakeWindow('Window Three');
+  MakeHelpWindow;
+  w1 := MakeWindow('Window One');
+  w2 := MakeWindow('Window Two');
+  w3 := MakeWindow('Window Three');
+  id1 := app.HostId(w1);
+  id2 := app.HostId(w2);
+  id3 := app.HostId(w3);
+  host.SetWindowPosition(id1, 40, 40);
+  host.SetWindowPosition(id2, 300, 70);
+  host.SetWindowPosition(id3, 150, 180);
 
   if shot then begin
+    { stage a frame that shows the features at once: one window iconified to the
+      strip, one collapsed to its title bar, and the focus ring on another. }
+    ClickBox(id2, theme.IconifyBoxRect(ChromeOf(w2, id2)));
+    ClickBox(id3, theme.CollapseBoxRect(ChromeOf(w3, id3)));
+    host.Wm.SetFocus(id1);
     Composite;
     surf := SDL_RenderReadPixels(ren, nil);
     if (surf <> nil) and SDL_SaveBMP(surf, PAnsiChar('build/embedded.bmp')) then

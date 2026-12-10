@@ -5192,10 +5192,14 @@ begin
   if not FVisible then exit;
   theme.DrawWindow(cv, Chrome);
   cr := ContentRect;              { below the title bar and any menu inset }
-  PerformLayout(cv);             { settle the layout before drawing content }
-  cv.SetClip(cr);                 { keep content inside the frame }
-  FContent.Paint(cv, theme);
-  cv.ClearClip;
+  { a collapsed (window-shade) or otherwise too-short window has no content area,
+    so it draws only its chrome. Painting it would leak past the empty clip. }
+  if (RectW(cr) > 0) and (RectH(cr) > 0) then begin
+    PerformLayout(cv);           { settle the layout before drawing content }
+    cv.SetClip(cr);               { keep content inside the frame }
+    FContent.Paint(cv, theme);
+    cv.ClearClip;
+  end;
   PaintModals(cv, theme);
   { the modal popup floats over everything, unclipped }
   if (FPopup <> nil) and FPopup.IsOpen then FPopup.Draw(cv, theme);
