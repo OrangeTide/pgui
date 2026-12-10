@@ -211,7 +211,10 @@ Core, no SDL, no OS:
   the selection and keep it in view. `TCombo` is a closed box showing the current
   item that drops a floating list when clicked; the list is a popup menu of the
   items, reusing the popup layer, and choosing one or pressing an arrow while
-  closed changes the selection.
+  closed changes the selection. `TTabBar` is a strip of folder tabs where a click
+  or the Left and Right keys move the active tab; `TTabView` stacks it over a set
+  of overlapping panes and shows only the active one, so switching costs nothing.
+  `AddPane` returns the pane, a column box the app fills.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
