@@ -26,6 +26,7 @@ uses
 
 type
   TPgWindowId = LongWord;   { 0 is "no window" }
+  TPgWindowIdArray = array of TPgWindowId;
 
   TPgEventKind = (
     peNone,
@@ -110,8 +111,20 @@ type
     function PollEvent(out ev: TPgEvent): Boolean; virtual; abstract;
 
     function WindowCount: LongInt; virtual; abstract;
+
+    {** the window ids in back-to-front paint order, for a backend that
+      composites many windows onto one surface and must impose the order. The
+      default returns an empty array, which tells the shell the order does not
+      matter (the native backend, where the OS window manager composites). The
+      embedded backend returns its window-manager z-order. }
+    function PaintOrder: TPgWindowIdArray; virtual;
   end;
 
 implementation
+
+function TWindowHost.PaintOrder: TPgWindowIdArray;
+begin
+  PaintOrder := nil;
+end;
 
 end.

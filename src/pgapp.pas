@@ -844,12 +844,26 @@ end;
 procedure TApp.PaintAll;
 var
   i: LongInt;
+  order: TPgWindowIdArray;
+  aw: TAppWindow;
 begin
-  for i := 0 to High(FWindows) do
-    if (FWindows[i] <> nil) and (not FWindows[i].FClosing) then begin
-      PaintWindow(FWindows[i]);
-      FWindows[i].FDirty := False;
+  order := FHost.PaintOrder;
+  if order <> nil then begin
+    { a compositing backend fixes the paint order: draw back to front so a
+      higher window overlaps a lower one correctly. }
+    for i := 0 to High(order) do begin
+      aw := Find(order[i]);
+      if (aw <> nil) and (not aw.FClosing) then begin
+        PaintWindow(aw);
+        aw.FDirty := False;
+      end;
     end;
+  end else
+    for i := 0 to High(FWindows) do
+      if (FWindows[i] <> nil) and (not FWindows[i].FClosing) then begin
+        PaintWindow(FWindows[i]);
+        FWindows[i].FDirty := False;
+      end;
   PaintStrip;
   FStripDirty := False;
 end;

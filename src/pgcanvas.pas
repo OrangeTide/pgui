@@ -46,8 +46,8 @@ type
     {** clip drawing to the intersection of r and the current clip. ClearClip
       restores the clip in force before the matching SetClip, so the pair nests:
       a widget clips inside its parent's clip without knowing it. }
-    procedure SetClip(const r: TRect);
-    procedure ClearClip;
+    procedure SetClip(const r: TRect); virtual;
+    procedure ClearClip; virtual;
     procedure FillRect(const r: TRect; c: TColor); virtual; abstract;
     procedure FrameRect(const r: TRect; c: TColor); virtual; abstract;
     procedure HLine(x1, x2, y: LongInt; c: TColor); virtual; abstract;
