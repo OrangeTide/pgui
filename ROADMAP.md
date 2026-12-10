@@ -246,6 +246,26 @@ subsection today.
 
 Independent; needs only `pgconfig` and the shell, both built.
 
+## Arc 15 - Horizontal scrolling in the text views
+
+The non-wrapping editor can reach text past the right edge. Today `TEditor` breaks
+lines only at newlines, so a long line runs off the right with no way to scroll to
+it; `TScrollArea` carries a vertical bar only. (`TTextField` already scrolls
+itself, and `TTextArea` wraps, so neither needs this.)
+
+- M15.1 A horizontal bar in `TScrollArea`, a bottom gutter mirroring the vertical
+  one, off by default so the wrapping views keep only the vertical bar. The
+  viewport shrinks for whichever bars show, with a corner where both meet.
+- M15.2 `TEditor` reports its content width (the widest line) and paints offset by
+  a horizontal scroll position, mapping a click's x through the offset.
+- M15.3 Caret-follows-horizontally and keys: Left, Right, Home, and End scroll so
+  the caret stays visible, and a Shift-wheel (or a horizontal wheel) pans.
+- M15.4 A shot and logic test for a long line: the caret reaches the end, the view
+  scrolls, and a click past the old edge lands on the right character.
+
+Builds on the scroll area and the text engine (Arcs 1 and 2); independent of the
+other pending arcs.
+
 ## Dependency spine
 
 Arc 1 unblocks all. Arc 2 is independent after M1.1. The Finder in Arc 6 needs
@@ -254,5 +274,5 @@ needs Arcs 2 through 5. The filesystem model (M6.1) and the icon set (M6.2) have
 no widget dependency and can run alongside Arc 1. Arc 9 needs the whole widget
 core and the shell (Arcs 1 through 8), since it hosts the finished windows inside
 a surface; its one genuinely new piece is the window manager in M9.1. Arcs 10
-through 14 are independent of each other and of Arc 9, and each needs only the
-native backend and shell that are already built.
+through 15 are independent of each other and of Arc 9, and each needs only parts
+already built: the native backend, the shell, the scroll area, or the text engine.
