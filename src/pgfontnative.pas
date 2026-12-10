@@ -15,13 +15,42 @@ unit pgfontnative;
 interface
 
 uses
-  pgfont;
+  pgfont{$IFDEF WINDOWS}, ctypes{$ENDIF};
 
 implementation
 
-{ The glue object is built into the object search path (-Fo) by the Makefile. }
+{$IFDEF WINDOWS}
+{ The mingw C runtime objects pulled in by the FreeType static lib reference a
+  bare atexit, but msvcrt exposes it only as an import stub, which FPC's linker
+  does not thunk. Define a real atexit symbol that forwards to msvcrt's, so those
+  objects resolve. }
+function msvcrt_atexit(func: Pointer): cint; cdecl; external 'msvcrt' name 'atexit';
+
+function atexit(func: Pointer): cint; cdecl; public name 'atexit';
+begin
+  atexit := msvcrt_atexit(func);
+end;
+{$ENDIF}
+
+{ The glue object is built into the object search path (-Fo) by the Makefile, as
+  a native ELF object on Unix or a Win64 COFF object for the Windows cross-build.
+  FreeType is linked the same way on both; libc is a Unix dependency only, since
+  the Windows RTL brings its own C runtime. }
 {$L pgfont_ft.o}
 {$LINKLIB freetype}
+{$IFDEF UNIX}
 {$LINKLIB c}
+{$ENDIF}
+{$IFDEF WINDOWS}
+{ The FreeType static lib is built with mingw, so it needs the mingw C runtime
+  (mingw32, libgcc, mingwex, msvcrt) and kernel32 for its memory-mapped file I/O.
+  The Makefile puts the mingw and libgcc directories on the link path. The order
+  is the usual gcc one, since the linker resolves in a single pass. }
+{$LINKLIB mingw32}
+{$LINKLIB gcc}
+{$LINKLIB mingwex}
+{$LINKLIB msvcrt}
+{$LINKLIB kernel32}
+{$ENDIF}
 
 end.

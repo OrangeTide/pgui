@@ -45,7 +45,7 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples hooks version show-version release-check win-build wine-check install uninstall clean
+        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -223,28 +223,61 @@ run-%: example-%
 #
 # PGUI cross-compiles to Win64 with FPC's own backend (the win64 RTL ships in the
 # fp-units-win-rtl package) and runs under Wine, so the Windows port needs no
-# Windows host. SDL3.dll is fetched at build time, never committed. The font
-# backend (FreeType glue) is not cross-built here yet, so this covers the logic
-# tests and the SDL3 binding; the GUI render tests follow once FreeType is built
-# for Windows. See ROADMAP.md Arc 11.
-WINBUILDDIR := $(BUILDDIR)/win
+# Windows host. SDL3.dll is fetched from the SDL release and FreeType is built
+# static for Win64 with mingw; neither binary is committed. See ROADMAP.md Arc 11.
+WINBUILDDIR  := $(BUILDDIR)/win
 SDL3_WIN_VER ?= 3.4.12
+FT_WIN_VER   ?= 2.13.3
+MINGW_CC     ?= x86_64-w64-mingw32-gcc
+WINFTDIR     := $(WINBUILDDIR)/ft
+
+# The mingw runtime the FreeType static lib pulls in, located through the cross gcc.
+MINGW_LIBDIR := $(shell dirname `$(MINGW_CC) -print-file-name=libmingwex.a` 2>/dev/null)
+MINGW_GCCDIR := $(shell dirname `$(MINGW_CC) -print-libgcc-file-name` 2>/dev/null)
+
 WINFPCFLAGS  := -Twin64 -Px86_64 -Mobjfpc -Sh -O2 -Fu$(SRCDIR) \
                 -FU$(WINBUILDDIR) -FE$(WINBUILDDIR) -Fo$(WINBUILDDIR)
+# The GUI tests also link FreeType and the mingw runtime it needs.
+WINGUIFLAGS  := $(WINFPCFLAGS) -Fl$(WINFTDIR)/lib -Fl$(MINGW_LIBDIR) -Fl$(MINGW_GCCDIR)
 
-# The tests that need neither the FreeType glue nor a display: the logic tests
-# (stub canvas), the version and font-discovery checks, and the SDL3 binding.
-WINTESTS := version config fontfind menukbd focus layout scrollbar slider \
-            textedit fs smoke
+# Tests that need neither the FreeType glue nor a display: the logic tests (stub
+# canvas), the version and font-discovery checks, and the SDL3 binding.
+WINTESTS    := version config fontfind menukbd focus layout scrollbar slider \
+               textedit fs smoke
+# Tests that render through SDL3 and FreeType; run under Xvfb + Wine with the
+# software renderer, which reads back reliably where the D3D path does not.
+# finder and filedlg are left out: their filesystem model is Unix-shaped (one /
+# root, no drive letters), so Windows path support is a follow-up (ROADMAP Arc 11).
+WINGUITESTS := hostwin widgets controls panels dialog table tree list scroll \
+               iconview editor
 
 $(WINBUILDDIR):
 	mkdir -p $(WINBUILDDIR)
 
-# SDL3.dll for Win64, fetched from the SDL release, needed to run smoke under Wine.
+# SDL3.dll for Win64, from the SDL release, needed to run the SDL tests under Wine.
 $(WINBUILDDIR)/SDL3.dll: | $(WINBUILDDIR)
 	curl -fsSL -o $(WINBUILDDIR)/sdl3.zip \
 	  "https://github.com/libsdl-org/SDL/releases/download/release-$(SDL3_WIN_VER)/SDL3-$(SDL3_WIN_VER)-win32-x64.zip"
 	cd $(WINBUILDDIR) && unzip -o sdl3.zip SDL3.dll && rm -f sdl3.zip
+
+# FreeType built static for Win64 with mingw, minimal (no zlib, png, or harfbuzz),
+# so the font glue links the same {$LINKLIB freetype} as the native build.
+$(WINFTDIR)/lib/libfreetype.a: | $(WINBUILDDIR)
+	curl -fsSL -o $(WINBUILDDIR)/ft.tar.xz \
+	  "https://download.savannah.gnu.org/releases/freetype/freetype-$(FT_WIN_VER).tar.xz"
+	rm -rf $(WINBUILDDIR)/ft-src && mkdir -p $(WINBUILDDIR)/ft-src
+	tar xf $(WINBUILDDIR)/ft.tar.xz -C $(WINBUILDDIR)/ft-src --strip-components=1
+	cd $(WINBUILDDIR)/ft-src && ./configure --host=x86_64-w64-mingw32 \
+	  --prefix=$(abspath $(WINFTDIR)) --enable-static --disable-shared \
+	  --without-zlib --without-bzip2 --without-png --without-harfbuzz \
+	  --without-brotli >/dev/null
+	$(MAKE) -C $(WINBUILDDIR)/ft-src >/dev/null
+	$(MAKE) -C $(WINBUILDDIR)/ft-src install >/dev/null
+
+# The FreeType glue compiled for Win64, the Windows counterpart of pgfont_ft.o.
+$(WINBUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h \
+                            $(WINFTDIR)/lib/libfreetype.a | $(WINBUILDDIR)
+	$(MINGW_CC) -c -O2 -Wall -I$(CSRCDIR) -I$(WINFTDIR)/include/freetype2 -o $@ $<
 
 win-build: $(SRCDIR)/pgversion.inc | $(WINBUILDDIR)
 	@for t in $(WINTESTS); do \
@@ -252,12 +285,25 @@ win-build: $(SRCDIR)/pgversion.inc | $(WINBUILDDIR)
 	  $(FPC) $(WINFPCFLAGS) tests/$$t.pas >/dev/null || exit 1; \
 	done
 
-# Cross-build the subset and run it under Wine. Needs wine64 and the win64 RTL.
-wine-check: win-build $(WINBUILDDIR)/SDL3.dll
+win-gui-build: $(WINBUILDDIR)/pgfont_ft.o | $(WINBUILDDIR)
+	@for t in $(WINGUITESTS); do \
+	  echo "  FPC(win64,gui) $$t"; \
+	  $(FPC) $(WINGUIFLAGS) tests/$$t.pas >/dev/null || exit 1; \
+	done
+
+# Cross-build everything and run it under Wine: the logic tests and the SDL3
+# binding as console programs, then the GUI tests rendering one frame each under
+# Xvfb with the software renderer. Needs wine64, the win64 RTL, mingw, and Xvfb.
+wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 	WINEDEBUG=-all wine64 $(WINBUILDDIR)/version.exe $(PGUI_VERSION)
 	@for t in config fontfind menukbd focus layout scrollbar slider textedit fs smoke; do \
 	  echo "== wine $$t =="; \
 	  WINEDEBUG=-all wine64 $(WINBUILDDIR)/$$t.exe || exit 1; \
+	done
+	@for t in $(WINGUITESTS); do \
+	  echo "== wine(gui) $$t =="; \
+	  xvfb-run -a env SDL_RENDER_DRIVER=software WINEDEBUG=-all \
+	    wine64 $(WINBUILDDIR)/$$t.exe --shot || exit 1; \
 	done
 
 # The binding smoke test needs no display. The others need one; run them under a
