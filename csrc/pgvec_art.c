@@ -16,23 +16,67 @@ static int name_eq(const char *a, const char *b)
     return *a == *b;
 }
 
-#include "folder.xvh"
-#include "file_text.xvh"
-#include "file_program.xvh"
-#include "disk.xvh"
+#include "apps.xvh"
+#include "archive.xvh"
+#include "bookmark.xvh"
+#include "calendar.xvh"
+#include "clock.xvh"
+#include "cloud.xvh"
+#include "command_line.xvh"
 #include "computer.xvh"
+#include "disk.xvh"
+#include "document_edit.xvh"
+#include "download.xvh"
+#include "file_archive.xvh"
+#include "file_program.xvh"
+#include "file_text.xvh"
+#include "file.xvh"
+#include "folder.xvh"
+#include "globe.xvh"
+#include "home.xvh"
+#include "key.xvh"
+#include "link.xvh"
+#include "lock.xvh"
+#include "mail.xvh"
+#include "menu.xvh"
+#include "settings.xvh"
+#include "terminal.xvh"
+#include "trash.xvh"
 #include "upload.xvh"
+#include "user.xvh"
 
 #define ICON(nm, id) \
     { nm, id##_pts, id##_sub, id##_closed, id##_nsub, id##_vw, id##_vh, id##_sw }
 
 static const pgvec_icon ICONS[] = {
-    ICON("folder",       folder),
-    ICON("file-text",    file_text),
-    ICON("file-program", file_program),
-    ICON("disk",         disk),
-    ICON("computer",     computer),
-    ICON("upload",       upload),
+    ICON("apps",          apps),
+    ICON("archive",       archive),
+    ICON("bookmark",      bookmark),
+    ICON("calendar",      calendar),
+    ICON("clock",         clock),
+    ICON("cloud",         cloud),
+    ICON("command-line",  command_line),
+    ICON("computer",      computer),
+    ICON("disk",          disk),
+    ICON("document-edit", document_edit),
+    ICON("download",      download),
+    ICON("file-archive",  file_archive),
+    ICON("file-program",  file_program),
+    ICON("file-text",     file_text),
+    ICON("file",          file),
+    ICON("folder",        folder),
+    ICON("globe",         globe),
+    ICON("home",          home),
+    ICON("key",           key),
+    ICON("link",          link),
+    ICON("lock",          lock),
+    ICON("mail",          mail),
+    ICON("menu",          menu),
+    ICON("settings",      settings),
+    ICON("terminal",      terminal),
+    ICON("trash",         trash),
+    ICON("upload",        upload),
+    ICON("user",          user),
 };
 
 #define NICONS ((int) (sizeof ICONS / sizeof ICONS[0]))

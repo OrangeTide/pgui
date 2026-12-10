@@ -13,11 +13,14 @@ are kept in `assets/icons/svg/`.
 
 - CC0 line icons from cc0-icons.jonh.eu, by Jon Howell, collected in the
   "orangetide" desktop web project (`REF/orangetide.neocities.org/icons/`). Public
-  domain (CC0). Icons: folder, file-text, file-program, disk, computer, upload, and
-  the rest of that set.
+  domain (CC0). The full 28-icon set is cooked in: apps, archive, bookmark,
+  calendar, clock, cloud, command-line, computer, disk, document-edit, download,
+  file-archive, file-program, file-text, file, folder, globe, home, key, link,
+  lock, mail, menu, settings, terminal, trash, upload, user.
 
-As the icon set grows, gap-fillers may be added from SVG Repo collections
-(operating-system monocolor, monochrome-common, commonly-used-line,
+Game-specific icons (keyboard, mouse, gamepad, trophy, map, inventory, and the
+like) are not yet in the set. The intended gap-fillers are the SVG Repo
+collections (operating-system monocolor, monochrome-common, commonly-used-line,
 file-folder-and-email) and the PandaSuite free navigation icons, each under a
 license this project accepts (PD, CC0, or the SVG Repo license). New entries are
 added here with the author and source when their art lands.

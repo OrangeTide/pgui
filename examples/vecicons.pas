@@ -14,38 +14,47 @@ uses
   pgcanvas, pgcanvassdl, pgfont, pgfontnative, pgfontfind, pgvec;
 
 const
-  SurfW = 300;
-  SurfH = 400;
-  clBg  = TColor($FFF3EEE2);
-  Cell  = 60;          { one grid cell per icon-and-size }
+  Cols   = 4;          { icons per row in the catalog grid }
+  CellW  = 118;
+  CellH  = 70;
+  IconSz = 32;
+  MarginX = 16;
+  HeaderH = 46;
+  clBg   = TColor($FFF3EEE2);
+  { surface sized to hold the whole set: Cols wide, enough rows for every icon }
 
 var
   win:  PSDL_Window;
   ren:  PSDL_Renderer;
   face: TFontFace;
   base: TSdlCanvas;
+  SurfW, SurfH: LongInt;
 
 procedure DrawSet;
 var
-  i, x, sz, col: LongInt;
+  i, row, col, cellX, cellY, iconX, iconY, labelW: LongInt;
   ic: PPgVecIcon;
-  cx, cy: LongInt;
-  sizes: array[0..3] of LongInt = (16, 24, 32, 48);
+  nm: String;
 begin
   base.FillRect(Rect(0, 0, SurfW, SurfH), clBg);
-  { a grid: one row per icon, one column per size; each icon is centered in its
-    cell at that size, so the set is shown scaling with no overlap }
-  for col := 0 to High(sizes) do begin
-    sz := sizes[col];
-    x := 20 + col * Cell;
-    base.DrawText(x + (Cell - base.TextWidth(IntToStr(sz))) div 2, 8,
-                  IntToStr(sz), clBlack);
-    for i := 0 to PgVecCount - 1 do begin
-      ic := PgVecAt(i);
-      cx := x + (Cell - sz) div 2;
-      cy := 24 + i * Cell + (Cell - sz) div 2;
-      PgDrawIcon(base, ic, Rect(cx, cy, cx + sz, cy + sz), clBlack);
-    end;
+  base.DrawText(MarginX, 12,
+                IntToStr(PgVecCount) + ' built-in vector icons (CC0)', clBlack);
+  { a catalog: every icon at one legible size with its name below, laid out in a
+    fixed-column grid so the whole set reads at a glance and scales cleanly }
+  for i := 0 to PgVecCount - 1 do begin
+    ic := PgVecAt(i);
+    row := i div Cols;
+    col := i mod Cols;
+    cellX := MarginX + col * CellW;
+    cellY := HeaderH + row * CellH;
+    iconX := cellX + (CellW - IconSz) div 2;
+    iconY := cellY + 4;
+    PgDrawIcon(base, ic, Rect(iconX, iconY, iconX + IconSz, iconY + IconSz),
+               clBlack);
+    nm := PgVecAt(i)^.Name;
+    labelW := base.TextWidth(nm);
+    base.DrawText(cellX + (CellW - labelW) div 2, iconY + IconSz + 4, nm,
+                  clBlack);
   end;
 end;
 
@@ -62,6 +71,9 @@ begin
   if not SDL_Init(SDL_INIT_VIDEO) then begin WriteLn('SDL init failed'); Halt(2); end;
   fontPath := PgFindFont('');
   if fontPath = '' then begin WriteLn('no font found'); SDL_Quit; Halt(2); end;
+
+  SurfW := 2 * MarginX + Cols * CellW;
+  SurfH := HeaderH + ((PgVecCount + Cols - 1) div Cols) * CellH + 8;
 
   win := SdlCreateWindow('PGUI vector icons', SurfW, SurfH, 0);
   ren := SdlCreateRenderer(win);
