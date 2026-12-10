@@ -151,7 +151,7 @@ begin
   col.AlignFill := True;
   col.Gap := 4; col.Align := baStretch;
   ed := TEditor.Create(col, theme);
-  ed.Grow := 1; ed.AlignFill := True;
+  ed.AlignFill := True;
   ed.SetText('procedure Draw;'#10'begin'#10'  DrawField(cv, r);'#10'  DrawField(cv, b);'#10'end;');
   syn := PascalSyntax;
   ed.ApplyStyles(syn.Highlight(ed.Text));

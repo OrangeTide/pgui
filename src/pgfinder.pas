@@ -114,8 +114,7 @@ begin
   FPathLabel.Grow := 1;
 
   FSplit := TSplit.Create(Self, ATheme, spLeftRight);
-  FSplit.Grow := 1;
-  FSplit.AlignFill := True;
+  FSplit.AlignFill := True;      { fills the column below the toolbar }
   FSplit.Ratio := 280;
   FSplit.MinSize := 60;
 
