@@ -32,6 +32,10 @@ project `Makefile` from the repository root.
   resizes. It links the stb_truetype text backend, not FreeType. Drag a title bar
   to move a window, the bottom-right grip to resize, and click a lower window to
   raise it. Pass `--shot` to render one frame to `build/embedded.bmp`.
+- `vecicons.pas` - the vector icon set (`pgvec`): every built-in icon drawn in a
+  grid at several sizes, so one glance shows the strokes stay crisp small and
+  large. It links the icon-art object. Pass `--shot` to render one frame to
+  `build/vecicons.bmp`.
 
 The three graded examples (`counter`, `form`, `browser`) are the ones the
 [tutorial](../docs/tutorial.md) draws its snippets from.

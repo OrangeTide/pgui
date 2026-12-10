@@ -45,7 +45,7 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly embed fontstb browse findbar items popup app menuapp examples run-themes icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb browse findbar items popup app menuapp examples run-themes icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -89,7 +89,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly embed fontstb browse findbar items popup app menuapp examples
+all: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb browse findbar items popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -114,6 +114,13 @@ icons-cook: $(BUILDDIR)/svg2xvh
 	    n=$$(basename $$s .svg | tr '-' '_'); \
 	    $(BUILDDIR)/svg2xvh $$s $$n assets/icons/$$n.xvh; \
 	done
+
+# The vector-icon glue object: the committed .xvh art compiled into one table, the
+# counterpart of the font glue. It finds the .xvh headers through -Iassets/icons.
+# Named pgvec_art.o so it does not clash with the Pascal unit pgvec's own object.
+XVH := $(wildcard assets/icons/*.xvh)
+$(BUILDDIR)/pgvec_art.o: $(CSRCDIR)/pgvec_art.c $(CSRCDIR)/pgvec.h $(XVH) | $(BUILDDIR)
+	$(CC) -c -O2 -Wall -I$(CSRCDIR) -Iassets/icons -o $@ $<
 
 smoke: | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/smoke.pas
@@ -150,6 +157,9 @@ wm: | $(BUILDDIR)
 
 fillpoly: | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/fillpoly.pas
+
+vecicon: $(BUILDDIR)/pgvec_art.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/vecicon.pas
 
 embed: | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/embed.pas
@@ -253,7 +263,7 @@ menuapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 # Hand-run examples. Add a name here and drop examples/<name>.pas in to get it.
 # `make examples` builds them all; `make run-<name>` builds and launches one on
 # the caller's DISPLAY (use your own X server, e.g. Xephyr; never screen :0).
-EXAMPLES := hello counter form browser gallery embedded inventory
+EXAMPLES := hello counter form browser gallery embedded inventory vecicons
 
 examples: $(EXAMPLES:%=example-%)
 
@@ -268,6 +278,10 @@ example-%: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 # glue object this rule links; there is no single global define to flip.
 example-embedded: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) examples/embedded.pas
+
+# The vector-icon demo links the native font glue and the icon art object.
+example-vecicons: $(BUILDDIR)/pgfont_ft.o $(BUILDDIR)/pgvec_art.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) examples/vecicons.pas
 
 run-%: example-%
 	$(BUILDDIR)/$*
@@ -374,7 +388,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly embed fontstb browse findbar items popup app menuapp examples
+check: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
@@ -406,6 +420,7 @@ check: version smoke config menumode fontfind menukbd focus layout scrollbar sli
 	$(BUILDDIR)/hscroll
 	$(BUILDDIR)/wm
 	$(BUILDDIR)/fillpoly
+	$(BUILDDIR)/vecicon
 	$(BUILDDIR)/embed
 	$(BUILDDIR)/browse
 	@$(BUILDDIR)/fontstb; s=$$?; if [ $$s -eq 77 ]; then echo "fontstb: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
@@ -446,6 +461,7 @@ check: version smoke config menumode fontfind menukbd focus layout scrollbar sli
 	xvfb-run -a $(BUILDDIR)/gallery top --shot
 	xvfb-run -a $(BUILDDIR)/embedded --shot
 	xvfb-run -a $(BUILDDIR)/inventory --shot
+	xvfb-run -a $(BUILDDIR)/vecicons --shot
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
