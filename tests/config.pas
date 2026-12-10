@@ -41,6 +41,10 @@ const
     '    menubar = top      ; frame | top | auto'   + LineEnding +
     '    theme   = system7'                         + LineEnding +
     ''                                              + LineEnding +
+    '; a per-app override of the general [pgui]'    + LineEnding +
+    '[pgui "myapp"]'                                + LineEnding +
+    '    menubar = frame'                           + LineEnding +
+    ''                                              + LineEnding +
     '[font]'                                        + LineEnding +
     '    path = ~/.fonts/ui.ttf'                    + LineEnding +
     '    size = 14'                                 + LineEnding +
@@ -103,6 +107,23 @@ begin
   { distinct subsections under a section }
   subs := cfg.Subsections('window');
   CheckInt('window subsection count', Length(subs), 2);
+
+  { per-app override: [pgui "myapp"] wins over [pgui] for its own keys }
+  Check('app override wins',
+        cfg.GetApp('myapp', 'menubar', 'none'), 'frame');
+  { another app has no subsection, so it falls back to the general [pgui] }
+  Check('app falls back to [pgui]',
+        cfg.GetApp('other', 'menubar', 'none'), 'top');
+  { the app subsection lacks theme, so that key falls back too }
+  Check('app key falls back',
+        cfg.GetApp('myapp', 'theme', 'none'), 'system7');
+  { a key absent from both the subsection and [pgui] returns the default }
+  Check('app missing key default',
+        cfg.GetApp('myapp', 'nosuch', 'def'), 'def');
+
+  { the app identity: explicit name passes through, else the exe base name }
+  Check('app name explicit', PgAppName('chosen'), 'chosen');
+  Check('app name from exe', PgAppName, 'config');
 
   { a path value expands a leading ~ to the home directory }
   Check('font.path expands ~',

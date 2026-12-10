@@ -17,7 +17,10 @@ unit pgconfig;
 
   A lookup can fall back from the specific to the general: GetFallback reads
   [section "subsection"] first, then the bare [section]. The settings PGUI reads
-  at startup live in [pgui]: menubar (frame, top, or auto) and theme. }
+  at startup live in [pgui]: menubar (frame, top, or auto) and theme. A program
+  overrides those for itself in a [pgui "app"] subsection, where app is its
+  PgAppName; GetApp resolves [pgui "app"] over [pgui] over the default, so a user
+  keeps common settings in [pgui] and tweaks one app without copying the rest. }
 
 {$mode objfpc}{$H+}
 
@@ -49,6 +52,10 @@ type
     function Get(const section, subsection, key, default: String): String;
     {** like Get, but falls back from [section "subsection"] to [section]. }
     function GetFallback(const section, subsection, key, default: String): String;
+    {** a PGUI startup setting, letting a per-app [pgui "app"] subsection override
+      the general [pgui], then falling to the default. Pass the app identity from
+      PgAppName. This is GetFallback fixed to the [pgui] section. }
+    function GetApp(const app, key, default: String): String;
     {** every value of a repeated key, in file order. }
     function GetValues(const section, subsection, key: String): TStrArr;
     {** the distinct subsections present under a section. }
@@ -66,6 +73,10 @@ function PgExpandPath(const p: String): String;
 function PgConfigDir: String;
 {** the PGUI config file path, inside PgConfigDir. }
 function PgConfigFile: String;
+{** the app identity for a per-app [pgui "app"] override: the explicit name when
+  given, else the executable's base name without its extension. Subsections match
+  exactly, so the name's case matters. }
+function PgAppName(const explicit: String = ''): String;
 
 implementation
 
@@ -96,6 +107,14 @@ end;
 function PgConfigFile: String;
 begin
   PgConfigFile := IncludeTrailingPathDelimiter(PgConfigDir) + 'config';
+end;
+
+function PgAppName(const explicit: String = ''): String;
+begin
+  if explicit <> '' then
+    PgAppName := explicit
+  else
+    PgAppName := ChangeFileExt(ExtractFileName(ParamStr(0)), '');
 end;
 
 function PgExpandPath(const p: String): String;
@@ -283,6 +302,11 @@ begin
     end;
   end;
   GetFallback := Get(section, '', key, default);
+end;
+
+function TPgConfig.GetApp(const app, key, default: String): String;
+begin
+  GetApp := GetFallback('pgui', app, key, default);
 end;
 
 function TPgConfig.GetPath(const section, subsection, key, default: String): String;

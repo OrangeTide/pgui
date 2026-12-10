@@ -113,10 +113,11 @@ begin
     else if a = 'frame' then begin topMode := False; modeStr := 'frame'; end;
   end;
 
-  { with no explicit mode, read it from config (menubar = frame | top | auto). }
+  { with no explicit mode, read it from config (menubar = frame | top | auto). A
+    [pgui "gallery"] subsection overrides the general [pgui], via GetApp. }
   if modeStr = '' then begin
     cfg := TPgConfig.Create;
-    modeStr := LowerCase(cfg.Get('pgui', '', 'menubar', 'frame'));
+    modeStr := LowerCase(cfg.GetApp(PgAppName, 'menubar', 'frame'));
     cfg.Free;
     if modeStr = 'auto' then modeStr := 'frame';
     topMode := modeStr = 'top';
