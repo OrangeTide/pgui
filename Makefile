@@ -33,10 +33,12 @@ BINDIR   := $(PREFIX)/bin
 MANDIR   := $(PREFIX)/share/man
 INSTALL  ?= install
 
-# Headless display for the GUI shot tests. Force a 24-bit screen: xvfb-run's
-# default depth is 8 on some systems (CI runners included), and SDL cannot open
-# a window on an 8-bit visual, so a window-creating test fails there. 24-bit
-# works everywhere.
+# Headless display for the GUI shot tests. Ask for a 24-bit TrueColor screen.
+# Real displays (X11, Wayland, macOS) are TrueColor, and SDL3 renders into a
+# TrueColor framebuffer; 8-bit paletted (PseudoColor) framebuffers are long
+# deprecated and SDL cannot open a window on one. Older xvfb-run still defaults
+# to an 8-bit screen (640x480x8), so pin a TrueColor depth that matches the
+# displays PGUI actually targets. Newer xvfb-run already defaults to 24-bit.
 XVFB := xvfb-run -a -s "-screen 0 1280x1024x24"
 
 # Locate SDL3 and FreeType through pkg-config, so no machine path is baked in.

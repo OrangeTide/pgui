@@ -97,7 +97,7 @@ begin
 
   host := TSdlHost.Create('assets/fonts/DejaVuSans.ttf', 15);
   if not host.Ready then begin
-    WriteLn('host init failed (no display?)');
+    WriteLn('host init failed (no display?): ', host.LastError);
     host.Free;
     Halt(2);
   end;
@@ -105,7 +105,7 @@ begin
 
   id := host.OpenWindow('PGUI Host', 420, 260);
   if id = 0 then begin
-    WriteLn('open window failed');
+    WriteLn('open window failed: ', host.LastError);
     theme.Free;
     host.Free;
     Halt(2);

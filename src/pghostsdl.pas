@@ -35,6 +35,7 @@ type
   TSdlHost = class(TWindowHost)
   private
     FReady: Boolean;
+    FLastError: String;
     FFace:  TFontFace;
     FWindows: array of TSdlWindowRec;
     function IndexById(id: TPgWindowId): LongInt;
@@ -50,6 +51,10 @@ type
     constructor Create(fontSize: LongInt); overload;
     destructor Destroy; override;
     property Ready: Boolean read FReady;
+    {** why the last init or OpenWindow failed, from SDL. Empty when nothing has
+      failed. On a display with no TrueColor visual (a legacy 8-bit framebuffer,
+      say) SDL cannot make a window or renderer, and this carries that reason. }
+    property LastError: String read FLastError;
 
     function OpenWindow(const title: String; w, h: LongInt): TPgWindowId; override;
     procedure CloseWindow(id: TPgWindowId); override;
@@ -140,6 +145,7 @@ begin
   SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow,
     exUnderflow, exPrecision]);
   FReady := SDL_Init(SDL_INIT_VIDEO);
+  if not FReady then FLastError := 'SDL_Init failed: ' + SdlError;
   FFace := TFontFace.CreateFromFile(fontPath, fontSize);
   { route the widget clipboard through SDL }
   PgClipGetHook := @SdlClipGet;
@@ -155,6 +161,7 @@ begin
     { no font found: construct but leave Ready False, as a bad path would. }
     inherited Create;
     FReady := False;
+    FLastError := 'no usable font found';
     Exit;
   end;
   Create(path, fontSize);
@@ -228,9 +235,13 @@ begin
   FillChar(rec, SizeOf(rec), 0);
   rec.Win := SdlCreateWindow(title, w, h,
     SDL_WINDOW_BORDERLESS or SDL_WINDOW_RESIZABLE);
-  if rec.Win = nil then exit;
+  if rec.Win = nil then begin
+    FLastError := 'could not create a window: ' + SdlError;
+    exit;
+  end;
   rec.Ren := SdlCreateRenderer(rec.Win);
   if rec.Ren = nil then begin
+    FLastError := 'could not create a renderer: ' + SdlError;
     SDL_DestroyWindow(rec.Win);
     exit;
   end;
