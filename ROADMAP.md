@@ -157,6 +157,75 @@ builds that window manager and the embedded host.
   the PGUI WM stacks, raises, moves, and resizes, verified headless like the rest
   of the suite.
 
+## Arc 10 - Versioning cleanup
+
+One authoritative version, surfaced in the library, the docs, and the build. This
+replaces the stale claim in DESIGN.md that the version "derives from the git tag",
+which was never built.
+
+- M10.1 A tracked `version.mk` as the single source of truth, with the git tag
+  only refining it, so a vendored or tagless tree still produces a sane string. A
+  `release-check` target that fails when `version.mk` and the tag disagree.
+- M10.2 A `PgVersion` constant in the library (a small generated include kept in
+  step with `version.mk`, not a hand-edited duplicate), so a program can report
+  the version it built against.
+- M10.3 Thread the version through the docs and the build: the man page `.TH`
+  line, the README, and the CHANGELOG (its Unreleased entries move under the
+  tagged version when one is cut). Correct the DESIGN.md build note to the real
+  scheme.
+
+## Arc 11 - Windows port
+
+PGUI builds and runs on Windows, tested under Wine so the suite needs no Windows
+host. macOS stays deferred (see DESIGN.md Non-Goals).
+
+- M11.1 Cross-build to Windows with FPC (`-Twin64 -Px86_64`) and the win64
+  cross-RTL, linking SDL3's Windows build and shipping `SDL3.dll` beside the
+  binary. Settle how the SDL3 Windows dependency is supplied (the MinGW devel
+  package or a built DLL).
+- M11.2 Font discovery on Windows. `pgfontfind` gains a Windows branch (the system
+  font directory, then the bundled asset), since fontconfig and the Unix paths are
+  Linux-only. `PGUI_FONT` still overrides.
+- M11.3 Run the suite under Wine. A `wine-check` target runs the headless shots
+  and the logic tests on the cross-built binaries through Wine, plus a CI job.
+- M11.4 Smoke the client-side chrome under Wine: confirm the borderless window,
+  drag-move, and resize behave through `SDL_SetWindowHitTest`, or record what Wine
+  cannot drive (as the Linux check already records what a synthetic pointer cannot).
+
+Independent of Arc 9; needs only the native backend (Arcs 1 through 8).
+
+## Arc 12 - Auto menu-mode detection
+
+Finish the `auto` menu mode so it resolves from the platform instead of always
+falling back to `frame`. Today each program resolves `auto` to `frame` by hand
+(see `examples/gallery.pas`); the platform half is unbuilt.
+
+- M12.1 A shared resolver in the shell so every app stops reimplementing the
+  `menubar = frame | top | auto` lookup and its fallback.
+- M12.2 Platform detection for `auto`: a Linux desktop that advertises the
+  global-menu service resolves to `top`, macOS would resolve to `top` (the branch
+  exists though macOS is deferred), Windows and everything else to `frame`. Only
+  the mode is chosen here; the system-bar integration itself stays a non-goal.
+- M12.3 A test over the three values and the resolution.
+
+## Arc 13 - Windows XP theme
+
+A second theme behind the `TTheme` seam, the Luna look, to prove the seam carries
+a genuinely different style and to pair the System 7 desktop with a retro XP one.
+This is an investigation first: the look may push against the canvas seam's
+deliberate minimalism (rectangles, lines, text, 1-bit bitmaps).
+
+- M13.1 Investigate. Catalog what Luna needs that System 7 does not (gradients,
+  rounded title bars, the blue chrome, a different button face) and whether the
+  current canvas primitives are enough. Record the gap and the decision.
+- M13.2 A `TWinXpTheme` implementing every `TTheme` metric and `Draw*`, selectable
+  through the `theme` config key.
+- M13.3 Any canvas primitive the look genuinely needs (a vertical gradient fill,
+  say), added to the `TCanvas` seam and both backends, only if M13.1 finds the
+  current set too thin.
+- M13.4 Screenshot checks across the widget gallery in the new theme, like the
+  System 7 shots.
+
 ## Dependency spine
 
 Arc 1 unblocks all. Arc 2 is independent after M1.1. The Finder in Arc 6 needs
@@ -164,4 +233,6 @@ Arc 1, the list in Arc 3, and the icon cell and table in Arc 5. The file dialog
 needs Arcs 2 through 5. The filesystem model (M6.1) and the icon set (M6.2) have
 no widget dependency and can run alongside Arc 1. Arc 9 needs the whole widget
 core and the shell (Arcs 1 through 8), since it hosts the finished windows inside
-a surface; its one genuinely new piece is the window manager in M9.1.
+a surface; its one genuinely new piece is the window manager in M9.1. Arcs 10
+through 13 are independent of each other and of Arc 9, and each needs only the
+native backend and shell that are already built.
