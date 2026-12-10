@@ -370,6 +370,61 @@ type
     property Content: TBox read FContent;
   end;
 
+  {** One visual line of a wrapped text area: a byte range of the text, and
+    whether it ends at a hard newline rather than a soft wrap. }
+  TVisLine = record
+    Start, Stop: LongInt;
+    Hard:        Boolean;
+  end;
+
+  {** A multi-line text area over the text-edit engine, with soft word wrap.
+
+    It is a scroll area that draws the text itself: it wraps each hard line to the
+    viewport width, scrolls vertically through the inherited bar, and maps a click
+    or an arrow to a caret offset through the wrap. It handles typing, Return for
+    a newline, the navigation keys (Up and Down move by visual line, Home and End
+    reach the line ends, Shift extends, Ctrl steps by word), Backspace and Delete,
+    and the Ctrl editing shortcuts. }
+  TTextArea = class(TScrollArea)
+  private
+    FEdit:     TTextEdit;
+    FLines:    array of TVisLine;
+    FWrapW:    LongInt;
+    FLineH:    LongInt;
+    FDirty:    Boolean;
+    FDragging: Boolean;
+    FCv:       TCanvas;     { the last canvas, for measuring outside Paint }
+    procedure AddLine(a, b: LongInt; hard: Boolean);
+    procedure Rewrap(cv: TCanvas; wrapW: LongInt);
+    function LineOfCaret: LongInt;
+    function CaretXInLine(cv: TCanvas; lineIdx, off: LongInt): LongInt;
+    function OffsetInLine(cv: TCanvas; lineIdx, xpix: LongInt): LongInt;
+    procedure VerticalMove(delta: LongInt; extend: Boolean);
+    procedure EnsureCaretVisibleV;
+    procedure Changed;
+  protected
+    function ContentExtent(cv: TCanvas): LongInt; override;
+    procedure PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect); override;
+  public
+    OnChange: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme);
+    destructor Destroy; override;
+    function AcceptsFocus: Boolean; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnMouseMove(var e: TUIEvent); override;
+    procedure OnMouseUp(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    procedure OnTextInput(var e: TUIEvent); override;
+    function Text: String;
+    procedure SetText(const s: String);
+    {** the number of visual (wrapped) lines, valid after a layout. }
+    function VisLineCount: LongInt;
+    {** the text of one visual line. }
+    function VisLineText(i: LongInt): String;
+    property Edit: TTextEdit read FEdit;
+  end;
+
   {** A push button. OnClick fires on a release inside the button. }
   TButton = class(TWidget)
   private
@@ -560,6 +615,12 @@ type
   end;
 
 implementation
+
+{ a UTF-8 continuation byte, shared by the text widgets for boundary stepping }
+function Utf8Cont(b: Byte): Boolean;
+begin
+  Utf8Cont := (b and $C0) = $80;
+end;
 
 { ---- TWidget ---- }
 
@@ -1302,6 +1363,320 @@ begin
   end;
 end;
 
+{ ---- TTextArea ---- }
+
+const
+  TextAreaPad = 4;   { inset of the text inside the viewport }
+
+constructor TTextArea.Create(AParent: TWidget; ATheme: TTheme);
+begin
+  inherited Create(AParent, ATheme);
+  FEdit := TTextEdit.Create;
+  FWrapW := 0;
+  FLineH := 14;
+  FDirty := True;
+  FDragging := False;
+  FCv := nil;
+end;
+
+destructor TTextArea.Destroy;
+begin
+  FEdit.Free;
+  inherited Destroy;
+end;
+
+function TTextArea.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+procedure TTextArea.AddLine(a, b: LongInt; hard: Boolean);
+var
+  n: LongInt;
+begin
+  n := Length(FLines);
+  SetLength(FLines, n + 1);
+  FLines[n].Start := a;
+  FLines[n].Stop := b;
+  FLines[n].Hard := hard;
+end;
+
+procedure TTextArea.Rewrap(cv: TCanvas; wrapW: LongInt);
+var
+  s: String;
+  len, i, nl, lineStart, j, nb, lastBreak, w: LongInt;
+begin
+  SetLength(FLines, 0);
+  s := FEdit.Text;
+  len := Length(s);
+  FWrapW := wrapW;
+  FDirty := False;
+  i := 0;
+  repeat
+    nl := i;
+    while (nl < len) and (s[nl + 1] <> #10) do Inc(nl);   { end of the hard line }
+    lineStart := i;
+    lastBreak := -1;
+    j := i;
+    while j < nl do begin
+      nb := j + 1;
+      while (nb < nl) and Utf8Cont(Byte(s[nb + 1])) do Inc(nb);
+      w := cv.TextWidth(System.Copy(s, lineStart + 1, nb - lineStart));
+      if (w > wrapW) and (j > lineStart) then begin
+        if lastBreak > lineStart then begin
+          AddLine(lineStart, lastBreak, False);
+          lineStart := lastBreak;
+        end else begin
+          AddLine(lineStart, j, False);
+          lineStart := j;
+        end;
+        lastBreak := -1;
+        j := lineStart;
+        continue;
+      end;
+      if s[j + 1] = ' ' then lastBreak := nb;
+      j := nb;
+    end;
+    AddLine(lineStart, nl, True);
+    i := nl + 1;
+  until nl >= len;
+  if Length(FLines) = 0 then AddLine(0, 0, True);
+end;
+
+function TTextArea.ContentExtent(cv: TCanvas): LongInt;
+var
+  ww: LongInt;
+begin
+  FCv := cv;
+  ww := RectW(FBounds) - Gutter - 2 * TextAreaPad;
+  if ww < 1 then ww := 1;
+  if FDirty or (ww <> FWrapW) then Rewrap(cv, ww);
+  FLineH := cv.TextHeight + 3;
+  if FLineH < 8 then FLineH := 14;
+  ContentExtent := Length(FLines) * FLineH + 2 * TextAreaPad;
+end;
+
+function TTextArea.LineOfCaret: LongInt;
+var
+  i, res: LongInt;
+begin
+  res := 0;
+  for i := 0 to High(FLines) do
+    if FLines[i].Start <= FEdit.Caret then res := i;
+  LineOfCaret := res;
+end;
+
+function TTextArea.CaretXInLine(cv: TCanvas; lineIdx, off: LongInt): LongInt;
+begin
+  CaretXInLine := cv.TextWidth(System.Copy(FEdit.Text, FLines[lineIdx].Start + 1,
+                                           off - FLines[lineIdx].Start));
+end;
+
+function TTextArea.OffsetInLine(cv: TCanvas; lineIdx, xpix: LongInt): LongInt;
+var
+  s: String;
+  ln: TVisLine;
+  k, best, bestd, d, w: LongInt;
+begin
+  s := FEdit.Text;
+  ln := FLines[lineIdx];
+  best := ln.Start;
+  bestd := MaxLongint;
+  k := ln.Start;
+  while True do begin
+    w := cv.TextWidth(System.Copy(s, ln.Start + 1, k - ln.Start));
+    d := Abs(w - xpix);
+    if d < bestd then begin bestd := d; best := k; end;
+    if k >= ln.Stop then break;
+    Inc(k);
+    while (k < ln.Stop) and Utf8Cont(Byte(s[k + 1])) do Inc(k);
+  end;
+  OffsetInLine := best;
+end;
+
+procedure TTextArea.VerticalMove(delta: LongInt; extend: Boolean);
+var
+  li, x, target: LongInt;
+begin
+  if FCv = nil then exit;
+  li := LineOfCaret;
+  x := CaretXInLine(FCv, li, FEdit.Caret);
+  target := li + delta;
+  if target < 0 then target := 0;
+  if target > High(FLines) then target := High(FLines);
+  FEdit.SetCaret(OffsetInLine(FCv, target, x), extend);
+end;
+
+procedure TTextArea.EnsureCaretVisibleV;
+var
+  li, lineTop, vpH: LongInt;
+begin
+  li := LineOfCaret;
+  lineTop := TextAreaPad + li * FLineH;
+  vpH := RectH(AbsRect);
+  if lineTop < FScrollY then
+    ScrollTo(lineTop)
+  else if lineTop + FLineH > FScrollY + vpH then
+    ScrollTo(lineTop + FLineH - vpH);
+end;
+
+procedure TTextArea.Changed;
+begin
+  FDirty := True;
+  EnsureCaretVisibleV;
+  if Assigned(OnChange) then OnChange(Self);
+end;
+
+procedure TTextArea.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawField(cv, AbsRect, FEnabled and IsFocused);
+end;
+
+procedure TTextArea.PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect);
+var
+  s: String;
+  i, textLeft, lineY, th, a, b, segA, segB, xA, xB, caretLine, cx: LongInt;
+  foc: Boolean;
+begin
+  s := FEdit.Text;
+  textLeft := vp.Left + TextAreaPad;
+  th := cv.TextHeight;
+  if th <= 0 then th := 12;
+  foc := FEnabled and IsFocused;
+  caretLine := LineOfCaret;
+  if FEdit.HasSelection then FEdit.SelectionRange(a, b) else begin a := 0; b := 0; end;
+  for i := 0 to High(FLines) do begin
+    lineY := vp.Top + TextAreaPad - FScrollY + i * FLineH;
+    if lineY + FLineH < vp.Top then continue;
+    if lineY > vp.Bottom then break;
+    { selection highlight for this line }
+    if FEdit.HasSelection then begin
+      segA := a; if segA < FLines[i].Start then segA := FLines[i].Start;
+      segB := b; if segB > FLines[i].Stop then segB := FLines[i].Stop;
+      if segA < segB then begin
+        xA := cv.TextWidth(System.Copy(s, FLines[i].Start + 1, segA - FLines[i].Start));
+        xB := cv.TextWidth(System.Copy(s, FLines[i].Start + 1, segB - FLines[i].Start));
+        cv.FillRect(Rect(textLeft + xA, lineY, textLeft + xB, lineY + FLineH), clBlack);
+      end;
+    end;
+    { the line text }
+    cv.DrawText(textLeft, lineY + 1, System.Copy(s, FLines[i].Start + 1,
+                FLines[i].Stop - FLines[i].Start), clBlack);
+    { the selected part again in white }
+    if FEdit.HasSelection then begin
+      segA := a; if segA < FLines[i].Start then segA := FLines[i].Start;
+      segB := b; if segB > FLines[i].Stop then segB := FLines[i].Stop;
+      if segA < segB then begin
+        xA := cv.TextWidth(System.Copy(s, FLines[i].Start + 1, segA - FLines[i].Start));
+        cv.DrawText(textLeft + xA, lineY + 1, System.Copy(s, segA + 1, segB - segA), clWhite);
+      end;
+    end;
+    { caret }
+    if foc and (not FEdit.HasSelection) and (i = caretLine) then begin
+      cx := textLeft + CaretXInLine(cv, i, FEdit.Caret);
+      cv.VLine(cx, lineY, lineY + FLineH - 2, clBlack);
+    end;
+  end;
+end;
+
+function TTextArea.Text: String;
+begin
+  Text := FEdit.Text;
+end;
+
+procedure TTextArea.SetText(const s: String);
+begin
+  FEdit.SetText(s);
+  FDirty := True;
+  ScrollTo(0);
+  if Assigned(OnChange) then OnChange(Self);
+end;
+
+procedure TTextArea.OnMouseDown(var e: TUIEvent);
+var
+  ar: TRect;
+  li, x: LongInt;
+begin
+  if (not FEnabled) or (FCv = nil) then exit;
+  ar := AbsRect;
+  li := (e.Pos.Y - ar.Top - TextAreaPad + FScrollY) div FLineH;
+  if li < 0 then li := 0;
+  if li > High(FLines) then li := High(FLines);
+  x := e.Pos.X - (ar.Left + TextAreaPad);
+  FEdit.SetCaret(OffsetInLine(FCv, li, x), e.Shift);
+  FDragging := True;
+end;
+
+procedure TTextArea.OnMouseMove(var e: TUIEvent);
+var
+  ar: TRect;
+  li, x: LongInt;
+begin
+  if (not FDragging) or (FCv = nil) then exit;
+  ar := AbsRect;
+  li := (e.Pos.Y - ar.Top - TextAreaPad + FScrollY) div FLineH;
+  if li < 0 then li := 0;
+  if li > High(FLines) then li := High(FLines);
+  x := e.Pos.X - (ar.Left + TextAreaPad);
+  FEdit.SetCaret(OffsetInLine(FCv, li, x), True);
+end;
+
+procedure TTextArea.OnMouseUp(var e: TUIEvent);
+begin
+  FDragging := False;
+end;
+
+procedure TTextArea.OnKeyDown(var e: TUIEvent);
+var
+  ext, ctrl: Boolean;
+begin
+  if not FEnabled then exit;
+  ext := e.Shift;
+  ctrl := e.Ctrl;
+  case e.Key of
+    UIKeyArrowLeft:  if ctrl then FEdit.MoveWordLeft(ext) else FEdit.MoveLeft(ext);
+    UIKeyArrowRight: if ctrl then FEdit.MoveWordRight(ext) else FEdit.MoveRight(ext);
+    UIKeyArrowUp:    VerticalMove(-1, ext);
+    UIKeyArrowDown:  VerticalMove(1, ext);
+    UIKeyHome:       FEdit.SetCaret(FLines[LineOfCaret].Start, ext);
+    UIKeyEnd:        FEdit.SetCaret(FLines[LineOfCaret].Stop, ext);
+    UIKeyBackspace:  begin FEdit.DeleteBack; Changed; end;
+    UIKeyDelete:     begin FEdit.DeleteForward; Changed; end;
+    UIKeyReturn:     begin FEdit.Insert(#10); Changed; end;
+    UIKeyA: if ctrl then FEdit.SelectAll else exit;
+    UIKeyC: if ctrl then FEdit.Copy else exit;
+    UIKeyX: if ctrl then begin FEdit.Cut; Changed; end else exit;
+    UIKeyV: if ctrl then begin FEdit.Paste; Changed; end else exit;
+    UIKeyZ: if ctrl then begin FEdit.Undo; Changed; end else exit;
+    UIKeyY: if ctrl then begin FEdit.Redo; Changed; end else exit;
+  else
+    exit;
+  end;
+  EnsureCaretVisibleV;    { a plain caret move: keep it in view }
+  e.Handled := True;
+end;
+
+procedure TTextArea.OnTextInput(var e: TUIEvent);
+begin
+  if not FEnabled then exit;
+  if e.Text = '' then exit;
+  if (Length(e.Text) = 1) and (Ord(e.Text[1]) < 32) then exit;
+  FEdit.Insert(e.Text);
+  Changed;
+  e.Handled := True;
+end;
+
+function TTextArea.VisLineCount: LongInt;
+begin
+  VisLineCount := Length(FLines);
+end;
+
+function TTextArea.VisLineText(i: LongInt): String;
+begin
+  if (i < 0) or (i > High(FLines)) then exit('');
+  VisLineText := System.Copy(FEdit.Text, FLines[i].Start + 1, FLines[i].Stop - FLines[i].Start);
+end;
+
 { ---- TButton ---- }
 
 constructor TButton.Create(AParent: TWidget; const ACaption: String; l, t, w, h: LongInt);
@@ -1346,11 +1721,6 @@ begin
 end;
 
 { ---- TTextField ---- }
-
-function FieldContByte(b: Byte): Boolean;   { a UTF-8 continuation byte }
-begin
-  FieldContByte := (b and $C0) = $80;
-end;
 
 constructor TTextField.Create(AParent: TWidget; ATheme: TTheme; l, t, w, h: LongInt);
 begin
@@ -1406,7 +1776,7 @@ begin
   off := 0;
   while off < len do begin
     Inc(off);
-    while (off < len) and FieldContByte(Byte(s[off + 1])) do Inc(off);
+    while (off < len) and Utf8Cont(Byte(s[off + 1])) do Inc(off);
     AddStop(off);
   end;
 end;

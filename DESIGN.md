@@ -190,7 +190,12 @@ Core, no SDL, no OS:
   holding the UTF-8 text, caret, selection, and undo; its clipboard goes through
   the `pgclip` seam the host wires, so the widget tree still names no backend.
   Typed characters reach the focus through a `uiTextInput` event the window
-  routes, the same path as a key.
+  routes, the same path as a key. `TTextArea` is the multi-line editor: it is a
+  scroll area that draws the text itself, wrapping each hard line to the viewport
+  width with soft word wrap, scrolling vertically through the inherited bar, and
+  mapping a click or an arrow to a caret offset through the wrap. Up and Down move
+  by visual line, Return inserts a newline, and the rest of the editing keys match
+  the field. It reuses the one scroll implementation rather than growing its own.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
