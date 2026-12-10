@@ -60,8 +60,9 @@ implementations.
    tab, and scrollbar is drawn here, never by the widget. This is also what
    draws window decorations, so client-side chrome is just the theme drawing a
    frame. The System 7 theme is the first one; a retro Windows XP (Luna) theme is
-   under investigation to prove the seam carries a genuinely different style
-   (Arc 13).
+   the second (`TWinXpTheme`), which proves the seam carries a genuinely different
+   style. A program picks one with `PgMakeTheme(name)` from the `theme` config key
+   (`system7` or `winxp`).
 3. **`TWindowHost` -- the window seam.** Creates and destroys host windows,
    gives each one a canvas, pumps input, and reports window events (resize,
    close, focus). The native and embedded backends implement it.
@@ -343,12 +344,22 @@ Core, no SDL, no OS:
   source of the model. It draws only through `pgcanvas` and `pgtheme`, so it names
   no backend; the shell binds it to a host window. The widget arcs are recorded in
   `ROADMAP.md`.
-- `pgtheme` -- the chrome seam and the System 7 theme. The abstract `TTheme`
-  draws from a plain `TWindowChrome` descriptor, not a widget, so it serves both
-  backends and is usable before the widget tree exists. It also reports chrome
-  geometry (title bar, close and zoom boxes, resize margin), which the host turns
-  into the client-side hit test. `TWindowFlag`/`TWindowFlags` live here too; the
-  window widget reuses them.
+- `pgtheme` -- the chrome seam and two themes. The abstract `TTheme` draws from a
+  plain `TWindowChrome` descriptor, not a widget, so it serves both backends and is
+  usable before the widget tree exists. It also reports chrome geometry (title bar,
+  close and zoom boxes, resize margin), which the host turns into the client-side
+  hit test. `TWindowFlag`/`TWindowFlags` live here too; the window widget reuses
+  them. `TSystem7Theme` is the black-on-white Mac look; `TWinXpTheme` is the
+  Windows XP (Luna) look: a blue gradient title bar with a right-side red close
+  button, beige controls, gradient button faces, and sunken white wells. A theme
+  is chosen through `PgMakeTheme(name)` keyed on the `theme` config value.
+
+  The Luna look needed gradients, a blue palette, a red close button, and `+`/`-`
+  tree boxes over System 7. The gradients compose from rows of `FillRect` inside
+  the theme, so the canvas seam stayed as it was: no new primitive. True rounded
+  corners and the glossy glass highlight are out of reach of a rectangle-and-line
+  canvas with no arc or blend-aware fill, so they are omitted; the gradients and
+  the palette carry the look. That was the Arc 13 investigation's finding.
 - `pgmenu` -- the menu bar: the model (`TMenuBar`, `TMenu`, `TMenuItem`) and a
   `TMenuView` that lays the bar out, draws it through `TTheme`, hit-tests the
   pointer, and reports the command an item fires. The view is mode-agnostic: it
@@ -504,7 +515,7 @@ git, so the name's case matters.
 ```
 [pgui]
     menubar = frame      ; frame | top | auto
-    theme   = system7
+    theme   = system7    ; system7 | winxp
 
 [pgui "editor"]
     menubar = top        ; the editor alone gets the top bar

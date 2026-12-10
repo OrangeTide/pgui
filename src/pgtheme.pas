@@ -187,7 +187,67 @@ type
     function ZoomBoxRect(const wc: TWindowChrome): TRect; override;
   end;
 
+  {** The Windows XP (Luna) theme: a blue gradient title bar with the caption at
+    the left and a red close button at the right, beige controls, gradient button
+    faces, and sunken white wells. It composes its gradients from rows of FillRect,
+    so it needs no canvas primitive System 7 does not. Rounded corners and the
+    glossy glass highlight are out of reach of the rectangle-and-line canvas, so
+    they are left out; the gradients and the blue palette carry the look. }
+  TWinXpTheme = class(TTheme)
+  private
+    procedure Bevel(cv: TCanvas; const r: TRect; sunken: Boolean);
+  public
+    function TitleBarHeight: LongInt; override;
+    function BorderWidth: LongInt; override;
+    function ResizeMargin: LongInt; override;
+    function MenuBarHeight: LongInt; override;
+    function MenuItemHeight: LongInt; override;
+    function ScrollbarSize: LongInt; override;
+    procedure DrawWindow(cv: TCanvas; const wc: TWindowChrome); override;
+    procedure DrawMenuBar(cv: TCanvas; const r: TRect); override;
+    procedure DrawMenuTitle(cv: TCanvas; const r: TRect; const caption: String;
+                            open: Boolean); override;
+    procedure DrawMenuPanel(cv: TCanvas; const r: TRect); override;
+    procedure DrawMenuItem(cv: TCanvas; const r: TRect; const caption: String;
+                           enabled, highlighted, separator: Boolean); override;
+    procedure DrawButton(cv: TCanvas; const r: TRect; const caption: String;
+                         pressed, isDefault, enabled: Boolean); override;
+    procedure DrawFocusRing(cv: TCanvas; const r: TRect); override;
+    procedure DrawPanel(cv: TCanvas; const r: TRect); override;
+    procedure DrawDialog(cv: TCanvas; const r: TRect); override;
+    procedure DrawIcon(cv: TCanvas; x, y: LongInt; const g: TIconGlyph;
+                       scale: LongInt; selected: Boolean); override;
+    procedure DrawTile(cv: TCanvas; const r: TRect; const caption: String;
+                       const g: TIconGlyph; scale: LongInt;
+                       selected: Boolean); override;
+    procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); override;
+    procedure DrawHeaderCell(cv: TCanvas; const r: TRect; const caption: String;
+                             sorted, asc: Boolean); override;
+    procedure DrawTwisty(cv: TCanvas; const r: TRect; expanded: Boolean;
+                         ink: TColor); override;
+    procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); override;
+    procedure DrawCheckBox(cv: TCanvas; const r: TRect; checked: Boolean); override;
+    procedure DrawRadio(cv: TCanvas; const r: TRect; selected: Boolean); override;
+    procedure DrawStepper(cv: TCanvas; const r: TRect; upHot, dnHot: Boolean); override;
+    procedure DrawDropArrow(cv: TCanvas; const r: TRect); override;
+    procedure DrawSash(cv: TCanvas; const r: TRect); override;
+    procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); override;
+    procedure DrawSlider(cv: TCanvas; const r, knob: TRect); override;
+    procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); override;
+    procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); override;
+    function CloseBoxRect(const wc: TWindowChrome): TRect; override;
+    function ZoomBoxRect(const wc: TWindowChrome): TRect; override;
+  end;
+
+{** Make a theme from a name, for the `theme` config key. `winxp` gives the Luna
+  theme; `system7`, an empty string, or anything else gives the System 7 theme.
+  The caller owns the result and frees it. }
+function PgMakeTheme(const name: String): TTheme;
+
 implementation
+
+uses
+  SysUtils;
 
 { ---- TTheme geometry defaults ---- }
 
@@ -667,6 +727,506 @@ begin
   end;
   cv.FillRect(thumb, clWhite);
   cv.FrameRect(thumb, clBlack);
+end;
+
+{ ---- TWinXpTheme (Luna) ---- }
+
+const
+  { the Luna palette, all opaque $AARRGGBB }
+  clXpTitleTop   = TColor($FF3A93FF);   { active title gradient, top (light) }
+  clXpTitleBot   = TColor($FF0A52D6);   { active title gradient, bottom (dark) }
+  clXpTitleTopIn = TColor($FFB0C4DE);   { inactive title gradient, top }
+  clXpTitleBotIn = TColor($FF8098B8);   { inactive title gradient, bottom }
+  clXpBorder     = TColor($FF0054E3);   { the blue window frame }
+  clXpBorderIn   = TColor($FF9DB9D6);   { the frame when inactive }
+  clXpBg         = TColor($FFECE9D8);   { the beige control background }
+  clXpFaceTop    = TColor($FFFFFFFF);   { button face gradient, top }
+  clXpFaceBot    = TColor($FFC7D0DB);   { button face gradient, bottom }
+  clXpFacePrTop  = TColor($FFB5C0CC);   { pressed button, top (darker) }
+  clXpFacePrBot  = TColor($FFDCE2E8);   { pressed button, bottom }
+  clXpBtnLine    = TColor($FF003C74);   { the dark button outline }
+  clXpHi         = TColor($FF316AC5);   { selection and menu highlight }
+  clXpHiText     = clWhite;
+  clXpField      = clWhite;
+  clXpShadow     = TColor($FF808080);   { sunken-well top-left }
+  clXpLight      = clWhite;             { sunken-well bottom-right }
+  clXpGroove     = TColor($FFD4D0C8);
+  clXpCloseTop   = TColor($FFF4A28F);   { close button gradient, top }
+  clXpCloseBot   = TColor($FFC1361F);   { close button gradient, bottom }
+  clXpText       = clBlack;
+  clXpDisText    = TColor($FF8C8C8C);
+
+{ one colour a fraction t of the way from a to b, per channel, t in 0..255 }
+function Lerp(a, b: TColor; t: LongInt): TColor;
+var
+  ar, ag, ab, br, bg, bb, rr, gg, bbv: LongInt;
+begin
+  ar := (a shr 16) and $FF; ag := (a shr 8) and $FF; ab := a and $FF;
+  br := (b shr 16) and $FF; bg := (b shr 8) and $FF; bb := b and $FF;
+  rr := ar + (br - ar) * t div 255;
+  gg := ag + (bg - ag) * t div 255;
+  bbv := ab + (bb - ab) * t div 255;
+  Lerp := TColor($FF000000) or (rr shl 16) or (gg shl 8) or bbv;
+end;
+
+{ a vertical gradient from cTop at the top row to cBot at the bottom, one FillRect
+  row at a time, so it uses no primitive the canvas lacks }
+procedure VGrad(cv: TCanvas; const r: TRect; cTop, cBot: TColor);
+var
+  y, h, t: LongInt;
+begin
+  h := RectH(r);
+  if h <= 1 then begin cv.FillRect(r, cTop); exit; end;
+  for y := r.Top to r.Bottom - 1 do begin
+    t := (y - r.Top) * 255 div (h - 1);
+    cv.HLine(r.Left, r.Right - 1, y, Lerp(cTop, cBot, t));
+  end;
+end;
+
+{ a 3D edge: a raised or sunken one-pixel bevel around r }
+procedure TWinXpTheme.Bevel(cv: TCanvas; const r: TRect; sunken: Boolean);
+var
+  tl, br: TColor;
+begin
+  if sunken then begin tl := clXpShadow; br := clXpLight; end
+  else begin tl := clXpLight; br := clXpShadow; end;
+  cv.HLine(r.Left, r.Right - 1, r.Top, tl);
+  cv.VLine(r.Left, r.Top, r.Bottom - 1, tl);
+  cv.HLine(r.Left, r.Right - 1, r.Bottom - 1, br);
+  cv.VLine(r.Right - 1, r.Top, r.Bottom - 1, br);
+end;
+
+function TWinXpTheme.TitleBarHeight: LongInt; begin TitleBarHeight := 28; end;
+function TWinXpTheme.BorderWidth: LongInt; begin BorderWidth := 3; end;
+function TWinXpTheme.ResizeMargin: LongInt; begin ResizeMargin := 4; end;
+function TWinXpTheme.MenuBarHeight: LongInt; begin MenuBarHeight := 20; end;
+function TWinXpTheme.MenuItemHeight: LongInt; begin MenuItemHeight := 20; end;
+function TWinXpTheme.ScrollbarSize: LongInt; begin ScrollbarSize := 17; end;
+
+function TWinXpTheme.CloseBoxRect(const wc: TWindowChrome): TRect;
+begin
+  if wfClose in wc.Flags then
+    CloseBoxRect := Rect(wc.W - 26, 6, wc.W - 6, 23)
+  else
+    CloseBoxRect := Rect(0, 0, 0, 0);
+end;
+
+function TWinXpTheme.ZoomBoxRect(const wc: TWindowChrome): TRect;
+begin
+  if wfZoom in wc.Flags then
+    ZoomBoxRect := Rect(wc.W - 48, 6, wc.W - 28, 23)
+  else
+    ZoomBoxRect := Rect(0, 0, 0, 0);
+end;
+
+procedure TWinXpTheme.DrawWindow(cv: TCanvas; const wc: TWindowChrome);
+var
+  tb, cb, zb, gb: TRect;
+  i, ty, gx, gy: LongInt;
+  frame: TColor;
+begin
+  if wc.Active then frame := clXpBorder else frame := clXpBorderIn;
+
+  { the blue frame shows at the edges; the beige body fills inside it }
+  cv.FillRect(Rect(0, 0, wc.W, wc.H), frame);
+  cv.FillRect(Rect(3, TitleBarHeight, wc.W - 3, wc.H - 3), clXpBg);
+
+  { the title bar: a full-width blue gradient }
+  tb := Rect(0, 0, wc.W, TitleBarHeight);
+  if wc.Active then VGrad(cv, tb, clXpTitleTop, clXpTitleBot)
+  else VGrad(cv, tb, clXpTitleTopIn, clXpTitleBotIn);
+
+  { the caption at the left, white, with a faint shadow for legibility }
+  ty := tb.Top + (TitleBarHeight - cv.TextHeight) div 2;
+  cv.DrawText(9, ty + 1, wc.Title, clXpBtnLine);
+  cv.DrawText(8, ty, wc.Title, clWhite);
+
+  { close button: a red gradient with a white X }
+  if wfClose in wc.Flags then begin
+    cb := CloseBoxRect(wc);
+    VGrad(cv, cb, clXpCloseTop, clXpCloseBot);
+    cv.FrameRect(cb, clXpBtnLine);
+    gx := (cb.Left + cb.Right) div 2;
+    gy := (cb.Top + cb.Bottom) div 2;
+    for i := -3 to 3 do begin
+      cv.HLine(gx + i, gx + i, gy + i, clWhite);
+      cv.HLine(gx + i, gx + i, gy - i, clWhite);
+    end;
+  end;
+
+  { zoom (maximize) button: a blue face with a square glyph }
+  if wfZoom in wc.Flags then begin
+    zb := ZoomBoxRect(wc);
+    if wc.Active then VGrad(cv, zb, clXpTitleTop, clXpTitleBot)
+    else VGrad(cv, zb, clXpTitleTopIn, clXpTitleBotIn);
+    cv.FrameRect(zb, clXpBtnLine);
+    gb := Rect(zb.Left + 5, zb.Top + 4, zb.Right - 5, zb.Bottom - 4);
+    cv.FrameRect(gb, clWhite);
+    cv.HLine(gb.Left, gb.Right - 1, gb.Top + 1, clWhite);   { the title band }
+  end;
+
+  { a resize grip of grey dots in the bottom-right corner }
+  if wfGrow in wc.Flags then begin
+    gb := Rect(wc.W - 14, wc.H - 14, wc.W - 3, wc.H - 3);
+    for i := 0 to 2 do
+      cv.FillRect(Rect(gb.Right - 2 - i * 4, gb.Bottom - 2 - i * 4,
+                       gb.Right - i * 4, gb.Bottom - i * 4), clXpShadow);
+  end;
+end;
+
+procedure TWinXpTheme.DrawMenuBar(cv: TCanvas; const r: TRect);
+begin
+  cv.FillRect(r, clXpBg);
+  cv.HLine(r.Left, r.Right - 1, r.Bottom - 1, clXpGroove);
+end;
+
+procedure TWinXpTheme.DrawMenuTitle(cv: TCanvas; const r: TRect;
+  const caption: String; open: Boolean);
+var
+  tx: LongInt;
+begin
+  tx := r.Left + (RectW(r) - cv.TextWidth(caption)) div 2;
+  if open then begin
+    cv.FillRect(r, clXpHi);
+    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpHiText);
+  end else
+    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpText);
+end;
+
+procedure TWinXpTheme.DrawMenuPanel(cv: TCanvas; const r: TRect);
+begin
+  cv.FillRect(r, clWhite);
+  { the pale left gutter strip XP menus carry }
+  cv.FillRect(Rect(r.Left, r.Top, r.Left + 22, r.Bottom), clXpBg);
+  cv.FrameRect(r, clXpGroove);
+end;
+
+procedure TWinXpTheme.DrawMenuItem(cv: TCanvas; const r: TRect;
+  const caption: String; enabled, highlighted, separator: Boolean);
+var
+  midY: LongInt;
+begin
+  if separator then begin
+    midY := (r.Top + r.Bottom) div 2;
+    cv.HLine(r.Left + 24, r.Right - 3, midY, clXpGroove);
+    exit;
+  end;
+  if highlighted and enabled then begin
+    cv.FillRect(r, clXpHi);
+    cv.DrawText(r.Left + 26, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpHiText);
+  end else if enabled then
+    cv.DrawText(r.Left + 26, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpText)
+  else
+    cv.DrawText(r.Left + 26, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpDisText);
+end;
+
+procedure TWinXpTheme.DrawButton(cv: TCanvas; const r: TRect; const caption: String;
+  pressed, isDefault, enabled: Boolean);
+var
+  cx, cy: LongInt;
+  tcol: TColor;
+begin
+  if pressed then VGrad(cv, r, clXpFacePrTop, clXpFacePrBot)
+  else if not enabled then cv.FillRect(r, clXpBg)
+  else VGrad(cv, r, clXpFaceTop, clXpFaceBot);
+  cv.FrameRect(r, clXpBtnLine);
+  { a default or focused-looking button gets an inner blue ring }
+  if isDefault then cv.FrameRect(Inset(r, 1), clXpBorder);
+  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption) div 2;
+  cy := (r.Top + r.Bottom) div 2 - cv.TextHeight div 2;
+  if pressed then begin Inc(cx); Inc(cy); end;
+  if enabled then tcol := clXpText else tcol := clXpDisText;
+  cv.DrawText(cx, cy, caption, tcol);
+end;
+
+procedure TWinXpTheme.DrawFocusRing(cv: TCanvas; const r: TRect);
+var
+  fr: TRect;
+  x, y: LongInt;
+begin
+  fr := Inset(r, 3);
+  x := fr.Left;
+  while x < fr.Right do begin
+    cv.HLine(x, x, fr.Top, clXpBtnLine);
+    cv.HLine(x, x, fr.Bottom - 1, clXpBtnLine);
+    x := x + 2;
+  end;
+  y := fr.Top;
+  while y < fr.Bottom do begin
+    cv.VLine(fr.Left, y, y, clXpBtnLine);
+    cv.VLine(fr.Right - 1, y, y, clXpBtnLine);
+    y := y + 2;
+  end;
+end;
+
+procedure TWinXpTheme.DrawPanel(cv: TCanvas; const r: TRect);
+begin
+  cv.FillRect(r, clXpBg);
+  cv.FrameRect(r, clXpGroove);
+end;
+
+procedure TWinXpTheme.DrawDialog(cv: TCanvas; const r: TRect);
+begin
+  cv.FillRect(Rect(r.Left + 3, r.Bottom, r.Right + 3, r.Bottom + 3), clXpShadow);
+  cv.FillRect(Rect(r.Right, r.Top + 3, r.Right + 3, r.Bottom + 3), clXpShadow);
+  cv.FillRect(r, clXpBg);
+  cv.FrameRect(r, clXpBorder);
+  cv.FrameRect(Inset(r, 1), clXpBorder);
+end;
+
+procedure TWinXpTheme.DrawIcon(cv: TCanvas; x, y: LongInt;
+  const g: TIconGlyph; scale: LongInt; selected: Boolean);
+begin
+  { XP does not swap the glyph tones; selection is a blue wash the tile draws,
+    so here the glyph is always paper-light, ink-dark. }
+  if selected then
+    cv.FillRect(Rect(x - 2, y - 2, x + g.W * scale + 2, y + g.H * scale + 2), clXpHi);
+  if Length(g.Paper) > 0 then
+    cv.DrawBitmap(x, y, g.W, g.H, g.RowBytes, g.Paper, 0, scale, clWhite);
+  if Length(g.Ink) > 0 then
+    cv.DrawBitmap(x, y, g.W, g.H, g.RowBytes, g.Ink, 0, scale, clXpText);
+end;
+
+procedure TWinXpTheme.DrawTile(cv: TCanvas; const r: TRect;
+  const caption: String; const g: TIconGlyph; scale: LongInt;
+  selected: Boolean);
+var
+  iw, ih, ix, iy, tw, th, tx, ty: LongInt;
+  tr: TRect;
+begin
+  iw := g.W * scale; ih := g.H * scale;
+  ix := r.Left + (RectW(r) - iw) div 2;
+  iy := r.Top + 4;
+  DrawIcon(cv, ix, iy, g, scale, selected);
+  tw := cv.TextWidth(caption); th := cv.TextHeight;
+  tx := r.Left + (RectW(r) - tw) div 2;
+  ty := iy + ih + 3;
+  tr := Rect(tx - 3, ty - 1, tx + tw + 3, ty + th + 1);
+  if selected then begin
+    cv.FillRect(tr, clXpHi);
+    cv.DrawText(tx, ty, caption, clXpHiText);
+  end else
+    cv.DrawText(tx, ty, caption, clXpText);
+end;
+
+procedure TWinXpTheme.DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String);
+var
+  capH, midY, tw: LongInt;
+  fr: TRect;
+begin
+  capH := cv.TextHeight;
+  if capH <= 0 then capH := 12;
+  midY := r.Top + capH div 2;
+  fr := Rect(r.Left, midY, r.Right, r.Bottom);
+  cv.FrameRect(fr, clXpGroove);
+  if caption <> '' then begin
+    tw := cv.TextWidth(caption);
+    cv.FillRect(Rect(r.Left + 8, midY, r.Left + 12 + tw, midY + 1), clXpBg);
+    cv.DrawText(r.Left + 10, r.Top, caption, clXpBorder);
+  end;
+end;
+
+procedure TWinXpTheme.DrawHeaderCell(cv: TCanvas; const r: TRect;
+  const caption: String; sorted, asc: Boolean);
+var
+  th, ty, i, cx, cy: LongInt;
+begin
+  VGrad(cv, r, clXpFaceTop, clXpFaceBot);
+  cv.VLine(r.Right - 1, r.Top, r.Bottom - 1, clXpGroove);
+  cv.HLine(r.Left, r.Right - 1, r.Bottom - 1, clXpGroove);
+  th := cv.TextHeight;
+  if th <= 0 then th := 12;
+  ty := r.Top + (RectH(r) - th) div 2;
+  cv.DrawText(r.Left + 4, ty, caption, clXpText);
+  if sorted then begin
+    cx := r.Right - 11;
+    cy := r.Top + (RectH(r) - 3) div 2;
+    for i := 0 to 2 do
+      if asc then cv.HLine(cx + i, cx + 5 - i, cy + i, clXpBorder)
+      else cv.HLine(cx + i, cx + 5 - i, cy + 2 - i, clXpBorder);
+  end;
+end;
+
+procedure TWinXpTheme.DrawTwisty(cv: TCanvas; const r: TRect; expanded: Boolean;
+  ink: TColor);
+var
+  bx: TRect;
+  cx, cy: LongInt;
+begin
+  { the XP tree node box: a bordered square with a minus when open, a plus when
+    closed. ink is ignored; the box is its own colour. }
+  bx := Rect(r.Left + (RectW(r) - 9) div 2, r.Top + (RectH(r) - 9) div 2,
+             r.Left + (RectW(r) - 9) div 2 + 9, r.Top + (RectH(r) - 9) div 2 + 9);
+  cv.FillRect(bx, clWhite);
+  cv.FrameRect(bx, clXpShadow);
+  cx := (bx.Left + bx.Right) div 2;
+  cy := (bx.Top + bx.Bottom) div 2;
+  cv.HLine(bx.Left + 2, bx.Right - 3, cy, clXpText);
+  if not expanded then cv.VLine(cx, bx.Top + 2, bx.Bottom - 3, clXpText);
+end;
+
+procedure TWinXpTheme.DrawField(cv: TCanvas; const r: TRect; focused: Boolean);
+begin
+  cv.FillRect(r, clXpField);
+  Bevel(cv, r, True);
+  if focused then cv.FrameRect(r, clXpBorder);
+end;
+
+procedure TWinXpTheme.DrawCheckBox(cv: TCanvas; const r: TRect; checked: Boolean);
+var
+  cx, cy, i: LongInt;
+begin
+  cv.FillRect(r, clXpField);
+  Bevel(cv, r, True);
+  if checked then begin
+    { a blue check mark: a short down-stroke then a longer up-stroke }
+    cx := r.Left + RectW(r) div 2 - 1;
+    cy := r.Top + RectH(r) div 2 + 2;
+    for i := 0 to 2 do cv.VLine(cx - 2 + i, cy - 2 + i, cy + i, clXpBorder);
+    for i := 0 to 4 do cv.VLine(cx + 1 + i, cy - i, cy + 2 - i, clXpBorder);
+  end;
+end;
+
+procedure TWinXpTheme.DrawRadio(cv: TCanvas; const r: TRect; selected: Boolean);
+var
+  cx, cy, rad, y, half: LongInt;
+begin
+  cx := (r.Left + r.Right) div 2;
+  cy := (r.Top + r.Bottom) div 2;
+  rad := RectW(r) div 2;
+  cv.FillRect(r, clXpBg);
+  for y := r.Top to r.Bottom - 1 do begin
+    half := rad;
+    if (y = r.Top) or (y = r.Bottom - 1) then half := rad - 2
+    else if (y = r.Top + 1) or (y = r.Bottom - 2) then half := rad - 1;
+    cv.HLine(cx - half, cx + half - 1, y, clXpShadow);
+  end;
+  cv.FillRect(Inset(r, 2), clXpField);
+  if selected then cv.FillRect(Inset(r, 4), clXpBorder);
+end;
+
+procedure TWinXpTheme.DrawStepper(cv: TCanvas; const r: TRect; upHot, dnHot: Boolean);
+var
+  mid, cx: LongInt;
+  up, dn: TRect;
+
+  procedure Arrow(const box: TRect; pointUp: Boolean);
+  var
+    yc, k, j: LongInt;
+  begin
+    yc := (box.Top + box.Bottom) div 2;
+    for j := 0 to 3 do begin
+      if pointUp then k := 3 - j else k := j;
+      cv.HLine(cx - k, cx + k, yc - 2 + j, clXpText);
+    end;
+  end;
+
+begin
+  mid := (r.Top + r.Bottom) div 2;
+  cx := (r.Left + r.Right) div 2;
+  up := Rect(r.Left, r.Top, r.Right, mid);
+  dn := Rect(r.Left, mid, r.Right, r.Bottom);
+  if upHot then VGrad(cv, up, clXpFacePrTop, clXpFacePrBot)
+  else VGrad(cv, up, clXpFaceTop, clXpFaceBot);
+  if dnHot then VGrad(cv, dn, clXpFacePrTop, clXpFacePrBot)
+  else VGrad(cv, dn, clXpFaceTop, clXpFaceBot);
+  cv.FrameRect(up, clXpBtnLine);
+  cv.FrameRect(dn, clXpBtnLine);
+  Arrow(up, True);
+  Arrow(dn, False);
+end;
+
+procedure TWinXpTheme.DrawDropArrow(cv: TCanvas; const r: TRect);
+var
+  cx, cy, j: LongInt;
+begin
+  VGrad(cv, r, clXpFaceTop, clXpFaceBot);
+  cv.FrameRect(r, clXpBtnLine);
+  cx := (r.Left + r.Right) div 2;
+  cy := (r.Top + r.Bottom) div 2;
+  for j := 0 to 3 do
+    cv.HLine(cx - (3 - j), cx + (3 - j), cy - 2 + j, clXpText);
+end;
+
+procedure TWinXpTheme.DrawSash(cv: TCanvas; const r: TRect);
+begin
+  cv.FillRect(r, clXpBg);
+  cv.FrameRect(r, clXpGroove);
+end;
+
+procedure TWinXpTheme.DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean);
+begin
+  cv.FillRect(r, clXpField);
+  Bevel(cv, r, True);
+end;
+
+procedure TWinXpTheme.DrawSlider(cv: TCanvas; const r, knob: TRect);
+var
+  horiz: Boolean;
+  groove: TRect;
+  cx, cy: LongInt;
+begin
+  horiz := RectW(r) > RectH(r);
+  if horiz then begin
+    cy := (r.Top + r.Bottom) div 2;
+    groove := Rect(r.Left + 2, cy - 2, r.Right - 2, cy + 2);
+  end else begin
+    cx := (r.Left + r.Right) div 2;
+    groove := Rect(cx - 2, r.Top + 2, cx + 2, r.Bottom - 2);
+  end;
+  cv.FillRect(groove, clXpField);
+  Bevel(cv, groove, True);
+  VGrad(cv, knob, clXpFaceTop, clXpFaceBot);
+  cv.FrameRect(knob, clXpBtnLine);
+end;
+
+procedure TWinXpTheme.DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean);
+var
+  cx: LongInt;
+begin
+  if active then VGrad(cv, r, clXpFaceTop, clXpFaceBot)
+  else cv.FillRect(r, clXpBg);
+  cv.FrameRect(r, clXpGroove);
+  if active then cv.HLine(r.Left + 1, r.Right - 2, r.Top, clXpBorder);
+  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption) div 2;
+  cv.DrawText(cx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpText);
+end;
+
+procedure TWinXpTheme.DrawScrollbar(cv: TCanvas; const bar, thumb: TRect);
+var
+  a: LongInt;
+  b1, b2: TRect;
+  horiz: Boolean;
+begin
+  a := ScrollbarSize;
+  horiz := RectW(bar) > RectH(bar);
+  cv.FillRect(bar, clXpBg);
+  if horiz then begin
+    b1 := Rect(bar.Left, bar.Top, bar.Left + a, bar.Bottom);
+    b2 := Rect(bar.Right - a, bar.Top, bar.Right, bar.Bottom);
+  end else begin
+    b1 := Rect(bar.Left, bar.Top, bar.Right, bar.Top + a);
+    b2 := Rect(bar.Left, bar.Bottom - a, bar.Right, bar.Bottom);
+  end;
+  VGrad(cv, b1, clXpFaceTop, clXpFaceBot); cv.FrameRect(b1, clXpBtnLine);
+  VGrad(cv, b2, clXpFaceTop, clXpFaceBot); cv.FrameRect(b2, clXpBtnLine);
+  if horiz then begin
+    cv.FillRect(Rect(b1.Left + 6, b1.Top + 5, b1.Left + 9, b1.Bottom - 5), clXpText);
+    cv.FillRect(Rect(b2.Right - 9, b2.Top + 5, b2.Right - 6, b2.Bottom - 5), clXpText);
+  end else begin
+    cv.FillRect(Rect(b1.Left + 5, b1.Top + 6, b1.Right - 5, b1.Top + 9), clXpText);
+    cv.FillRect(Rect(b2.Left + 5, b2.Bottom - 9, b2.Right - 5, b2.Bottom - 6), clXpText);
+  end;
+  VGrad(cv, thumb, clXpFaceTop, clXpFaceBot);
+  cv.FrameRect(thumb, clXpBtnLine);
+end;
+
+{ ---- the theme factory ---- }
+
+function PgMakeTheme(const name: String): TTheme;
+begin
+  if LowerCase(Trim(name)) = 'winxp' then PgMakeTheme := TWinXpTheme.Create
+  else PgMakeTheme := TSystem7Theme.Create;
 end;
 
 end.

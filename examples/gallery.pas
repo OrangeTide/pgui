@@ -99,7 +99,7 @@ var
   win: TWindow;
   shot, topMode: Boolean;
   i: LongInt;
-  a, modeStr, shotPath: String;
+  a, modeStr, shotPath, themeName: String;
   cfg: TPgConfig;
   shotId: TPgWindowId;
 begin
@@ -124,13 +124,19 @@ begin
     cfg.Free;
   end;
 
+  { the theme is a config choice too: theme = system7 | winxp, resolved through
+    the same per-app fallback, so [pgui "gallery"] can override [pgui]. }
+  cfg := TPgConfig.Create;
+  themeName := cfg.GetApp(PgAppName, 'theme', 'system7');
+  cfg.Free;
+
   host := TSdlHost.Create(15);
   if not host.Ready then begin
     WriteLn('host init failed (no display, or no font found)');
     host.Free;
     Halt(2);
   end;
-  theme := TSystem7Theme.Create;
+  theme := PgMakeTheme(themeName);
   app := TApp.Create(host, theme);
   if topMode then app.MenuMode := mmTop;
 

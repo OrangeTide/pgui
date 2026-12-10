@@ -16,7 +16,9 @@ project `Makefile` from the repository root.
 - `gallery.pas` - a window with the System 7 chrome, labels, buttons, and a menu
   bar wired through the app. Buttons and menu items open a second window, change a
   status line, or quit. Pass `frame` or `top` to pick the menu-bar mode, or set
-  `menubar` in the config file.
+  `menubar` in the config file. Set `theme = winxp` under `[pgui "gallery"]` (or
+  `[pgui]`) in the config to draw it in the Windows XP (Luna) theme instead of
+  System 7.
 - `embedded.pas` - the embedded backend: one SDL window hosting three PGUI windows
   on one surface, which PGUI's own window manager stacks, raises, drags, and
   resizes. It links the stb_truetype text backend, not FreeType. Drag a title bar

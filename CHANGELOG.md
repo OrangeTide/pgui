@@ -58,6 +58,11 @@ tagged, these entries move under it with the date.
 - Horizontal scrolling in the editor: `TScrollArea` grew an opt-in horizontal bar
   with a bottom gutter, and `TEditor` turns it on so a long line pans into view as
   the caret reaches the right edge (`ScrollX`, `ScrollToX`, Shift-wheel to pan).
+- A second theme, `TWinXpTheme`, the Windows XP (Luna) look: a blue gradient title
+  bar with a right-side red close button, beige controls, gradient button faces,
+  and sunken wells. `PgMakeTheme(name)` selects a theme from the `theme` config
+  key (`system7` or `winxp`). The gradients compose from rows of `FillRect`, so the
+  canvas seam is unchanged.
 - The embedded backend: PGUI windows hosted inside one surface a game owns. The
   `pgwm` window manager stacks, raises, moves, and resizes them; `pghostembed` is
   the host over a caller-supplied canvas, drawing each window through a

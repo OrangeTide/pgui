@@ -21,7 +21,7 @@ Conventions used below:
 | Unit | What it holds |
 |---|---|
 | `pgcanvas` | geometry (`TPoint`, `TRect`), colours, the `TCanvas` drawing surface |
-| `pgtheme` | `TTheme` and `TSystem7Theme`, window flags, icon glyph record |
+| `pgtheme` | `TTheme`, `TSystem7Theme`, `TWinXpTheme`, `PgMakeTheme`, window flags, icon glyph record |
 | `pghost` | `TWindowHost`, the window-host seam, and its event records |
 | `pghostsdl` | `TSdlHost`, the native SDL3 host |
 | `pghostembed` | `TEmbeddedHost`, the embedded host over one caller surface |
@@ -86,6 +86,13 @@ parchment background).
   widget calls these so it matches the toolkit.
 - `TSystem7Theme: TTheme` - the classic System 7 look. Create one and hand it to
   the app: `theme := TSystem7Theme.Create;`.
+- `TWinXpTheme: TTheme` - the Windows XP (Luna) look: a blue gradient title bar
+  with a right-side red close button, beige controls, gradient button faces, and
+  sunken white wells.
+- `PgMakeTheme(name): TTheme` - make a theme from a name for the `theme` config
+  key. `winxp` gives the XP theme; `system7`, an empty string, or anything else
+  gives System 7. The caller frees the result. Typical use:
+  `theme := PgMakeTheme(cfg.GetApp(PgAppName, 'theme', 'system7'));`.
 
 ## pghost and pghostsdl
 

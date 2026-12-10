@@ -222,23 +222,30 @@ The `auto` menu mode resolves from the platform instead of always falling back t
 - M12.3 (done) A `menumode` test over the values, the platform default, and the
   per-app override, in `make check` and the Wine run.
 
-## Arc 13 - Windows XP theme
+## Arc 13 - Windows XP theme (done)
 
 A second theme behind the `TTheme` seam, the Luna look, to prove the seam carries
 a genuinely different style and to pair the System 7 desktop with a retro XP one.
-This is an investigation first: the look may push against the canvas seam's
-deliberate minimalism (rectangles, lines, text, 1-bit bitmaps).
+Done.
 
-- M13.1 Investigate. Catalog what Luna needs that System 7 does not (gradients,
-  rounded title bars, the blue chrome, a different button face) and whether the
-  current canvas primitives are enough. Record the gap and the decision.
-- M13.2 A `TWinXpTheme` implementing every `TTheme` metric and `Draw*`, selectable
-  through the `theme` config key.
-- M13.3 Any canvas primitive the look genuinely needs (a vertical gradient fill,
-  say), added to the `TCanvas` seam and both backends, only if M13.1 finds the
-  current set too thin.
-- M13.4 Screenshot checks across the widget gallery in the new theme, like the
-  System 7 shots.
+- M13.1 (done) Investigated. Luna needs over System 7: vertical gradients (title
+  bar, button faces, scrollbar thumb), a blue palette, a right-side red close
+  button, and `+`/`-` tree boxes. Decision: the gradients compose from rows of
+  `FillRect` inside the theme, so the canvas seam needs nothing new (M13.3 adds
+  nothing). Rounded corners and the glossy glass highlight are out of reach of the
+  rectangle-and-line canvas (no arc, no blend-aware fill) and are omitted; the
+  gradients and the palette carry the look.
+- M13.2 (done) `TWinXpTheme` implements every `TTheme` metric, `Draw*`, and the
+  chrome geometry, with a `VGrad` row-gradient helper and a `Bevel` edge helper.
+  `PgMakeTheme(name)` selects it from the `theme` config key (`winxp`, else
+  System 7); the gallery example reads it through `cfg.GetApp(PgAppName, 'theme',
+  'system7')`.
+- M13.3 (done, empty) Not needed: M13.1 found the primitives enough, so no canvas
+  change.
+- M13.4 (done) `tests/winxp.pas` renders a widget gallery (chrome, checkbox, radio
+  group, spinner, field, slider, buttons) under the XP theme to `build/winxp.bmp`,
+  and checks the factory; wired into `check` and the Wine GUI set. The gallery
+  example also renders under the theme with `theme = winxp` in the config.
 
 ## Arc 14 - Config subsection overrides
 
