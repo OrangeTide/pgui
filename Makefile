@@ -45,7 +45,7 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm embed fontstb browse findbar items popup app menuapp examples run-themes hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm embed fontstb browse findbar items popup app menuapp examples run-themes icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -100,6 +100,20 @@ $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR
 $(BUILDDIR)/pgfont_stb.o: $(CSRCDIR)/pgfont_stb.c $(CSRCDIR)/pgfont.h \
                           $(CSRCDIR)/stb_truetype.h | $(BUILDDIR)
 	$(CC) -c -O2 -Wall -I$(CSRCDIR) -o $@ $<
+
+# svg2xvh: a host build tool that cooks an SVG into an .xvh stroke-vector header,
+# using the vendored nanosvg parser. The cooked .xvh art is committed, so this is
+# run only to recook when the source SVGs change (make icons-cook), not every
+# build. Needs a C compiler and libm.
+$(BUILDDIR)/svg2xvh: $(CSRCDIR)/svg2xvh.c $(CSRCDIR)/nanosvg.h | $(BUILDDIR)
+	$(CC) -O2 -Wall -I$(CSRCDIR) -o $@ $(CSRCDIR)/svg2xvh.c -lm
+
+ICON_SVGS := $(wildcard assets/icons/svg/*.svg)
+icons-cook: $(BUILDDIR)/svg2xvh
+	@for s in $(ICON_SVGS); do \
+	    n=$$(basename $$s .svg | tr '-' '_'); \
+	    $(BUILDDIR)/svg2xvh $$s $$n assets/icons/$$n.xvh; \
+	done
 
 smoke: | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/smoke.pas
