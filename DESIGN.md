@@ -279,6 +279,13 @@ Core, no SDL, no OS:
   the view, not the window, owns the keyboard. The view custom-draws its tiles, like
   the list and table, rather than holding a child widget per tile.
 
+  `TEditor` is a code editor: a `TTextArea` that breaks lines only at newlines, so a
+  long line runs off the right rather than wrapping. On the area's editing it adds a
+  row API (LineCount, LineText, CaretLine, CaretCol, GotoLineCol) and ApplyStyles,
+  which loads a set of style runs, a highlighter's output, onto the engine so the
+  text draws coloured. The non-wrap mode is a flag on `TTextArea`, so the area and
+  the editor share one engine and one renderer.
+
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
   game GUI this toolkit grows out
@@ -335,6 +342,13 @@ Core, no SDL, no OS:
   second modal over the dialog. Every piece is a widget from an earlier arc, so the
   dialog is where they meet. `OnAccept` fires with `ResultPath` and the dialog
   closes.
+- `pgsyntax` -- a syntax highlighter, a state machine kept apart from the editor.
+  `TSyntax` scans source text and returns style runs (pgtextedit's `TStyleRun`) for
+  comments, strings, numbers, and a configurable keyword set, which the editor loads
+  with ApplyStyles. The comment and string forms are Pascal's; `PascalSyntax` comes
+  preloaded with the keyword set, and `AddKeyword` builds a highlighter for another
+  language that shares those lexical forms. It holds no widget, so it is testable on
+  a plain string.
 
 Window host seam:
 

@@ -404,6 +404,7 @@ type
     FLineH:    LongInt;
     FDirty:    Boolean;
     FDragging: Boolean;
+    FNoWrap:   Boolean;     { an editor breaks lines only at newlines }
     FCv:       TCanvas;     { the last canvas, for measuring outside Paint }
     procedure AddLine(a, b: LongInt; hard: Boolean);
     procedure Rewrap(cv: TCanvas; wrapW: LongInt);
@@ -434,6 +435,33 @@ type
     {** the text of one visual line. }
     function VisLineText(i: LongInt): String;
     property Edit: TTextEdit read FEdit;
+  end;
+
+  {** A code editor: a non-wrapping text area with a line-based API and style runs
+    for syntax colouring, on the Arc 2 text engine.
+
+    It is a TTextArea that breaks lines only at newlines, so a long line runs off
+    the right rather than wrapping. On top of the area's editing it adds a row API
+    (LineCount, LineText, CaretLine, CaretCol, GotoLineCol) and ApplyStyles, which
+    loads a set of style runs, the output of a highlighter (see pgsyntax), onto the
+    engine so the text draws coloured. The highlighter is a separate unit, so the
+    editor stays free of any one language. }
+  TEditor = class(TTextArea)
+  public
+    constructor Create(AParent: TWidget; ATheme: TTheme);
+    {** the number of text lines (hard newlines plus one). }
+    function LineCount: LongInt;
+    {** the text of line i (0-based), without its newline. }
+    function LineText(i: LongInt): String;
+    {** the caret's line and column (0-based). }
+    function CaretLine: LongInt;
+    function CaretCol: LongInt;
+    {** move the caret to a line and column, clamped into range. }
+    procedure GotoLineCol(line, col: LongInt);
+    {** replace the engine's style runs with these, for syntax colouring. }
+    procedure ApplyStyles(const runs: array of TStyleRun);
+    {** drop all style runs, back to plain text. }
+    procedure ClearStyles;
   end;
 
   {** A scrolling list of selectable text rows. A click selects a row and fires
@@ -2036,8 +2064,12 @@ var
   ww: LongInt;
 begin
   FCv := cv;
-  ww := RectW(FBounds) - Gutter - 2 * TextAreaPad;
-  if ww < 1 then ww := 1;
+  if FNoWrap then
+    ww := 1000000               { break only at newlines }
+  else begin
+    ww := RectW(FBounds) - Gutter - 2 * TextAreaPad;
+    if ww < 1 then ww := 1;
+  end;
   if FDirty or (ww <> FWrapW) then Rewrap(cv, ww);
   FLineH := cv.TextHeight + 3;
   if FLineH < 8 then FLineH := 14;
@@ -2300,6 +2332,108 @@ function TTextArea.VisLineText(i: LongInt): String;
 begin
   if (i < 0) or (i > High(FLines)) then exit('');
   VisLineText := System.Copy(FEdit.Text, FLines[i].Start + 1, FLines[i].Stop - FLines[i].Start);
+end;
+
+{ ---- TEditor ---- }
+
+constructor TEditor.Create(AParent: TWidget; ATheme: TTheme);
+begin
+  inherited Create(AParent, ATheme);
+  FNoWrap := True;
+end;
+
+function TEditor.LineCount: LongInt;
+var
+  s: String;
+  i, n: LongInt;
+begin
+  s := FEdit.Text;
+  n := 1;
+  for i := 1 to Length(s) do
+    if s[i] = #10 then Inc(n);
+  LineCount := n;
+end;
+
+function TEditor.LineText(i: LongInt): String;
+var
+  s: String;
+  k, start, len: LongInt;
+begin
+  LineText := '';
+  s := FEdit.Text;
+  len := Length(s);
+  k := 0;
+  start := 0;
+  while (start < len) and (k < i) do begin
+    if s[start + 1] = #10 then Inc(k);
+    Inc(start);
+  end;
+  if k < i then exit;              { fewer lines than i }
+  k := start;
+  while (k < len) and (s[k + 1] <> #10) do Inc(k);
+  LineText := System.Copy(s, start + 1, k - start);
+end;
+
+function TEditor.CaretLine: LongInt;
+var
+  s: String;
+  i, n: LongInt;
+begin
+  s := FEdit.Text;
+  n := 0;
+  for i := 1 to FEdit.Caret do
+    if (i <= Length(s)) and (s[i] = #10) then Inc(n);
+  CaretLine := n;
+end;
+
+function TEditor.CaretCol: LongInt;
+var
+  s: String;
+  i, lineStart: LongInt;
+begin
+  s := FEdit.Text;
+  lineStart := 0;
+  for i := 1 to FEdit.Caret do
+    if (i <= Length(s)) and (s[i] = #10) then lineStart := i;
+  CaretCol := FEdit.Caret - lineStart;
+end;
+
+procedure TEditor.GotoLineCol(line, col: LongInt);
+var
+  s: String;
+  i, len, k, lineStart, lineLen: LongInt;
+begin
+  s := FEdit.Text;
+  len := Length(s);
+  k := 0;
+  lineStart := 0;
+  i := 0;
+  while (i < len) and (k < line) do begin
+    if s[i + 1] = #10 then begin Inc(k); lineStart := i + 1; end;
+    Inc(i);
+  end;
+  { length of this line }
+  lineLen := 0;
+  while (lineStart + lineLen < len) and (s[lineStart + lineLen + 1] <> #10) do
+    Inc(lineLen);
+  if col < 0 then col := 0;
+  if col > lineLen then col := lineLen;
+  FEdit.SetCaret(lineStart + col, False);
+  FDirty := True;
+end;
+
+procedure TEditor.ApplyStyles(const runs: array of TStyleRun);
+var
+  i: LongInt;
+begin
+  FEdit.ClearStyles;
+  for i := 0 to High(runs) do
+    FEdit.AddStyle(runs[i].A, runs[i].B, runs[i].Style);
+end;
+
+procedure TEditor.ClearStyles;
+begin
+  FEdit.ClearStyles;
 end;
 
 { ---- TList ---- }

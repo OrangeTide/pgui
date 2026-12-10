@@ -32,9 +32,9 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg popup app menuapp examples install uninstall clean
+        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor popup app menuapp examples install uninstall clean
 
-all: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg popup app menuapp examples
+all: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -115,6 +115,9 @@ finder: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 filedlg: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/filedlg.pas
 
+editor: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/editor.pas
+
 tabs: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/tabs.pas
 
@@ -158,7 +161,7 @@ run-%: example-%
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg popup app menuapp examples
+check: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor popup app menuapp examples
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
 	$(BUILDDIR)/fontfind
@@ -184,6 +187,7 @@ check: smoke config fontfind menukbd focus layout scrollbar slider textedit rend
 	$(BUILDDIR)/iconview
 	$(BUILDDIR)/finder
 	$(BUILDDIR)/filedlg
+	$(BUILDDIR)/editor
 	$(BUILDDIR)/popup
 	xvfb-run -a $(BUILDDIR)/rendertext
 	xvfb-run -a $(BUILDDIR)/hostwin --shot
@@ -207,6 +211,7 @@ check: smoke config fontfind menukbd focus layout scrollbar slider textedit rend
 	xvfb-run -a $(BUILDDIR)/iconview --shot
 	xvfb-run -a $(BUILDDIR)/finder --shot
 	xvfb-run -a $(BUILDDIR)/filedlg --shot
+	xvfb-run -a $(BUILDDIR)/editor --shot
 	xvfb-run -a $(BUILDDIR)/popup --shot
 	xvfb-run -a $(BUILDDIR)/app --shot
 	xvfb-run -a $(BUILDDIR)/menuapp frame --shot
