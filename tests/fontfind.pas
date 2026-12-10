@@ -8,11 +8,28 @@ program fontfind;
 {$mode objfpc}{$H+}
 
 uses
-  SysUtils, ctypes, pgfontfind;
+  SysUtils {$IFDEF UNIX}, ctypes{$ENDIF}, pgfontfind;
 
-{ the RTL has no cross-platform env setter on this target, so bind libc's. }
+{ The RTL has no cross-platform env setter, so set the variable the way each
+  platform's live environment is read: libc on Unix, the Win32 API on Windows.
+  pgfontfind reads it back through the matching getter, so the override is seen. }
+{$IFDEF UNIX}
 function setenv(name, value: PChar; overwrite: cint): cint; cdecl;
   external 'c' name 'setenv';
+
+procedure SetEnv(const name, value: String);
+begin
+  setenv(PChar(name), PChar(value), 1);
+end;
+{$ELSE}
+function SetEnvironmentVariableA(name, value: PChar): LongBool; stdcall;
+  external 'kernel32' name 'SetEnvironmentVariableA';
+
+procedure SetEnv(const name, value: String);
+begin
+  SetEnvironmentVariableA(PChar(name), PChar(value));
+end;
+{$ENDIF}
 
 var
   failures: LongInt = 0;
@@ -31,7 +48,7 @@ begin
   { PGUI_FONT, when it names a real file, must win over discovery. Point it at
     the file discovery just found, so the test needs no font of its own. }
   if path <> '' then begin
-    setenv('PGUI_FONT', PChar(path), 1);
+    SetEnv('PGUI_FONT', path);
     if PgFindFont('monospace') = path then
       WriteLn('ok   PGUI_FONT override = "', path, '"')
     else begin
