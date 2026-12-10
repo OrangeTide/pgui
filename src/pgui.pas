@@ -83,6 +83,9 @@ type
     pin it to the start, the centre, or the end. }
   TBoxAlign = (baStart, baCenter, baEnd, baStretch);
 
+  {** The axis a scrollbar runs along. }
+  TScrollOrient = (soVert, soHoriz);
+
   {** The base widget: ownership, bounds, hit testing, painting, and events. }
   TWidget = class
   protected
@@ -219,6 +222,51 @@ type
     Caption: String;
     constructor Create(AParent: TWidget; const ACaption: String);
     procedure Draw(cv: TCanvas; theme: TTheme); override;
+  end;
+
+  {** A scrollbar: a draggable thumb in a track with an arrow box at each end.
+
+    It models a content extent and a viewport page through SetRange, and reports
+    the scroll offset through Position, from 0 to Total minus Page. Dragging the
+    thumb, clicking the track to page, clicking an end arrow to step a line, and
+    the mouse wheel all move Position and fire OnScroll; setting Position in code
+    clamps but does not fire. A host reads Position to scroll its content, the
+    way a scroll view does. The breadth comes from the theme, so a vertical bar
+    measures a fixed width and a horizontal bar a fixed height. }
+  TScrollBar = class(TWidget)
+  private
+    FTheme:    TTheme;
+    FOrient:   TScrollOrient;
+    FTotal:    LongInt;
+    FPage:     LongInt;
+    FPos:      LongInt;
+    FLineStep: LongInt;
+    FDragging: Boolean;
+    FDragGrab: LongInt;     { pointer offset inside the thumb while dragging }
+    function Arrow: LongInt;
+    function TrackRect: TRect;
+    function ThumbLen: LongInt;
+    function ThumbRect: TRect;
+    procedure ChangePos(v: LongInt);   { clamp and fire OnScroll on a change }
+    procedure SetPos(v: LongInt);      { clamp without firing, for code }
+  public
+    OnScroll: TNotifyProc;
+    constructor Create(AParent: TWidget; AOrient: TScrollOrient; ATheme: TTheme);
+    {** set the content extent and the viewport page; clamps Position to fit. }
+    procedure SetRange(total, page: LongInt);
+    {** the largest Position, Total minus Page, never below zero. }
+    function MaxPos: LongInt;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnMouseMove(var e: TUIEvent); override;
+    procedure OnMouseUp(var e: TUIEvent); override;
+    procedure OnMouseWheel(var e: TUIEvent); override;
+    property Orient:   TScrollOrient read FOrient;
+    property Position: LongInt read FPos write SetPos;
+    property Total:    LongInt read FTotal;
+    property Page:     LongInt read FPage;
+    { pixels one arrow click or one wheel notch moves Position; default 16. }
+    property LineStep: LongInt read FLineStep write FLineStep;
   end;
 
   {** A push button. OnClick fires on a release inside the button. }
@@ -709,6 +757,182 @@ end;
 procedure TGroupBox.Draw(cv: TCanvas; theme: TTheme);
 begin
   theme.DrawGroupBox(cv, AbsRect, Caption);
+end;
+
+{ ---- TScrollBar ---- }
+
+const
+  ScrollMinThumb = 16;   { a thumb never shrinks below this, so it stays grabbable }
+
+constructor TScrollBar.Create(AParent: TWidget; AOrient: TScrollOrient; ATheme: TTheme);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FOrient := AOrient;
+  FTotal := 0;
+  FPage := 0;
+  FPos := 0;
+  FLineStep := 16;
+  FDragging := False;
+  { fix the breadth so a box gives the bar a sensible thickness }
+  if AOrient = soVert then FMinW := FTheme.ScrollbarSize
+                      else FMinH := FTheme.ScrollbarSize;
+end;
+
+function TScrollBar.Arrow: LongInt;
+begin
+  Arrow := FTheme.ScrollbarSize;
+end;
+
+function TScrollBar.MaxPos: LongInt;
+begin
+  MaxPos := FTotal - FPage;
+  if MaxPos < 0 then MaxPos := 0;
+end;
+
+function TScrollBar.TrackRect: TRect;
+var
+  ar: TRect;
+  a: LongInt;
+begin
+  ar := AbsRect;
+  a := Arrow;
+  if FOrient = soHoriz then
+    TrackRect := Rect(ar.Left + a, ar.Top, ar.Right - a, ar.Bottom)
+  else
+    TrackRect := Rect(ar.Left, ar.Top + a, ar.Right, ar.Bottom - a);
+end;
+
+function TScrollBar.ThumbLen: LongInt;
+var
+  tr: TRect;
+  tl, raw: LongInt;
+begin
+  tr := TrackRect;
+  if FOrient = soHoriz then tl := RectW(tr) else tl := RectH(tr);
+  if tl < 0 then tl := 0;
+  if (FTotal <= FPage) or (FTotal <= 0) then
+    ThumbLen := tl
+  else begin
+    raw := tl * FPage div FTotal;
+    if raw < ScrollMinThumb then raw := ScrollMinThumb;
+    if raw > tl then raw := tl;
+    ThumbLen := raw;
+  end;
+end;
+
+function TScrollBar.ThumbRect: TRect;
+var
+  tr: TRect;
+  tl, len, off, mp: LongInt;
+begin
+  tr := TrackRect;
+  len := ThumbLen;
+  if FOrient = soHoriz then tl := RectW(tr) else tl := RectH(tr);
+  mp := MaxPos;
+  if mp > 0 then off := (tl - len) * FPos div mp else off := 0;
+  if FOrient = soHoriz then
+    ThumbRect := Rect(tr.Left + off, tr.Top + 1, tr.Left + off + len, tr.Bottom - 1)
+  else
+    ThumbRect := Rect(tr.Left + 1, tr.Top + off, tr.Right - 1, tr.Top + off + len);
+end;
+
+procedure TScrollBar.ChangePos(v: LongInt);
+var
+  mp: LongInt;
+begin
+  mp := MaxPos;
+  if v < 0 then v := 0;
+  if v > mp then v := mp;
+  if v <> FPos then begin
+    FPos := v;
+    if Assigned(OnScroll) then OnScroll(Self);
+  end;
+end;
+
+procedure TScrollBar.SetPos(v: LongInt);
+var
+  mp: LongInt;
+begin
+  mp := MaxPos;
+  if v < 0 then v := 0;
+  if v > mp then v := mp;
+  FPos := v;
+end;
+
+procedure TScrollBar.SetRange(total, page: LongInt);
+begin
+  if total < 0 then total := 0;
+  if page < 0 then page := 0;
+  FTotal := total;
+  FPage := page;
+  if FPos > MaxPos then FPos := MaxPos;
+end;
+
+procedure TScrollBar.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawScrollbar(cv, AbsRect, ThumbRect);
+end;
+
+procedure TScrollBar.OnMouseDown(var e: TUIEvent);
+var
+  p: TPoint;
+  ar, th: TRect;
+  a, m, thumbStart: LongInt;
+begin
+  if FTotal <= FPage then exit;   { the whole content fits; nothing to scroll }
+  p := e.Pos;
+  ar := AbsRect;
+  a := Arrow;
+  if FOrient = soHoriz then begin
+    if PtInRect(Rect(ar.Left, ar.Top, ar.Left + a, ar.Bottom), p) then begin ChangePos(FPos - FLineStep); exit; end;
+    if PtInRect(Rect(ar.Right - a, ar.Top, ar.Right, ar.Bottom), p) then begin ChangePos(FPos + FLineStep); exit; end;
+    m := p.X;
+  end else begin
+    if PtInRect(Rect(ar.Left, ar.Top, ar.Right, ar.Top + a), p) then begin ChangePos(FPos - FLineStep); exit; end;
+    if PtInRect(Rect(ar.Left, ar.Bottom - a, ar.Right, ar.Bottom), p) then begin ChangePos(FPos + FLineStep); exit; end;
+    m := p.Y;
+  end;
+  th := ThumbRect;
+  if PtInRect(th, p) then begin
+    FDragging := True;
+    if FOrient = soHoriz then thumbStart := th.Left else thumbStart := th.Top;
+    FDragGrab := m - thumbStart;
+  end else begin
+    { a press in the track past the thumb pages toward the click }
+    if FOrient = soHoriz then begin
+      if p.X < th.Left then ChangePos(FPos - FPage) else ChangePos(FPos + FPage);
+    end else begin
+      if p.Y < th.Top then ChangePos(FPos - FPage) else ChangePos(FPos + FPage);
+    end;
+  end;
+end;
+
+procedure TScrollBar.OnMouseMove(var e: TUIEvent);
+var
+  tr: TRect;
+  tl, len, denom, newoff, m: LongInt;
+begin
+  if not FDragging then exit;
+  tr := TrackRect;
+  len := ThumbLen;
+  if FOrient = soHoriz then begin tl := RectW(tr); m := e.Pos.X; newoff := (m - FDragGrab) - tr.Left; end
+                       else begin tl := RectH(tr); m := e.Pos.Y; newoff := (m - FDragGrab) - tr.Top; end;
+  denom := tl - len;
+  if denom <= 0 then exit;
+  ChangePos(newoff * MaxPos div denom);
+end;
+
+procedure TScrollBar.OnMouseUp(var e: TUIEvent);
+begin
+  FDragging := False;
+end;
+
+procedure TScrollBar.OnMouseWheel(var e: TUIEvent);
+begin
+  if FTotal <= FPage then exit;
+  ChangePos(FPos - e.Wheel * FLineStep);
+  e.Handled := True;
 end;
 
 { ---- TButton ---- }

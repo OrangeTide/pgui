@@ -51,6 +51,8 @@ type
     function MenuBarHeight: LongInt; virtual; abstract;
     { height of one regular item row in a dropped menu }
     function MenuItemHeight: LongInt; virtual; abstract;
+    { breadth of a scrollbar, and the length of its end arrow boxes }
+    function ScrollbarSize: LongInt; virtual; abstract;
 
     procedure DrawWindow(cv: TCanvas; const wc: TWindowChrome); virtual; abstract;
 
@@ -97,6 +99,7 @@ type
     function ResizeMargin: LongInt; override;
     function MenuBarHeight: LongInt; override;
     function MenuItemHeight: LongInt; override;
+    function ScrollbarSize: LongInt; override;
     procedure DrawWindow(cv: TCanvas; const wc: TWindowChrome); override;
     procedure DrawMenuBar(cv: TCanvas; const r: TRect); override;
     procedure DrawMenuTitle(cv: TCanvas; const r: TRect; const caption: String;
@@ -166,6 +169,11 @@ end;
 function TSystem7Theme.MenuItemHeight: LongInt;
 begin
   MenuItemHeight := 18;
+end;
+
+function TSystem7Theme.ScrollbarSize: LongInt;
+begin
+  ScrollbarSize := 16;
 end;
 
 function TSystem7Theme.CloseBoxRect(const wc: TWindowChrome): TRect;
@@ -375,16 +383,31 @@ end;
 
 procedure TSystem7Theme.DrawScrollbar(cv: TCanvas; const bar, thumb: TRect);
 var
-  up, dn: TRect;
+  a: LongInt;
+  b1, b2: TRect;
+  horiz: Boolean;
 begin
+  { a wider-than-tall bar is horizontal; arrows sit at the two ends }
+  a := ScrollbarSize;
+  horiz := RectW(bar) > RectH(bar);
   cv.FillRect(bar, clLtGray);
   cv.FrameRect(bar, clBlack);
-  up := Rect(bar.Left, bar.Top, bar.Right, bar.Top + 16);
-  dn := Rect(bar.Left, bar.Bottom - 16, bar.Right, bar.Bottom);
-  cv.FillRect(up, clWhite); cv.FrameRect(up, clBlack);
-  cv.FillRect(dn, clWhite); cv.FrameRect(dn, clBlack);
-  cv.FillRect(Rect(up.Left + 5, up.Top + 6, up.Right - 5, up.Top + 9), clDkGray);
-  cv.FillRect(Rect(dn.Left + 5, dn.Bottom - 9, dn.Right - 5, dn.Bottom - 6), clDkGray);
+  if horiz then begin
+    b1 := Rect(bar.Left, bar.Top, bar.Left + a, bar.Bottom);
+    b2 := Rect(bar.Right - a, bar.Top, bar.Right, bar.Bottom);
+  end else begin
+    b1 := Rect(bar.Left, bar.Top, bar.Right, bar.Top + a);
+    b2 := Rect(bar.Left, bar.Bottom - a, bar.Right, bar.Bottom);
+  end;
+  cv.FillRect(b1, clWhite); cv.FrameRect(b1, clBlack);
+  cv.FillRect(b2, clWhite); cv.FrameRect(b2, clBlack);
+  if horiz then begin
+    cv.FillRect(Rect(b1.Left + 6, b1.Top + 5, b1.Left + 9, b1.Bottom - 5), clDkGray);
+    cv.FillRect(Rect(b2.Right - 9, b2.Top + 5, b2.Right - 6, b2.Bottom - 5), clDkGray);
+  end else begin
+    cv.FillRect(Rect(b1.Left + 5, b1.Top + 6, b1.Right - 5, b1.Top + 9), clDkGray);
+    cv.FillRect(Rect(b2.Left + 5, b2.Bottom - 9, b2.Right - 5, b2.Bottom - 6), clDkGray);
+  end;
   cv.FillRect(thumb, clWhite);
   cv.FrameRect(thumb, clBlack);
 end;

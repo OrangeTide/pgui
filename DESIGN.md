@@ -160,7 +160,11 @@ Core, no SDL, no OS:
   scroll view can size itself from its children. `TPanel` is a box that draws a
   themed surface, and `TGroupBox` is a box that draws an etched frame with a
   caption set into the top edge and reserves a caption band through per-side
-  padding.
+  padding. `TScrollBar` is a standalone bar with a draggable thumb and an arrow
+  box at each end: it models a content extent and a viewport page through
+  `SetRange`, reports the scroll offset through `Position`, and fires `OnScroll`
+  when a drag, a track page, an arrow step, or the wheel moves it. A host reads
+  `Position` to scroll its content, the way a scroll view will.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
