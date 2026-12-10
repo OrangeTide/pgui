@@ -5,10 +5,21 @@ project `Makefile` from the repository root.
 
 - `hello.pas` - the smallest real app: one window, a label, and a button. Copy it
   as the starting point for your own program.
+- `counter.pas` - a beginner example: a count and three buttons in a column box,
+  laid out rather than placed by hand. Shows the box layout and callbacks.
+- `form.pas` - an intermediate example: a group box of controls (a checkbox, a
+  radio group, a combo, a slider, a spinner) with a Save that pops a notice and a
+  Cancel that quits. Shows the controls, a row layout, and a modal.
+- `browser.pas` - an advanced example: the Finder composite on the real
+  filesystem, read-only, with a menu (Home, Up, toggle hidden, Quit) and a status
+  line. Shows a composite widget, a menu, and a filesystem model.
 - `gallery.pas` - a window with the System 7 chrome, labels, buttons, and a menu
   bar wired through the app. Buttons and menu items open a second window, change a
   status line, or quit. Pass `frame` or `top` to pick the menu-bar mode, or set
   `menubar` in the config file.
+
+The three graded examples (`counter`, `form`, `browser`) are the ones the
+[tutorial](../docs/tutorial.md) draws its snippets from.
 
 ## Build
 
@@ -23,8 +34,10 @@ make example-hello     # build just one
 
 ```
 make run-hello
+make run-counter
+make run-form
+make run-browser
 make run-gallery
-make run-gallery top   # args after the goal are ignored; see below for modes
 ```
 
 `make run-%` passes no arguments. To run with arguments (a menu mode, say), build
