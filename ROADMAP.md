@@ -125,9 +125,43 @@ components, but the tile draw from M5.1 feeds them.
 - `TItemSlot` and `TItemGrid`: a tile grid with drag and drop between slots.
 - `TActionBar`: a hotbar with a hotkey per slot.
 
+## Arc 9 - Embedded backend and the meta window manager
+
+The headline of the game-GUI origin, deferred until the native backend was
+proven. In the native backend each PGUI window is a real OS window and the OS
+window manager owns geometry, drag-move, resize, and stacking (handed off through
+`SDL_SetWindowHitTest`). The embedded backend has none of that: many PGUI windows
+live inside one surface a game owns, so PGUI has to manage them itself. This arc
+builds that window manager and the embedded host.
+
+- M9.1 The in-surface window manager, in the shell. Z-order and stacking of the
+  app's windows, click-to-raise, title-bar drag to move a window within the host
+  surface, and grow-grip resize, none of which the native path needs because the
+  OS does them. The native backend keeps delegating to the OS WM; this logic is
+  for the embedded case and is proven first through a headless harness that drives
+  it without a real WM. Decide and record whether the native backend ever opts
+  into the PGUI WM or always delegates.
+- M9.2 `pghostembed`, the embedded host over one caller-supplied surface. It
+  implements `TWindowHost` without opening any OS window: `OpenWindow` places a
+  virtual window rect in the surface, `CanvasOf` hands back a clipped, offset
+  sub-canvas onto the shared surface, `PollEvent` drains events the game feeds in,
+  and `Present` composites. No `SDL_CreateWindow`.
+- M9.3 The `stb_truetype` font scheme. A second glue (`csrc/pgfont_stb.c`) behind
+  the existing flat C API (`csrc/pgfont.h`), bound as a `pgfontembed` unit, so a
+  game links no FreeType. One glue links per build.
+- M9.4 The backend-select build flag. A compile-time define picks `pghostembed`
+  plus `pgfontembed` over the native pair, with Make targets for each build. This
+  settles the "Build flags" open question and the backend-select `TBD` in
+  DESIGN.md.
+- M9.5 An embedded example and test: one SDL window hosting several PGUI windows
+  the PGUI WM stacks, raises, moves, and resizes, verified headless like the rest
+  of the suite.
+
 ## Dependency spine
 
 Arc 1 unblocks all. Arc 2 is independent after M1.1. The Finder in Arc 6 needs
 Arc 1, the list in Arc 3, and the icon cell and table in Arc 5. The file dialog
 needs Arcs 2 through 5. The filesystem model (M6.1) and the icon set (M6.2) have
-no widget dependency and can run alongside Arc 1.
+no widget dependency and can run alongside Arc 1. Arc 9 needs the whole widget
+core and the shell (Arcs 1 through 8), since it hosts the finished windows inside
+a surface; its one genuinely new piece is the window manager in M9.1.
