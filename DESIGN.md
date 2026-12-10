@@ -512,9 +512,12 @@ FreePascal and GNU Make. A build flag selects the host backend, so the native
 shell and an embedded game build from the same core without touching the widget
 code. SDL3 is a dependency of the native backend only.
 
-The version string is not wired yet. The plan (Arc 10) is a tracked `version.mk`
-as the single source of truth, which the git tag only refines, so a vendored or
-tagless tree still builds a sane string.
+The version is a tracked `version.mk` as the single source of truth, which the
+git tag only refines: a tagged clean tree reports the bare number, any other tree
+gets a `-dev-g<sha>` suffix, and a tree with no git falls back to the number. The
+build generates it into `src/pgversion.inc`, which the `pgversion` unit exposes as
+`PGUIVersion`, so a program reads the version it built against. `make
+release-check` guards a release: the tag, the tree, and the docs must agree.
 
 `make` builds the tests and examples; `make check` runs them (headless, under a
 virtual framebuffer). `make examples` builds just the hand-run examples, and

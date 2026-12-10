@@ -34,6 +34,7 @@ Conventions used below:
 | `pgsyntax` | `TSyntax`, a pluggable highlighter |
 | `pgicons` | built-in icon glyphs and a glyph builder |
 | `pgclip` | clipboard get and set |
+| `pgversion` | `PGUIVersion`, the build's version string |
 | `pgfs` | `TFsModel`, the filesystem model, and its provider seam |
 | `pgfinder` | `TFinderWindow`, the Finder composite |
 | `pgfiledlg` | `TFileDialog`, the open/save composite |
@@ -343,6 +344,12 @@ Built-in glyphs and a builder.
 
 - `ClipGet: String` - the clipboard text.
 - `ClipSet(s)` - set the clipboard text.
+
+## pgversion
+
+- `PGUIVersion: String` - the version the program built against, for example
+  `0.1.0` on a tagged build or `0.1.0-dev-g<sha>` otherwise. Generated from
+  `version.mk` and the git tag at build time.
 
 ## pgfs
 

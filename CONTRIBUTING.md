@@ -71,6 +71,22 @@ the window host, the theme, and the font backend are each an interface the widge
 do not reach around. A change that respects the seams is far easier to land than
 one that couples the widgets to SDL or to a particular look.
 
+## Releasing
+
+The version lives in one place, `version.mk`. The build refines it with the git
+tag: a tagged clean tree reports the bare number, any other tree gets a
+`-dev-g<sha>` suffix. A program reads its version through `PGUIVersion` in the
+`pgversion` unit, and `make show-version` prints the resolved string.
+
+To cut a release:
+
+1. Bump `PGUI_VERSION` in `version.mk`.
+2. Update the version in `docs/pgui.3` (the `.TH` line) and `README.md`, and move
+   the CHANGELOG entries from Unreleased under the new version with the date.
+3. Commit, then tag that commit `v<version>`.
+4. Run `make release-check`. It fails unless the tag is at HEAD, the tree is
+   clean, and the docs mention the version, so it catches a forgotten step.
+
 ## License of contributions
 
 PGUI is released under `0BSD OR CC0-1.0 OR Unlicense`, a choice that places it as
