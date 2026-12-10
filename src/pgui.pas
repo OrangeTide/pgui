@@ -71,6 +71,10 @@ const
   UIKeyArrowDown  = 81;
   UIKeyArrowUp    = 82;
 
+  UIKey1          = 30;   { the digit-row scancodes 1..9 then 0 }
+  UIKey9          = 38;
+  UIKey0          = 39;
+
 type
 
   TWidget = class;
@@ -723,6 +727,116 @@ type
     procedure OnMouseUp(var e: TUIEvent); override;
     procedure OnKeyDown(var e: TUIEvent); override;
     procedure OnTextInput(var e: TUIEvent); override;
+  end;
+
+  {** One inventory item: an icon, a name, a stack count, and a caller tag. An empty
+    slot is one whose Filled is false. }
+  TInvItem = record
+    Glyph:  TIconGlyph;
+    Name:   String;
+    Count:  LongInt;
+    Tag:    LongInt;
+    Filled: Boolean;
+  end;
+
+  {** A single inventory slot: one engraved cell showing an optional item's icon and
+    stack count. A click fires OnActivate. It is the one-cell building block; the
+    grid below draws its own cells, so this serves a standalone slot like an
+    equipment or tool slot. }
+  TItemSlot = class(TWidget)
+  private
+    FTheme: TTheme;
+    FItem:  TInvItem;
+  public
+    OnActivate: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme);
+    procedure SetItem(const glyph: TIconGlyph; const name: String;
+                      count: LongInt = 1; tag: LongInt = 0);
+    procedure ClearItem;
+    function Item: TInvItem;
+    function Measure(cv: TCanvas): TPoint; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+  end;
+
+  {** A grid of inventory slots with drag and drop between them.
+
+    Each cell is an engraved slot that draws an item's icon and, for a stack, its
+    count. Pressing on a filled slot picks the item up; dragging carries its icon
+    under the pointer; releasing over another slot moves it there, swapping with
+    whatever was there, and fires OnChange. A double click on a slot fires
+    OnActivate (use the item). The grid draws its own slots and the dragged icon, so
+    it holds no child widget. The tile glyphs are the pgicons set, or any TIconGlyph.}
+  TItemGrid = class(TWidget)
+  private
+    FTheme:    TTheme;
+    FRows:     LongInt;
+    FCols:     LongInt;
+    FSlot:     LongInt;
+    FPad:      LongInt;
+    FItems:    array of TInvItem;
+    FHot:      LongInt;
+    FDragFrom: LongInt;
+    FDragging: Boolean;
+    FDragPos:  TPoint;
+    FLastIdx:  LongInt;
+    FLastTime: TDateTime;
+    FActive:   LongInt;        { slot last picked up or activated }
+    function SlotRect(i: LongInt): TRect;      { self-local }
+    function SlotAt(const p: TPoint): LongInt;  { window point -> index or -1 }
+    procedure DrawItem(cv: TCanvas; theme: TTheme; const r: TRect; const it: TInvItem);
+  public
+    OnActivate: TNotifyProc;
+    OnChange:   TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme; rows, cols: LongInt);
+    procedure SetItem(i: LongInt; const glyph: TIconGlyph; const name: String;
+                      count: LongInt = 1; tag: LongInt = 0);
+    procedure ClearItem(i: LongInt);
+    function SlotCount: LongInt;
+    function Item(i: LongInt): TInvItem;
+    {** the slot last picked up or activated, for a callback to read. }
+    function HotSlot: LongInt;
+    function Measure(cv: TCanvas): TPoint; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnMouseMove(var e: TUIEvent); override;
+    procedure OnMouseUp(var e: TUIEvent); override;
+    property Rows: LongInt read FRows;
+    property Cols: LongInt read FCols;
+  end;
+
+  {** An action bar: a row of slots, each with a hotkey digit.
+
+    It is a one-row item holder where pressing a number key, or clicking a slot,
+    fires OnUse with that slot. The slot the key or click chose is LastUsed. It
+    takes keyboard focus so the digit keys reach it, and draws the hotkey in the
+    corner of each slot. A hotbar for a game, or a quick-action strip. }
+  TActionBar = class(TWidget)
+  private
+    FTheme:   TTheme;
+    FSlot:    LongInt;
+    FPad:     LongInt;
+    FItems:   array of TInvItem;
+    FHot:     LongInt;
+    FLastUsed: LongInt;
+    function SlotRect(i: LongInt): TRect;
+    function SlotAt(const p: TPoint): LongInt;
+    procedure Use(i: LongInt);
+  public
+    OnUse: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme; count: LongInt);
+    procedure SetSlot(i: LongInt; const glyph: TIconGlyph; const name: String;
+                      tag: LongInt = 0);
+    procedure ClearSlot(i: LongInt);
+    function SlotCount: LongInt;
+    function Item(i: LongInt): TInvItem;
+    function AcceptsFocus: Boolean; override;
+    function Measure(cv: TCanvas): TPoint; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    {** the slot the last key or click used, or -1. }
+    property LastUsed: LongInt read FLastUsed;
   end;
 
   {** A push button. OnClick fires on a release inside the button. }
@@ -3462,6 +3576,352 @@ end;
 procedure TIconView.OnTextInput(var e: TUIEvent);
 begin
   if FRenaming then FEdit.OnTextInput(e);
+end;
+
+{ ---- inventory items ---- }
+
+const
+  ItemSlotSize = 40;
+  ItemSlotPad  = 3;
+  ItemIconScale = 2;
+
+procedure DrawInvItem(cv: TCanvas; theme: TTheme; const r: TRect; const it: TInvItem);
+var
+  iw, ih, ix, iy, tw, th: LongInt;
+  s: String;
+begin
+  if not it.Filled then exit;
+  iw := it.Glyph.W * ItemIconScale;
+  ih := it.Glyph.H * ItemIconScale;
+  ix := r.Left + (RectW(r) - iw) div 2;
+  iy := r.Top + (RectH(r) - ih) div 2;
+  theme.DrawIcon(cv, ix, iy, it.Glyph, ItemIconScale, False);
+  if it.Count > 1 then begin
+    s := IntToStr(it.Count);
+    tw := cv.TextWidth(s);
+    th := cv.TextHeight;
+    if th <= 0 then th := 12;
+    cv.DrawText(r.Right - tw - 3, r.Bottom - th - 1, s, clBlack);
+  end;
+end;
+
+{ ---- TItemSlot ---- }
+
+constructor TItemSlot.Create(AParent: TWidget; ATheme: TTheme);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FItem.Filled := False;
+  SetPreferred(ItemSlotSize, ItemSlotSize);
+end;
+
+procedure TItemSlot.SetItem(const glyph: TIconGlyph; const name: String;
+  count, tag: LongInt);
+begin
+  FItem.Glyph := glyph;
+  FItem.Name := name;
+  FItem.Count := count;
+  FItem.Tag := tag;
+  FItem.Filled := True;
+end;
+
+procedure TItemSlot.ClearItem;
+begin
+  FItem.Filled := False;
+end;
+
+function TItemSlot.Item: TInvItem;
+begin
+  Item := FItem;
+end;
+
+function TItemSlot.Measure(cv: TCanvas): TPoint;
+begin
+  Measure := Pt(ItemSlotSize, ItemSlotSize);
+end;
+
+procedure TItemSlot.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawSlot(cv, AbsRect, False, FItem.Filled);
+  DrawInvItem(cv, theme, AbsRect, FItem);
+end;
+
+procedure TItemSlot.OnMouseDown(var e: TUIEvent);
+begin
+  if Assigned(OnActivate) then OnActivate(Self);
+end;
+
+{ ---- TItemGrid ---- }
+
+constructor TItemGrid.Create(AParent: TWidget; ATheme: TTheme; rows, cols: LongInt);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FRows := rows;
+  FCols := cols;
+  FSlot := ItemSlotSize;
+  FPad := ItemSlotPad;
+  SetLength(FItems, rows * cols);
+  FHot := -1;
+  FDragFrom := -1;
+  FLastIdx := -1;
+  FActive := -1;
+  SetPreferred(cols * FSlot + (cols + 1) * FPad, rows * FSlot + (rows + 1) * FPad);
+end;
+
+function TItemGrid.SlotRect(i: LongInt): TRect;
+var
+  col, row, l, t: LongInt;
+begin
+  col := i mod FCols;
+  row := i div FCols;
+  l := FPad + col * (FSlot + FPad);
+  t := FPad + row * (FSlot + FPad);
+  SlotRect := Rect(l, t, l + FSlot, t + FSlot);
+end;
+
+function TItemGrid.SlotAt(const p: TPoint): LongInt;
+var
+  i, lx, ly: LongInt;
+begin
+  SlotAt := -1;
+  lx := p.X - AbsRect.Left;
+  ly := p.Y - AbsRect.Top;
+  for i := 0 to High(FItems) do
+    if PtInRect(SlotRect(i), Pt(lx, ly)) then exit(i);
+end;
+
+procedure TItemGrid.SetItem(i: LongInt; const glyph: TIconGlyph; const name: String;
+  count, tag: LongInt);
+begin
+  if (i < 0) or (i > High(FItems)) then exit;
+  FItems[i].Glyph := glyph;
+  FItems[i].Name := name;
+  FItems[i].Count := count;
+  FItems[i].Tag := tag;
+  FItems[i].Filled := True;
+end;
+
+procedure TItemGrid.ClearItem(i: LongInt);
+begin
+  if (i >= 0) and (i <= High(FItems)) then FItems[i].Filled := False;
+end;
+
+function TItemGrid.SlotCount: LongInt;
+begin
+  SlotCount := Length(FItems);
+end;
+
+function TItemGrid.Item(i: LongInt): TInvItem;
+begin
+  Item := FItems[i];
+end;
+
+function TItemGrid.HotSlot: LongInt;
+begin
+  HotSlot := FActive;
+end;
+
+function TItemGrid.Measure(cv: TCanvas): TPoint;
+begin
+  Measure := Pt(FCols * FSlot + (FCols + 1) * FPad,
+                FRows * FSlot + (FRows + 1) * FPad);
+end;
+
+procedure TItemGrid.DrawItem(cv: TCanvas; theme: TTheme; const r: TRect;
+  const it: TInvItem);
+begin
+  DrawInvItem(cv, theme, r, it);
+end;
+
+procedure TItemGrid.Draw(cv: TCanvas; theme: TTheme);
+var
+  i: LongInt;
+  sr, ar: TRect;
+begin
+  ar := AbsRect;
+  for i := 0 to High(FItems) do begin
+    sr := SlotRect(i);
+    sr := Rect(ar.Left + sr.Left, ar.Top + sr.Top,
+               ar.Left + sr.Right, ar.Top + sr.Bottom);
+    theme.DrawSlot(cv, sr, (i = FHot) and FDragging, FItems[i].Filled);
+    if not (FDragging and (i = FDragFrom)) then
+      DrawItem(cv, theme, sr, FItems[i]);
+  end;
+  if FDragging and (FDragFrom >= 0) then begin
+    sr := Rect(FDragPos.X - FSlot div 2, FDragPos.Y - FSlot div 2,
+               FDragPos.X + FSlot div 2, FDragPos.Y + FSlot div 2);
+    DrawItem(cv, theme, sr, FItems[FDragFrom]);
+  end;
+end;
+
+procedure TItemGrid.OnMouseDown(var e: TUIEvent);
+var
+  idx: LongInt;
+  now_: TDateTime;
+begin
+  idx := SlotAt(e.Pos);
+  if idx < 0 then exit;
+  now_ := Now;
+  if (idx = FLastIdx) and ((now_ - FLastTime) * 86400 < 0.4) then begin
+    FActive := idx;
+    if Assigned(OnActivate) then OnActivate(Self);
+    FLastIdx := -1;
+    exit;
+  end;
+  FLastIdx := idx;
+  FLastTime := now_;
+  if FItems[idx].Filled then begin
+    FDragFrom := idx;
+    FDragging := True;
+    FDragPos := e.Pos;
+    FHot := idx;
+    FActive := idx;
+  end;
+end;
+
+procedure TItemGrid.OnMouseMove(var e: TUIEvent);
+begin
+  if FDragging then begin
+    FDragPos := e.Pos;
+    FHot := SlotAt(e.Pos);
+  end;
+end;
+
+procedure TItemGrid.OnMouseUp(var e: TUIEvent);
+var
+  tgt: LongInt;
+  tmp: TInvItem;
+begin
+  if not FDragging then exit;
+  tgt := SlotAt(e.Pos);
+  if (tgt >= 0) and (tgt <> FDragFrom) then begin
+    tmp := FItems[tgt];
+    FItems[tgt] := FItems[FDragFrom];
+    FItems[FDragFrom] := tmp;
+    FActive := tgt;
+    if Assigned(OnChange) then OnChange(Self);
+  end;
+  FDragging := False;
+  FDragFrom := -1;
+  FHot := -1;
+end;
+
+{ ---- TActionBar ---- }
+
+constructor TActionBar.Create(AParent: TWidget; ATheme: TTheme; count: LongInt);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FSlot := ItemSlotSize;
+  FPad := ItemSlotPad;
+  SetLength(FItems, count);
+  FHot := -1;
+  FLastUsed := -1;
+  SetPreferred(count * FSlot + (count + 1) * FPad, FSlot + 2 * FPad);
+end;
+
+function TActionBar.SlotRect(i: LongInt): TRect;
+var
+  l: LongInt;
+begin
+  l := FPad + i * (FSlot + FPad);
+  SlotRect := Rect(l, FPad, l + FSlot, FPad + FSlot);
+end;
+
+function TActionBar.SlotAt(const p: TPoint): LongInt;
+var
+  i, lx, ly: LongInt;
+begin
+  SlotAt := -1;
+  lx := p.X - AbsRect.Left;
+  ly := p.Y - AbsRect.Top;
+  for i := 0 to High(FItems) do
+    if PtInRect(SlotRect(i), Pt(lx, ly)) then exit(i);
+end;
+
+procedure TActionBar.SetSlot(i: LongInt; const glyph: TIconGlyph; const name: String;
+  tag: LongInt);
+begin
+  if (i < 0) or (i > High(FItems)) then exit;
+  FItems[i].Glyph := glyph;
+  FItems[i].Name := name;
+  FItems[i].Count := 1;
+  FItems[i].Tag := tag;
+  FItems[i].Filled := True;
+end;
+
+procedure TActionBar.ClearSlot(i: LongInt);
+begin
+  if (i >= 0) and (i <= High(FItems)) then FItems[i].Filled := False;
+end;
+
+function TActionBar.SlotCount: LongInt;
+begin
+  SlotCount := Length(FItems);
+end;
+
+function TActionBar.Item(i: LongInt): TInvItem;
+begin
+  Item := FItems[i];
+end;
+
+function TActionBar.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+function TActionBar.Measure(cv: TCanvas): TPoint;
+begin
+  Measure := Pt(Length(FItems) * FSlot + (Length(FItems) + 1) * FPad, FSlot + 2 * FPad);
+end;
+
+procedure TActionBar.Use(i: LongInt);
+begin
+  FLastUsed := i;
+  if Assigned(OnUse) then OnUse(Self);
+end;
+
+procedure TActionBar.Draw(cv: TCanvas; theme: TTheme);
+var
+  i: LongInt;
+  sr, ar: TRect;
+  key: String;
+begin
+  ar := AbsRect;
+  for i := 0 to High(FItems) do begin
+    sr := SlotRect(i);
+    sr := Rect(ar.Left + sr.Left, ar.Top + sr.Top,
+               ar.Left + sr.Right, ar.Top + sr.Bottom);
+    theme.DrawSlot(cv, sr, i = FHot, FItems[i].Filled);
+    DrawInvItem(cv, theme, sr, FItems[i]);
+    if i < 9 then key := IntToStr(i + 1)
+    else if i = 9 then key := '0'
+    else key := '';
+    if key <> '' then cv.DrawText(sr.Left + 2, sr.Top + 1, key, clDkGray);
+  end;
+  if IsFocused then theme.DrawFocusRing(cv, ar);
+end;
+
+procedure TActionBar.OnMouseDown(var e: TUIEvent);
+var
+  idx: LongInt;
+begin
+  idx := SlotAt(e.Pos);
+  if idx >= 0 then Use(idx);
+end;
+
+procedure TActionBar.OnKeyDown(var e: TUIEvent);
+var
+  slot: LongInt;
+begin
+  slot := -1;
+  if (e.Key >= UIKey1) and (e.Key <= UIKey9) then slot := e.Key - UIKey1
+  else if e.Key = UIKey0 then slot := 9;
+  if (slot >= 0) and (slot < Length(FItems)) then begin
+    Use(slot);
+    e.Handled := True;
+  end;
 end;
 
 { ---- TButton ---- }

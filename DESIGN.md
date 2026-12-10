@@ -292,11 +292,19 @@ Core, no SDL, no OS:
   through the matches. The search is case-insensitive and drives the editor through
   the engine's caret and selection, so a match is selected and scrolled into view.
 
-  The widgets still to add, grouped into arcs toward a rich-text area and a
-  Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
-  game GUI this toolkit grows out
-  of, with LCL naming as inspiration. It draws only through `pgcanvas` and
-  `pgtheme`, so it names no backend; the shell binds it to a host window.
+  The inventory item widgets share a `TInvItem` (an icon glyph, a name, a stack
+  count, a tag). `TItemSlot` is a single engraved cell showing one item. `TItemGrid`
+  is a grid of cells with drag and drop: pressing a filled slot picks the item up,
+  the drag carries its icon under the pointer, and a drop over another slot swaps
+  them and fires OnChange; a double click activates a slot. `TActionBar` is a one-row
+  holder where a number key or a click uses the matching slot (OnUse), drawn with the
+  hotkey digit in each corner, a hotbar for a game or a quick-action strip. All three
+  draw through the theme's `DrawSlot` and the two-tone `DrawIcon` from Arc 5.
+
+  The game GUI this toolkit grows out of, with LCL naming as inspiration, is the
+  source of the model. It draws only through `pgcanvas` and `pgtheme`, so it names
+  no backend; the shell binds it to a host window. The widget arcs are recorded in
+  `ROADMAP.md`.
 - `pgtheme` -- the chrome seam and the System 7 theme. The abstract `TTheme`
   draws from a plain `TWindowChrome` descriptor, not a widget, so it serves both
   backends and is usable before the widget tree exists. It also reports chrome
