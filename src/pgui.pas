@@ -101,6 +101,9 @@ type
   {** How a split divides its area: two panes side by side, or stacked. }
   TSplitDir = (spLeftRight, spTopBottom);
 
+  {** How a table column aligns its cell text. }
+  TColAlign = (caLeft, caRight, caCenter);
+
   {** The base widget: ownership, bounds, hit testing, painting, and events. }
   TWidget = class
   protected
@@ -310,6 +313,11 @@ type
     {** paint the content, already clipped to the viewport vp (window pixels),
       offset by ScrollY. }
     procedure PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect); virtual; abstract;
+    {** the height of a fixed header band at the top that does not scroll. The
+      base reports zero; a table reserves a column-title row. }
+    function HeaderExtent: LongInt; virtual;
+    {** paint the header band, in window pixels. The base draws nothing. }
+    procedure PaintHeader(cv: TCanvas; theme: TTheme; const hr: TRect); virtual;
   public
     constructor Create(AParent: TWidget; ATheme: TTheme);
     procedure Arrange(const r: TRect; cv: TCanvas); override;
@@ -455,6 +463,88 @@ type
     procedure OnMouseDown(var e: TUIEvent); override;
     procedure OnKeyDown(var e: TUIEvent); override;
     property Selected: LongInt read FSelected write SetSelected;
+  end;
+
+  {** One table column: a title, a base width, a grow share of the leftover width,
+    an alignment, and whether it sorts as a number rather than as text. }
+  TTableColumn = record
+    Title:   String;
+    Width:   LongInt;
+    Grow:    LongInt;
+    Align:   TColAlign;
+    Numeric: Boolean;
+  end;
+
+  {** One table row: its cells, a stable identity that a sort preserves, and a
+    caller tag. }
+  TTableRow = record
+    Cells: array of String;
+    Id:    LongInt;
+    Tag:   LongInt;
+  end;
+
+  {** A model-driven table: titled columns over a scrolling body of rows.
+
+    Add columns with AddColumn (a fixed width, a grow share, an alignment, and a
+    numeric-sort flag) and rows with AddRow. A click on a header sorts by that
+    column and clicking it again reverses the order; the sort is numeric when the
+    column is numeric, otherwise by text. Selection is tracked by a row's stable
+    identity, so it follows the row across a sort rather than staying on an index.
+    A click selects a row and fires OnSelect; a click on the selected row, or
+    Return, fires OnActivate; the arrow keys move the selection. It is built on the
+    scroll area, with the header in the fixed band the area reserves. }
+  TTable = class(TScrollArea)
+  private
+    FCols:    array of TTableColumn;
+    FRows:    array of TTableRow;    { in display order }
+    FColX:    array of LongInt;      { cached left edges, one past the last }
+    FRowH:    LongInt;
+    FHeaderH: LongInt;
+    FSelId:   LongInt;               { selected row's Id, or -1 }
+    FNextId:  LongInt;
+    FSortCol: LongInt;               { -1 for unsorted }
+    FSortAsc: Boolean;
+    FLastW:   LongInt;
+    procedure ComputeCols(w: LongInt);
+    function SelIndex: LongInt;
+    procedure Activate;
+    procedure EnsureSelectedVisible;
+  protected
+    function ContentExtent(cv: TCanvas): LongInt; override;
+    procedure LayoutContent(const vp: TRect; cv: TCanvas); override;
+    procedure PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect); override;
+    function HeaderExtent: LongInt; override;
+    procedure PaintHeader(cv: TCanvas; theme: TTheme; const hr: TRect); override;
+  public
+    OnSelect:   TNotifyProc;
+    OnActivate: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme);
+    {** add a column; returns its index. }
+    function AddColumn(const aTitle: String; aWidth: LongInt; aGrow: LongInt = 0;
+                       aAlign: TColAlign = caLeft; aNumeric: Boolean = False): LongInt;
+    {** add a row of cell strings; returns the row's stable Id. }
+    function AddRow(const cells: array of String): LongInt;
+    procedure Clear;
+    function RowCount: LongInt;
+    function ColumnCount: LongInt;
+    {** the cell text at a display row and column. }
+    function CellAt(row, col: LongInt): String;
+    {** a row's caller tag, set and read by its stable Id. }
+    procedure SetRowTag(id, tag: LongInt);
+    function RowTag(id: LongInt): LongInt;
+    {** sort by a column, reversing the order if already sorted on it. }
+    procedure SortBy(col: LongInt);
+    {** select the row with this Id (or -1 for none), firing OnSelect. }
+    procedure SelectId(id: LongInt);
+    function AcceptsFocus: Boolean; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    {** the selected row's stable Id, or -1. }
+    property Selected: LongInt read FSelId write SelectId;
+    { the sorted column, or -1; read-only. }
+    property SortColumn: LongInt read FSortCol;
+    property SortAscending: Boolean read FSortAsc;
   end;
 
   {** A push button. OnClick fires on a release inside the button. }
@@ -1501,33 +1591,49 @@ begin
   { the default draws without child widgets, so there is nothing to place }
 end;
 
+function TScrollArea.HeaderExtent: LongInt;
+begin
+  HeaderExtent := 0;
+end;
+
+procedure TScrollArea.PaintHeader(cv: TCanvas; theme: TTheme; const hr: TRect);
+begin
+  { the default has no header }
+end;
+
 procedure TScrollArea.Arrange(const r: TRect; cv: TCanvas);
 var
-  g, vpW, vpH, ext: LongInt;
+  g, vpW, vpH, hdr, bodyH, ext: LongInt;
 begin
   FBounds := r;
   g := Gutter;
+  hdr := HeaderExtent;
   vpW := RectW(r) - g;
   if vpW < 0 then vpW := 0;
   vpH := RectH(r);
-  { the bar fills the gutter down the right edge }
-  FVBar.Arrange(Rect(RectW(r) - g, 0, RectW(r), RectH(r)), cv);
+  bodyH := vpH - hdr;
+  if bodyH < 0 then bodyH := 0;
+  { the bar fills the gutter below the header }
+  FVBar.Arrange(Rect(RectW(r) - g, hdr, RectW(r), RectH(r)), cv);
   ext := ContentExtent(cv);
-  FVBar.SetRange(ext, vpH);
+  FVBar.SetRange(ext, bodyH);
   FScrollY := FVBar.Position;
-  LayoutContent(Rect(0, 0, vpW, vpH), cv);
+  LayoutContent(Rect(0, hdr, vpW, vpH), cv);
 end;
 
 procedure TScrollArea.Paint(cv: TCanvas; theme: TTheme);
 var
   ar, vp: TRect;
-  g: LongInt;
+  g, hdr: LongInt;
 begin
   if not FVisible then exit;
   Draw(cv, theme);
   ar := AbsRect;
   g := Gutter;
-  vp := Rect(ar.Left, ar.Top, ar.Right - g, ar.Bottom);
+  hdr := HeaderExtent;
+  if hdr > 0 then
+    PaintHeader(cv, theme, Rect(ar.Left, ar.Top, ar.Right - g, ar.Top + hdr));
+  vp := Rect(ar.Left, ar.Top + hdr, ar.Right - g, ar.Bottom);
   cv.SetClip(vp);                 { nests inside the window's content clip }
   PaintContent(cv, theme, vp);
   cv.ClearClip;
@@ -2159,6 +2265,314 @@ begin
     UIKeyArrowUp:   begin SetSelected(FSelected - 1); e.Handled := True; end;
     UIKeyArrowDown: begin SetSelected(FSelected + 1); e.Handled := True; end;
     UIKeyReturn:    begin Activate; e.Handled := True; end;
+  end;
+end;
+
+{ ---- TTable ---- }
+
+const
+  TablePad = 4;   { cell text inset }
+
+constructor TTable.Create(AParent: TWidget; ATheme: TTheme);
+begin
+  inherited Create(AParent, ATheme);
+  FRowH := 16;
+  FHeaderH := 20;
+  FSelId := -1;
+  FNextId := 1;
+  FSortCol := -1;
+  FSortAsc := True;
+  FLastW := -1;
+end;
+
+function TTable.AddColumn(const aTitle: String; aWidth: LongInt; aGrow: LongInt;
+  aAlign: TColAlign; aNumeric: Boolean): LongInt;
+begin
+  SetLength(FCols, Length(FCols) + 1);
+  with FCols[High(FCols)] do begin
+    Title := aTitle; Width := aWidth; Grow := aGrow;
+    Align := aAlign; Numeric := aNumeric;
+  end;
+  FLastW := -1;    { force a recompute of the edges }
+  AddColumn := High(FCols);
+end;
+
+function TTable.AddRow(const cells: array of String): LongInt;
+var
+  i, n: LongInt;
+begin
+  n := Length(FRows);
+  SetLength(FRows, n + 1);
+  SetLength(FRows[n].Cells, Length(cells));
+  for i := 0 to High(cells) do FRows[n].Cells[i] := cells[i];
+  FRows[n].Id := FNextId;
+  FRows[n].Tag := FNextId;
+  Inc(FNextId);
+  if FSelId < 0 then FSelId := FRows[n].Id;
+  AddRow := FRows[n].Id;
+end;
+
+procedure TTable.Clear;
+begin
+  SetLength(FRows, 0);
+  FSelId := -1;
+end;
+
+function TTable.RowCount: LongInt;
+begin
+  RowCount := Length(FRows);
+end;
+
+function TTable.ColumnCount: LongInt;
+begin
+  ColumnCount := Length(FCols);
+end;
+
+function TTable.CellAt(row, col: LongInt): String;
+begin
+  CellAt := '';
+  if (row < 0) or (row > High(FRows)) then exit;
+  if (col < 0) or (col > High(FRows[row].Cells)) then exit;
+  CellAt := FRows[row].Cells[col];
+end;
+
+procedure TTable.SetRowTag(id, tag: LongInt);
+var
+  i: LongInt;
+begin
+  for i := 0 to High(FRows) do
+    if FRows[i].Id = id then begin FRows[i].Tag := tag; exit; end;
+end;
+
+function TTable.RowTag(id: LongInt): LongInt;
+var
+  i: LongInt;
+begin
+  RowTag := 0;
+  for i := 0 to High(FRows) do
+    if FRows[i].Id = id then exit(FRows[i].Tag);
+end;
+
+function TTable.SelIndex: LongInt;
+var
+  i: LongInt;
+begin
+  SelIndex := -1;
+  if FSelId < 0 then exit;
+  for i := 0 to High(FRows) do
+    if FRows[i].Id = FSelId then exit(i);
+end;
+
+procedure TTable.ComputeCols(w: LongInt);
+var
+  c, totFixed, totGrow, extra, give, x: LongInt;
+begin
+  SetLength(FColX, Length(FCols) + 1);
+  totFixed := 0; totGrow := 0;
+  for c := 0 to High(FCols) do begin
+    Inc(totFixed, FCols[c].Width);
+    Inc(totGrow, FCols[c].Grow);
+  end;
+  extra := w - totFixed;
+  if extra < 0 then extra := 0;
+  x := 0;
+  FColX[0] := 0;
+  for c := 0 to High(FCols) do begin
+    give := 0;
+    if (totGrow > 0) and (FCols[c].Grow > 0) then
+      give := (extra * FCols[c].Grow) div totGrow;
+    Inc(x, FCols[c].Width + give);
+    FColX[c + 1] := x;
+  end;
+  { let the last column take any rounding slack so the edges reach w }
+  if (Length(FCols) > 0) and (totGrow > 0) and (FColX[High(FColX)] < w) then
+    FColX[High(FColX)] := w;
+  FLastW := w;
+end;
+
+function TTable.ContentExtent(cv: TCanvas): LongInt;
+begin
+  FRowH := cv.TextHeight + 4;
+  if FRowH < 8 then FRowH := 16;
+  ContentExtent := Length(FRows) * FRowH;
+end;
+
+procedure TTable.LayoutContent(const vp: TRect; cv: TCanvas);
+begin
+  ComputeCols(RectW(vp));
+end;
+
+function TTable.HeaderExtent: LongInt;
+begin
+  HeaderExtent := FHeaderH;
+end;
+
+function TTable.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+procedure TTable.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawField(cv, AbsRect, FEnabled and IsFocused);
+end;
+
+procedure TTable.PaintHeader(cv: TCanvas; theme: TTheme; const hr: TRect);
+var
+  c: LongInt;
+  cell: TRect;
+begin
+  if Length(FColX) <> Length(FCols) + 1 then ComputeCols(RectW(hr));
+  for c := 0 to High(FCols) do begin
+    cell := Rect(hr.Left + FColX[c], hr.Top, hr.Left + FColX[c + 1], hr.Bottom);
+    theme.DrawHeaderCell(cv, cell, FCols[c].Title, c = FSortCol, FSortAsc);
+  end;
+end;
+
+procedure TTable.PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect);
+var
+  i, c, rowY, th, cellL, cellR, tx, tw: LongInt;
+  sel: LongInt;
+  txt: String;
+  ink: TColor;
+begin
+  th := cv.TextHeight;
+  if th <= 0 then th := 12;
+  sel := SelIndex;
+  for i := 0 to High(FRows) do begin
+    rowY := vp.Top - FScrollY + i * FRowH;
+    if rowY + FRowH < vp.Top then continue;
+    if rowY > vp.Bottom then break;
+    if i = sel then begin
+      cv.FillRect(Rect(vp.Left, rowY, vp.Right, rowY + FRowH), clBlack);
+      ink := clWhite;
+    end else
+      ink := clBlack;
+    for c := 0 to High(FCols) do begin
+      if c > High(FRows[i].Cells) then break;
+      txt := FRows[i].Cells[c];
+      cellL := vp.Left + FColX[c];
+      cellR := vp.Left + FColX[c + 1];
+      tw := cv.TextWidth(txt);
+      case FCols[c].Align of
+        caRight:  tx := cellR - TablePad - tw;
+        caCenter: tx := cellL + (cellR - cellL - tw) div 2;
+      else
+        tx := cellL + TablePad;
+      end;
+      cv.DrawText(tx, rowY + (FRowH - th) div 2, txt, ink);
+    end;
+  end;
+end;
+
+procedure TTable.EnsureSelectedVisible;
+var
+  idx, rowTop, bodyH: LongInt;
+begin
+  idx := SelIndex;
+  if idx < 0 then exit;
+  rowTop := idx * FRowH;
+  bodyH := RectH(AbsRect) - FHeaderH;
+  if rowTop < FScrollY then ScrollTo(rowTop)
+  else if rowTop + FRowH > FScrollY + bodyH then ScrollTo(rowTop + FRowH - bodyH);
+end;
+
+procedure TTable.SelectId(id: LongInt);
+begin
+  if id <> FSelId then begin
+    FSelId := id;
+    EnsureSelectedVisible;
+    if Assigned(OnSelect) then OnSelect(Self);
+  end;
+end;
+
+procedure TTable.Activate;
+begin
+  if (FSelId >= 0) and Assigned(OnActivate) then OnActivate(Self);
+end;
+
+procedure TTable.SortBy(col: LongInt);
+var
+  i, j: LongInt;
+  key: TTableRow;
+
+  function Less(const a, b: TTableRow): Boolean;
+  var
+    sa, sb: String;
+    na, nb: Double;
+    cmp: LongInt;
+  begin
+    sa := ''; sb := '';
+    if col <= High(a.Cells) then sa := a.Cells[col];
+    if col <= High(b.Cells) then sb := b.Cells[col];
+    if FCols[col].Numeric then begin
+      na := StrToFloatDef(sa, 0);
+      nb := StrToFloatDef(sb, 0);
+      if na < nb then cmp := -1 else if na > nb then cmp := 1 else cmp := 0;
+    end else
+      cmp := CompareText(sa, sb);
+    if FSortAsc then Less := cmp < 0 else Less := cmp > 0;
+  end;
+
+begin
+  if (col < 0) or (col > High(FCols)) then exit;
+  if col = FSortCol then FSortAsc := not FSortAsc
+  else begin FSortCol := col; FSortAsc := True; end;
+  { insertion sort: stable, so equal keys keep their prior order }
+  for i := 1 to High(FRows) do begin
+    key := FRows[i];
+    j := i - 1;
+    while (j >= 0) and Less(key, FRows[j]) do begin
+      FRows[j + 1] := FRows[j];
+      Dec(j);
+    end;
+    FRows[j + 1] := key;
+  end;
+end;
+
+procedure TTable.OnMouseDown(var e: TUIEvent);
+var
+  ar: TRect;
+  localX, c, row: LongInt;
+begin
+  if not FEnabled then exit;
+  ar := AbsRect;
+  if e.Pos.Y < ar.Top + FHeaderH then begin
+    { a header click sorts by the column under the pointer }
+    localX := e.Pos.X - ar.Left;
+    for c := 0 to High(FCols) do
+      if (localX >= FColX[c]) and (localX < FColX[c + 1]) then begin
+        SortBy(c);
+        EnsureSelectedVisible;
+        exit;
+      end;
+    exit;
+  end;
+  row := (e.Pos.Y - (ar.Top + FHeaderH) + FScrollY) div FRowH;
+  if (row < 0) or (row > High(FRows)) then exit;
+  if row = SelIndex then Activate
+  else SelectId(FRows[row].Id);
+end;
+
+procedure TTable.OnKeyDown(var e: TUIEvent);
+var
+  idx: LongInt;
+begin
+  if not FEnabled then exit;
+  idx := SelIndex;
+  case e.Key of
+    UIKeyArrowUp:
+      begin
+        if idx > 0 then SelectId(FRows[idx - 1].Id);
+        e.Handled := True;
+      end;
+    UIKeyArrowDown:
+      begin
+        if (idx >= 0) and (idx < High(FRows)) then SelectId(FRows[idx + 1].Id);
+        e.Handled := True;
+      end;
+    UIKeyReturn:
+      begin Activate; e.Handled := True; end;
   end;
 end;
 

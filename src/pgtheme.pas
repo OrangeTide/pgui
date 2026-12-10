@@ -103,6 +103,11 @@ type
                        selected: Boolean); virtual; abstract;
     { an etched frame with a caption set into the top edge }
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); virtual; abstract;
+    {** draw a table column header cell: a raised grey cell with the caption and,
+      when the table is sorted on this column, a small triangle (up for ascending,
+      down for descending) at the right. }
+    procedure DrawHeaderCell(cv: TCanvas; const r: TRect; const caption: String;
+                             sorted, asc: Boolean); virtual; abstract;
     { a text field's box: a white well with a frame, heavier when focused }
     procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); virtual; abstract;
     { a checkbox box, filled when checked }
@@ -160,6 +165,8 @@ type
                        const g: TIconGlyph; scale: LongInt;
                        selected: Boolean); override;
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); override;
+    procedure DrawHeaderCell(cv: TCanvas; const r: TRect; const caption: String;
+                             sorted, asc: Boolean); override;
     procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); override;
     procedure DrawCheckBox(cv: TCanvas; const r: TRect; checked: Boolean); override;
     procedure DrawRadio(cv: TCanvas; const r: TRect; selected: Boolean); override;
@@ -459,6 +466,30 @@ begin
     { clear the frame's top line behind the caption, then draw it }
     cv.FillRect(Rect(r.Left + 8, midY, r.Left + 12 + tw, midY + 1), clWhite);
     cv.DrawText(r.Left + 10, r.Top, caption, clBlack);
+  end;
+end;
+
+procedure TSystem7Theme.DrawHeaderCell(cv: TCanvas; const r: TRect;
+  const caption: String; sorted, asc: Boolean);
+var
+  th, ty, i, cx, cy: LongInt;
+begin
+  cv.FillRect(r, clLtGray);
+  { a light top-left, dark bottom-right, so the cell reads as slightly raised }
+  cv.HLine(r.Left, r.Right, r.Top, clWhite);
+  cv.HLine(r.Left, r.Right, r.Bottom - 1, clDkGray);
+  cv.VLine(r.Right - 1, r.Top, r.Bottom, clDkGray);
+  th := cv.TextHeight;
+  if th <= 0 then th := 12;
+  ty := r.Top + (RectH(r) - th) div 2;
+  cv.DrawText(r.Left + 4, ty, caption, clBlack);
+  if sorted then begin
+    { a small 5-wide triangle at the right, pointing up for ascending }
+    cx := r.Right - 11;
+    cy := r.Top + (RectH(r) - 3) div 2;
+    for i := 0 to 2 do
+      if asc then cv.HLine(cx + i, cx + 5 - i, cy + i, clBlack)
+      else cv.HLine(cx + i, cx + 5 - i, cy + 2 - i, clBlack);
   end;
 end;
 

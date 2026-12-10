@@ -247,6 +247,17 @@ Core, no SDL, no OS:
   dark tone, and a selected cell swaps the tones so the body darkens, the System 7
   look. `DrawIcon` paints a glyph alone; both scale a small glyph up by an integer.
 
+  `TTable` is a model-driven table on the scroll area. `AddColumn` gives a column
+  a fixed width, a grow share of the leftover width, an alignment, and a
+  numeric-sort flag; `AddRow` adds a row of cell strings and returns a stable Id. A
+  click on a header sorts by that column and clicking it again reverses the order,
+  numeric or by text per the column. Selection is tracked by a row's stable Id, so
+  it follows the row across a sort rather than staying on an index. The header sits
+  in a fixed band the scroll area now reserves: `TScrollArea` grew a `HeaderExtent`
+  and a `PaintHeader` hook, zero by default, so the body scrolls under a frozen
+  header without the table reimplementing the scroll machinery. The same hook will
+  serve the tree and any later header.
+
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
   game GUI this toolkit grows out
