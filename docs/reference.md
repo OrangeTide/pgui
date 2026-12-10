@@ -303,8 +303,11 @@ and other settings.
 
 - `TPgConfig` - `Create`, `CreateFromFile(path)`, `LoadFile(path)`,
   `Get(section, subsection, key, default)`, `GetFallback(...)`,
-  `GetValues(...)`, `Subsections(section)`, `GetPath(...)`, `ConfigDir`, `Loaded`.
-- `PgExpandPath(p)`, `PgConfigDir`, `PgConfigFile`.
+  `GetApp(app, key, default)` (a `[pgui]` setting with a per-app `[pgui "app"]`
+  override), `GetValues(...)`, `Subsections(section)`, `GetPath(...)`, `ConfigDir`,
+  `Loaded`.
+- `PgExpandPath(p)`, `PgConfigDir`, `PgConfigFile`, `PgAppName(explicit)` (the app
+  identity for `GetApp`: the explicit name, else the executable base name).
 
 ## pgtextedit
 

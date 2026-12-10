@@ -455,16 +455,29 @@ Config lives at `$XDG_CONFIG_HOME/pgui/config` (default
 `~/.config/pgui/config`). It is optional. Every lookup returns its default when
 the file or key is absent.
 
-The settings PGUI itself reads at startup, in the `[pgui]` section:
+The settings PGUI itself reads at startup, in the `[pgui]` section: `menubar`
+(`frame`, `top`, or `auto`) and `theme`.
+
+A program overrides those for itself in a `[pgui "app"]` subsection, where `app`
+is its identity (the explicit name a program passes, else the executable's base
+name, from `PgAppName`). The resolution is subsection first, then the general
+section, then the default: `GetApp(app, key, default)` reads `[pgui "app"]`, falls
+to `[pgui]`, then returns the default. So a user keeps common settings in `[pgui]`
+and tweaks one app without copying the rest. Subsection names match exactly, as in
+git, so the name's case matters.
 
 ```
 [pgui]
     menubar = frame      ; frame | top | auto
     theme   = system7
+
+[pgui "editor"]
+    menubar = top        ; the editor alone gets the top bar
 ```
 
-`TBD`: whether per-application or per-window subsections override `[pgui]`, and
-the full key list, settle as the shell grows.
+The key list is `menubar` and `theme` for now, and grows with the shell. A
+per-window subsection is not a separate scheme: a window-specific setting, if one
+is ever needed, would be another subsection under the same resolution.
 
 ## Install Modes
 
@@ -584,8 +597,4 @@ now.
 
 ## Open Questions
 
-- **Config subsections.** Resolved: a `[pgui "app"]` subsection overrides
-  `[pgui]`, so a user keeps common settings general and tweaks one app. The reader
-  already does the fallback; Arc 14 wires the shell to use it with an app
-  identity, and settles the key list there.
 - **Build flags.** The backend-select define and the Make target names.
