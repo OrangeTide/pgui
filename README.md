@@ -184,6 +184,9 @@ Models and composites (`pgtextedit`, `pgmenu`, `pgfs`, `pgicons`, `pgfinder`,
 
 PGUI works and is tested: every widget has a headless logic test and a rendered
 screenshot check, all wired into `make check`. It is young, so expect rough edges.
+It runs on Linux/X11 and on Windows: the Windows build cross-compiles with FPC and
+is tested under Wine (`make wine-check`), though the Finder and file dialog are not
+Windows-ready yet (the filesystem model is Unix-shaped). macOS is deferred.
 Known limits: the SDL3 backend is the only one shipped (an embedded backend is
 planned behind the same seam), there is no horizontal scrolling in the text views,
 and the theme is System 7 only. The API may still shift.

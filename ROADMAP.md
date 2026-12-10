@@ -177,20 +177,30 @@ which was never built.
 ## Arc 11 - Windows port
 
 PGUI builds and runs on Windows, tested under Wine so the suite needs no Windows
-host. macOS stays deferred (see DESIGN.md Non-Goals).
+host. macOS stays deferred (see DESIGN.md Non-Goals). M11.1 through M11.4 are done;
+the filesystem composites (M11.5) are the remaining follow-up.
 
-- M11.1 Cross-build to Windows with FPC (`-Twin64 -Px86_64`) and the win64
-  cross-RTL, linking SDL3's Windows build and shipping `SDL3.dll` beside the
-  binary. Settle how the SDL3 Windows dependency is supplied (the MinGW devel
-  package or a built DLL).
-- M11.2 Font discovery on Windows. `pgfontfind` gains a Windows branch (the system
-  font directory, then the bundled asset), since fontconfig and the Unix paths are
+- M11.1 (done) Cross-build to Win64 with FPC's own backend and the installed win64
+  RTL. SDL3 links by import (no import library); `SDL3.dll` is fetched from the SDL
+  release at build time and never committed.
+- M11.2 (done) Font discovery on Windows. `pgfontfind` gained a Windows branch (the
+  system Fonts directory, then the bundled asset); fontconfig and the Unix paths are
   Linux-only. `PGUI_FONT` still overrides.
-- M11.3 Run the suite under Wine. A `wine-check` target runs the headless shots
-  and the logic tests on the cross-built binaries through Wine, plus a CI job.
-- M11.4 Smoke the client-side chrome under Wine: confirm the borderless window,
-  drag-move, and resize behave through `SDL_SetWindowHitTest`, or record what Wine
-  cannot drive (as the Linux check already records what a synthetic pointer cannot).
+- M11.3 (done) Run the suite under Wine. `make wine-check` cross-builds the logic
+  tests, the SDL3 binding, and the GUI render tests, and runs them under Wine (the
+  render tests under Xvfb with the software renderer, which reads back where the D3D
+  path does not). FreeType is built static for Win64 with mingw; the glue links the
+  same way as the native build. A CI `wine` job runs it.
+- M11.4 (done) The chrome renders under Wine: `hostwin --shot` draws the System 7
+  frame and FreeType text through the cross-built stack, confirmed from the shot.
+  The OS-driven drag-move and resize path (`SDL_SetWindowHitTest`) is not exercised
+  by the headless shot, the same limit the Linux check records for a synthetic
+  pointer.
+- M11.5 Windows filesystem support, so the Finder and file dialog work on Windows.
+  The `pgfs` model is Unix-shaped: one `/` root, native-separator path joins, and no
+  drive letters. Windows needs drive roots (a `Computer` view of `C:\`, `D:\`), the
+  right separators, and the finder and filedlg tests made path-neutral. They are
+  left out of the Windows render set until then.
 
 Independent of Arc 9; needs only the native backend (Arcs 1 through 8).
 

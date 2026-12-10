@@ -49,3 +49,8 @@ tagged, these entries move under it with the date.
   index, and three graded example programs (`counter`, `form`, `browser`).
 - Project infrastructure: a CI workflow running `make check`, `CONTRIBUTING.md`,
   and a tracked `commit-msg` hook installed with `make hooks`.
+- A Windows port: FPC cross-compiles to Win64 and the suite runs under Wine
+  (`make wine-check`), with the SDL3 binding, Windows font discovery, and the
+  System 7 chrome and widgets rendering through SDL3 and a Win64 FreeType. The
+  Finder and file dialog are not yet Windows-ready (the filesystem model is
+  Unix-shaped). macOS stays deferred.
