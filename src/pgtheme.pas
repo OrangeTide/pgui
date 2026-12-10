@@ -77,6 +77,12 @@ type
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); virtual; abstract;
     { a text field's box: a white well with a frame, heavier when focused }
     procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); virtual; abstract;
+    { a checkbox box, filled when checked }
+    procedure DrawCheckBox(cv: TCanvas; const r: TRect; checked: Boolean); virtual; abstract;
+    { a radio button, with a centre mark when selected }
+    procedure DrawRadio(cv: TCanvas; const r: TRect; selected: Boolean); virtual; abstract;
+    { an up and a down arrow box filling r, split across the middle }
+    procedure DrawStepper(cv: TCanvas; const r: TRect; upHot, dnHot: Boolean); virtual; abstract;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); virtual; abstract;
     { a slider: a groove along r with a knob at the value position }
     procedure DrawSlider(cv: TCanvas; const r, knob: TRect); virtual; abstract;
@@ -117,6 +123,9 @@ type
     procedure DrawPanel(cv: TCanvas; const r: TRect); override;
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); override;
     procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); override;
+    procedure DrawCheckBox(cv: TCanvas; const r: TRect; checked: Boolean); override;
+    procedure DrawRadio(cv: TCanvas; const r: TRect; selected: Boolean); override;
+    procedure DrawStepper(cv: TCanvas; const r: TRect; upHot, dnHot: Boolean); override;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); override;
     procedure DrawSlider(cv: TCanvas; const r, knob: TRect); override;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); override;
@@ -373,6 +382,61 @@ begin
   cv.FrameRect(r, clBlack);
   { a focused field doubles its frame inward, the keyboard-focus cue }
   if focused then cv.FrameRect(Inset(r, 1), clBlack);
+end;
+
+procedure TSystem7Theme.DrawCheckBox(cv: TCanvas; const r: TRect; checked: Boolean);
+begin
+  cv.FillRect(r, clWhite);
+  cv.FrameRect(r, clBlack);
+  if checked then cv.FillRect(Inset(r, 3), clBlack);
+end;
+
+procedure TSystem7Theme.DrawRadio(cv: TCanvas; const r: TRect; selected: Boolean);
+var
+  cx, cy, rad, y, half: LongInt;
+begin
+  { a round-ish button: a framed box with the corners trimmed, a dot when on }
+  cx := (r.Left + r.Right) div 2;
+  cy := (r.Top + r.Bottom) div 2;
+  rad := RectW(r) div 2;
+  cv.FillRect(r, clWhite);
+  for y := r.Top to r.Bottom - 1 do begin
+    half := rad;
+    if (y = r.Top) or (y = r.Bottom - 1) then half := rad - 2
+    else if (y = r.Top + 1) or (y = r.Bottom - 2) then half := rad - 1;
+    cv.HLine(cx - half, cx + half - 1, y, clBlack);
+  end;
+  cv.FillRect(Inset(r, 2), clWhite);
+  if selected then cv.FillRect(Inset(r, 4), clBlack);
+end;
+
+procedure TSystem7Theme.DrawStepper(cv: TCanvas; const r: TRect; upHot, dnHot: Boolean);
+var
+  mid, cx: LongInt;
+  up, dn: TRect;
+
+  procedure Arrow(const box: TRect; pointUp: Boolean);
+  var
+    yc, k, j: LongInt;
+  begin
+    yc := (box.Top + box.Bottom) div 2;
+    for j := 0 to 3 do begin
+      if pointUp then k := 3 - j else k := j;
+      cv.HLine(cx - k, cx + k, yc - 2 + j, clBlack);
+    end;
+  end;
+
+begin
+  mid := (r.Top + r.Bottom) div 2;
+  cx := (r.Left + r.Right) div 2;
+  up := Rect(r.Left, r.Top, r.Right, mid);
+  dn := Rect(r.Left, mid, r.Right, r.Bottom);
+  if upHot then cv.FillRect(up, clLtGray) else cv.FillRect(up, clWhite);
+  if dnHot then cv.FillRect(dn, clLtGray) else cv.FillRect(dn, clWhite);
+  cv.FrameRect(up, clBlack);
+  cv.FrameRect(dn, clBlack);
+  Arrow(up, True);
+  Arrow(dn, False);
 end;
 
 procedure TSystem7Theme.DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean);

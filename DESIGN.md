@@ -201,7 +201,11 @@ Core, no SDL, no OS:
   a foreground and background. Editing shifts and clips the runs so a style stays
   on its text, and undo restores them. The text area renders a line split by run,
   drawing bold as a double strike and underline and strike as rules, with the
-  selection inverting over the top.
+  selection inverting over the top. `TCheckBox`, `TRadioGroup`, and `TSpinner` are
+  the form controls: a captioned box that toggles on a click or Space; a vertical
+  set of radio buttons where a click or the arrow keys move the one selection; and
+  a number box whose arrows and the Up and Down keys step a clamped value. Each
+  takes focus and fires `OnChange`.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the

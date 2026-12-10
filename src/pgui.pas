@@ -25,7 +25,7 @@ unit pgui;
 interface
 
 uses
-  pgcanvas, pgtheme, pgmenu, pgtextedit;
+  SysUtils, pgcanvas, pgtheme, pgmenu, pgtextedit;
 
 type
   TUIEventKind = (
@@ -495,6 +495,68 @@ type
   TInputLine = class(TTextField)
   public
     constructor Create(AParent: TWidget; ATheme: TTheme; l, t, w, h: LongInt);
+  end;
+
+  {** A checkbox with a caption. A click or Space toggles it and fires OnChange. }
+  TCheckBox = class(TWidget)
+  private
+    FTheme:   TTheme;
+    FChecked: Boolean;
+    procedure SetChecked(v: Boolean);
+  public
+    Caption:  String;
+    OnChange: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme; const ACaption: String; l, t: LongInt);
+    function AcceptsFocus: Boolean; override;
+    function Measure(cv: TCanvas): TPoint; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseUp(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    property Checked: Boolean read FChecked write SetChecked;
+  end;
+
+  {** A vertical group of radio buttons, one selected at a time. A click or the
+    arrow keys move the selection and fire OnChange. }
+  TRadioGroup = class(TWidget)
+  private
+    FTheme:    TTheme;
+    FItems:    array of String;
+    FSelected: LongInt;
+    procedure SetSelected(v: LongInt);
+  public
+    OnChange: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme; l, t: LongInt);
+    procedure AddItem(const s: String);
+    function Count: LongInt;
+    function ItemText(i: LongInt): String;
+    function AcceptsFocus: Boolean; override;
+    function Measure(cv: TCanvas): TPoint; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    property Selected: LongInt read FSelected write SetSelected;
+  end;
+
+  {** A number box with up and down arrows. A click on an arrow or the Up and Down
+    keys step the value by Step, clamped to the range, and fire OnChange. }
+  TSpinner = class(TWidget)
+  private
+    FTheme: TTheme;
+    FMin, FMax, FStep, FValue: LongInt;
+    procedure SetValue(v: LongInt);
+    function StepperRect: TRect;
+  public
+    OnChange: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme; l, t, w, h: LongInt);
+    procedure SetRange(amin, amax: LongInt);
+    function AcceptsFocus: Boolean; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    property Min:   LongInt read FMin;
+    property Max:   LongInt read FMax;
+    property Value: LongInt read FValue write SetValue;
+    property Step:  LongInt read FStep write FStep;
   end;
 
   TPopupMenu = class;
@@ -1998,6 +2060,234 @@ constructor TInputLine.Create(AParent: TWidget; ATheme: TTheme; l, t, w, h: Long
 begin
   inherited Create(AParent, ATheme, l, t, w, h);
   FInputLine := True;
+end;
+
+{ ---- TCheckBox ---- }
+
+const
+  CheckBoxBox = 13;   { the tick box size }
+
+constructor TCheckBox.Create(AParent: TWidget; ATheme: TTheme; const ACaption: String; l, t: LongInt);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  Caption := ACaption;
+  FChecked := False;
+  SetBounds(l, t, l + 120, t + 16);
+  FMinH := 16;
+end;
+
+function TCheckBox.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+procedure TCheckBox.SetChecked(v: Boolean);
+begin
+  if v <> FChecked then begin
+    FChecked := v;
+    if Assigned(OnChange) then OnChange(Self);
+  end;
+end;
+
+function TCheckBox.Measure(cv: TCanvas): TPoint;
+begin
+  Measure := Pt(CheckBoxBox + 6 + cv.TextWidth(Caption), 16);
+end;
+
+procedure TCheckBox.Draw(cv: TCanvas; theme: TTheme);
+var
+  r: TRect;
+begin
+  r := AbsRect;
+  theme.DrawCheckBox(cv, Rect(r.Left, r.Top + 1, r.Left + CheckBoxBox, r.Top + 1 + CheckBoxBox), FChecked);
+  cv.DrawText(r.Left + CheckBoxBox + 6, r.Top + 1, Caption, clBlack);
+  if FEnabled and IsFocused then theme.DrawFocusRing(cv, r);
+end;
+
+procedure TCheckBox.OnMouseUp(var e: TUIEvent);
+begin
+  if FEnabled and PtInRect(AbsRect, e.Pos) then SetChecked(not FChecked);
+end;
+
+procedure TCheckBox.OnKeyDown(var e: TUIEvent);
+begin
+  if FEnabled and (e.Key = UIKeySpace) then begin
+    SetChecked(not FChecked);
+    e.Handled := True;
+  end;
+end;
+
+{ ---- TRadioGroup ---- }
+
+const
+  RadioRow = 18;   { height of one option row }
+  RadioBox = 13;
+
+constructor TRadioGroup.Create(AParent: TWidget; ATheme: TTheme; l, t: LongInt);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FSelected := -1;
+  SetBounds(l, t, l + 120, t + RadioRow);
+end;
+
+procedure TRadioGroup.AddItem(const s: String);
+begin
+  SetLength(FItems, Length(FItems) + 1);
+  FItems[High(FItems)] := s;
+  if FSelected < 0 then FSelected := 0;
+end;
+
+function TRadioGroup.Count: LongInt;
+begin
+  Count := Length(FItems);
+end;
+
+function TRadioGroup.ItemText(i: LongInt): String;
+begin
+  if (i >= 0) and (i <= High(FItems)) then ItemText := FItems[i] else ItemText := '';
+end;
+
+function TRadioGroup.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+procedure TRadioGroup.SetSelected(v: LongInt);
+begin
+  if v < 0 then v := 0;
+  if v > High(FItems) then v := High(FItems);
+  if v <> FSelected then begin
+    FSelected := v;
+    if Assigned(OnChange) then OnChange(Self);
+  end;
+end;
+
+function TRadioGroup.Measure(cv: TCanvas): TPoint;
+var
+  i, w, tw: LongInt;
+begin
+  w := 0;
+  for i := 0 to High(FItems) do begin
+    tw := cv.TextWidth(FItems[i]);
+    if tw > w then w := tw;
+  end;
+  Measure := Pt(RadioBox + 6 + w, RadioRow * Length(FItems));
+end;
+
+procedure TRadioGroup.Draw(cv: TCanvas; theme: TTheme);
+var
+  r, br: TRect;
+  i, y: LongInt;
+begin
+  r := AbsRect;
+  for i := 0 to High(FItems) do begin
+    y := r.Top + i * RadioRow;
+    br := Rect(r.Left, y + 2, r.Left + RadioBox, y + 2 + RadioBox);
+    theme.DrawRadio(cv, br, i = FSelected);
+    cv.DrawText(r.Left + RadioBox + 6, y + 2, FItems[i], clBlack);
+  end;
+  if FEnabled and IsFocused then theme.DrawFocusRing(cv, r);
+end;
+
+procedure TRadioGroup.OnMouseDown(var e: TUIEvent);
+var
+  idx: LongInt;
+begin
+  if not FEnabled then exit;
+  idx := (e.Pos.Y - AbsRect.Top) div RadioRow;
+  if (idx >= 0) and (idx <= High(FItems)) then SetSelected(idx);
+end;
+
+procedure TRadioGroup.OnKeyDown(var e: TUIEvent);
+begin
+  if not FEnabled then exit;
+  case e.Key of
+    UIKeyArrowUp, UIKeyArrowLeft:   begin SetSelected(FSelected - 1); e.Handled := True; end;
+    UIKeyArrowDown, UIKeyArrowRight: begin SetSelected(FSelected + 1); e.Handled := True; end;
+  end;
+end;
+
+{ ---- TSpinner ---- }
+
+const
+  SpinArrowW = 14;   { width of the arrow column }
+
+constructor TSpinner.Create(AParent: TWidget; ATheme: TTheme; l, t, w, h: LongInt);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FMin := 0;
+  FMax := 100;
+  FStep := 1;
+  FValue := 0;
+  SetBounds(l, t, l + w, t + h);
+  FMinH := h;
+end;
+
+function TSpinner.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+procedure TSpinner.SetRange(amin, amax: LongInt);
+begin
+  if amax < amin then amax := amin;
+  FMin := amin;
+  FMax := amax;
+  if FValue < FMin then FValue := FMin;
+  if FValue > FMax then FValue := FMax;
+end;
+
+procedure TSpinner.SetValue(v: LongInt);
+begin
+  if v < FMin then v := FMin;
+  if v > FMax then v := FMax;
+  if v <> FValue then begin
+    FValue := v;
+    if Assigned(OnChange) then OnChange(Self);
+  end;
+end;
+
+function TSpinner.StepperRect: TRect;
+var
+  r: TRect;
+begin
+  r := AbsRect;
+  StepperRect := Rect(r.Right - SpinArrowW, r.Top, r.Right, r.Bottom);
+end;
+
+procedure TSpinner.Draw(cv: TCanvas; theme: TTheme);
+var
+  r, fr: TRect;
+begin
+  r := AbsRect;
+  fr := Rect(r.Left, r.Top, r.Right - SpinArrowW, r.Bottom);
+  theme.DrawField(cv, fr, FEnabled and IsFocused);
+  cv.DrawText(fr.Left + 5, fr.Top + (RectH(fr) - cv.TextHeight) div 2, IntToStr(FValue), clBlack);
+  theme.DrawStepper(cv, StepperRect, False, False);
+end;
+
+procedure TSpinner.OnMouseDown(var e: TUIEvent);
+var
+  sr: TRect;
+begin
+  if not FEnabled then exit;
+  sr := StepperRect;
+  if PtInRect(sr, e.Pos) then begin
+    if e.Pos.Y < (sr.Top + sr.Bottom) div 2 then SetValue(FValue + FStep)
+    else SetValue(FValue - FStep);
+  end;
+end;
+
+procedure TSpinner.OnKeyDown(var e: TUIEvent);
+begin
+  if not FEnabled then exit;
+  case e.Key of
+    UIKeyArrowUp:   begin SetValue(FValue + FStep); e.Handled := True; end;
+    UIKeyArrowDown: begin SetValue(FValue - FStep); e.Handled := True; end;
+  end;
 end;
 
 { ---- TWindow ---- }
