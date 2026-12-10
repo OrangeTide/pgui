@@ -470,6 +470,12 @@ Window host seam:
 - `pghost` -- abstract `TWindowHost` and the event types it reports.
 - `pghostsdl` -- native backend over SDL3.
 - `pghostembed` -- embedded backend, PGUI's own window manager.
+- `pginput` -- feeding input from any engine. Maps an ASCII character or a
+  GLFW/raylib key code to the USB HID usage id the seam names, and gives
+  constructors for the TPgEvent records a caller feeds. Names no engine.
+- `pgembed` -- the embedding facade. `TEmbeddedUI` bundles the embedded host and
+  the shell so one engine frame is Feed, Pump, Paint, without reaching into
+  `TApp` or host internals.
 
 Shell:
 
