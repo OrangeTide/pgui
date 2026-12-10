@@ -2,13 +2,25 @@
 
 # PGUI build. FreePascal for the toolkit, SDL3 for the native backend, and a
 # small C glue (compiled with CC) for the FreeType font rasterizer.
-# The backend-select flag and install targets are TBD; see DESIGN.md.
+# The backend-select flag is TBD; see DESIGN.md.
 
 FPC      ?= fpc
 CC       ?= cc
 SRCDIR   := src
 CSRCDIR  := csrc
 BUILDDIR := build
+
+# The version. version.mk holds the authoritative number; the git tag refines it.
+# A tagged clean tree reports the bare number; any other tree gets a -dev suffix
+# naming the commit; a tree with no git falls back to the bare number.
+include version.mk
+GIT_DESC := $(shell git describe --tags --dirty --match 'v$(PGUI_VERSION)' 2>/dev/null)
+ifeq ($(GIT_DESC),)
+GIT_SUFFIX := $(shell git describe --always --dirty 2>/dev/null | sed 's/^/-dev-g/')
+else
+GIT_SUFFIX := $(patsubst v$(PGUI_VERSION)%,%,$(GIT_DESC))
+endif
+VERSION := $(PGUI_VERSION)$(GIT_SUFFIX)
 
 # Install location. Override for a user install: make install PREFIX=$(HOME)/.local
 # DESTDIR stages the install tree for packaging. The baked-in prefix a consumer
@@ -33,7 +45,31 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples hooks install uninstall clean
+        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples hooks version release-check install uninstall clean
+
+# Print the resolved version string (the bare number, or a -dev build).
+version:
+	@echo $(VERSION)
+
+# Guard a release: version.mk, the git tag, docs, and the tree must agree.
+release-check:
+	@v=$(PGUI_VERSION); \
+	if ! git rev-parse --verify --quiet "refs/tags/v$$v" >/dev/null; then \
+	    echo "release-check: no tag v$$v (version.mk says $$v)" >&2; exit 1; \
+	fi; \
+	if [ "$$(git rev-parse "v$$v^{commit}")" != "$$(git rev-parse HEAD)" ]; then \
+	    echo "release-check: tag v$$v is not at HEAD" >&2; exit 1; \
+	fi; \
+	if [ -n "$$(git status --porcelain)" ]; then \
+	    echo "release-check: working tree is dirty" >&2; exit 1; \
+	fi; \
+	if ! grep -q "$$v" docs/pgui.3; then \
+	    echo "release-check: docs/pgui.3 does not mention $$v" >&2; exit 1; \
+	fi; \
+	if ! grep -q "$$v" README.md; then \
+	    echo "release-check: README.md does not mention $$v" >&2; exit 1; \
+	fi; \
+	echo "release-check: v$$v ok"
 
 # Point git at the tracked hooks so the commit-message checks run locally.
 hooks:
