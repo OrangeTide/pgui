@@ -347,20 +347,24 @@ Decision to record in DESIGN: the native host never opts into any of this; only
 the embedded host manages its own windows, as with the rest of `pgwm`.
 
 - M17.1 Window states in the WM. `pgwm.TWindowManager` gains a per-frame state
-  (`wsNormal`, `wsCollapsed`, `wsMaximized`, `wsMinimized`) and the moves between
-  them: collapse (the System 7 window-shade: roll the window up to its title bar
-  and back), maximize and restore (fill the surface, remembering the normal
-  bounds), and minimize and restore (drop the window out of the paint and hit set,
-  hidden). The WM learns the surface size (`SetSurface(w, h)`) so maximize has an
+  (`wsNormal`, `wsCollapsed`, `wsMaximized`, `wsIconified`) and the moves between
+  them. Collapse is the System 7 window-shade: roll the window up to its title bar
+  and back. Maximize fills the workspace and remembers the normal bounds; the
+  maximize action again restores those bounds (a toggle). Iconify turns the window
+  into an icon, hiding it from the workspace; restoring it (by clicking its icon,
+  M17.4, or by cycling focus to it, M17.2) returns it to its prior state and
+  bounds. The WM learns the surface size (`SetSurface(w, h)`) so maximize has an
   extent to fill. A collapsed window keeps its title-bar hit area but reports its
-  rolled-up height to the compositor; a minimized window reports nothing. Headless
-  tested in `tests/wm.pas`.
+  rolled-up height to the compositor; an iconified window drops out of the window
+  paint and hit set (it shows only in the icon strip). Headless tested in
+  `tests/wm.pas`.
 - M17.2 Focus distinct from z-top. The WM tracks a focused window separately from
   the topmost paint, so an always-on-top palette can sit above the focused window
   without stealing its active look. API: `Focus`/`SetFocus`, and the active or
   inactive chrome (`TWindowChrome.Active`, already present) follows focus, not the
   paint order. `CycleFocus(forward)` raises and focuses the next window, for the
-  keyboard path in M17.4.
+  keyboard path in M17.4. The cycle list includes iconified windows: cycling to one
+  restores it from its icon, so the keyboard reaches every window, hidden or not.
 - M17.3 Snap and tile on drag. During a move drag, a pointer that reaches a
   surface edge snaps the window to a half (left or right edge), a quadrant
   (corner), or the full surface (top edge), with a snap-zone threshold and a
@@ -370,13 +374,13 @@ the embedded host manages its own windows, as with the rest of `pgwm`.
   box, with new hit kinds (`phCollapse`, `phMinimize`) the hit test returns and
   both themes (`TSystem7Theme`, `TWinXpTheme`) draw. The embedded compositor
   (`pghostembed`) draws a focus ring on the focused window via the theme's
-  `DrawFocusRing`, shows minimized windows as a clickable strip of icons along a
-  surface edge (iconify) that restores on click, routes the box clicks to the WM,
+  `DrawFocusRing`, shows iconified windows as a clickable strip of icons along a
+  surface edge that restores a window on click, routes the box clicks to the WM,
   and maps a window-cycle key (Ctrl+Tab, or Cmd+backtick where that reads better)
   to `CycleFocus`. A snap preview outline follows M17.3 during a drag.
 - M17.5 Example and tests. `examples/embedded.pas` grows into a small
   window-manager playground: several windows a visitor can collapse, maximize,
-  minimize to the strip, cycle with the keyboard, and snap to the edges, under one
+  iconify to the strip, cycle with the keyboard, and snap to the edges, under one
   SDL surface, with a `--shot`. `tests/wm.pas` and `tests/embed.pas` cover the new
   states, focus, cycling, and snapping. DESIGN, `docs/reference.md`, and the
   CHANGELOG record the arc.
