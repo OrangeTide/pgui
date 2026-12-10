@@ -496,6 +496,12 @@ Canvas text layer (backend-neutral):
   backend subclasses it and supplies only `FillRect`, the clip hooks, and
   `DrawSprite` (composite an 8-bit coverage sprite tinted to one colour). So a
   new backend implements a handful of renderer calls, not a text engine.
+- `pgcanvasmem` -- `TMemCanvas`, a portable software canvas into a 32-bit RGBA
+  buffer, with no SDL and no display. It is the reference backend of the seam:
+  a game paints the GUI into the buffer and uploads it as a texture, and
+  rendered tests run headless against it. It subclasses `TFontCanvas` and
+  supplies only `FillRect`, the clip hooks, and `DrawSprite` (a software
+  source-over blend).
 
 SDL3 and canvas (native build only):
 

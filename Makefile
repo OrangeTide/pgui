@@ -45,7 +45,7 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb browse findbar items popup app menuapp examples run-themes icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas browse findbar items popup app menuapp examples run-themes icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -89,7 +89,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb browse findbar items popup app menuapp examples
+all: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas browse findbar items popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -166,6 +166,9 @@ embed: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 
 fontstb: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fontstb.pas
+
+memcanvas: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) tests/memcanvas.pas
 
 browse: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/browse.pas
@@ -394,7 +397,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb browse findbar items popup app menuapp examples
+check: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
@@ -430,6 +433,7 @@ check: version smoke config menumode fontfind menukbd focus layout scrollbar sli
 	$(BUILDDIR)/embed
 	$(BUILDDIR)/browse
 	@$(BUILDDIR)/fontstb; s=$$?; if [ $$s -eq 77 ]; then echo "fontstb: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
+	@$(BUILDDIR)/memcanvas; s=$$?; if [ $$s -eq 77 ]; then echo "memcanvas: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(BUILDDIR)/findbar
 	$(BUILDDIR)/items
 	$(BUILDDIR)/popup
