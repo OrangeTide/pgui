@@ -54,7 +54,16 @@ jobs:
             pkg-config \
             xvfb \
             fontconfig \
-            fonts-dejavu-core
+            fonts-dejavu-core \
+            libx11-dev \
+            libxext-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxfixes-dev \
+            libxrandr-dev \
+            libxrender-dev \
+            libxss-dev \
+            libxkbcommon-dev
 
       - name: Cache SDL3
         id: sdl3-cache

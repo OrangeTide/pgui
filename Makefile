@@ -33,6 +33,12 @@ BINDIR   := $(PREFIX)/bin
 MANDIR   := $(PREFIX)/share/man
 INSTALL  ?= install
 
+# Headless display for the GUI shot tests. Force a 24-bit screen: xvfb-run's
+# default depth is 8 on some systems (CI runners included), and SDL cannot open
+# a window on an 8-bit visual, so a window-creating test fails there. 24-bit
+# works everywhere.
+XVFB := xvfb-run -a -s "-screen 0 1280x1024x24"
+
 # Locate SDL3 and FreeType through pkg-config, so no machine path is baked in.
 SDL_LIBDIR := $(shell pkg-config --variable=libdir sdl3)
 FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
@@ -304,7 +310,7 @@ run-%: example-%
 THEMES := system7 winxp
 run-themes: example-gallery | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	@for t in $(THEMES); do \
-	    xvfb-run -a $(BUILDDIR)/gallery frame --theme $$t --out $(BUILDDIR)/gallery-$$t.bmp --shot >/dev/null; \
+	    $(XVFB) $(BUILDDIR)/gallery frame --theme $$t --out $(BUILDDIR)/gallery-$$t.bmp --shot >/dev/null; \
 	    convert $(BUILDDIR)/gallery-$$t.bmp docs/images/theme-$$t.png; \
 	    echo "wrote docs/images/theme-$$t.png"; \
 	done
@@ -398,7 +404,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 	done
 	@for t in $(WINGUITESTS); do \
 	  echo "== wine(gui) $$t =="; \
-	  xvfb-run -a env SDL_RENDER_DRIVER=software WINEDEBUG=-all \
+	  $(XVFB) env SDL_RENDER_DRIVER=software WINEDEBUG=-all \
 	    wine64 $(WINBUILDDIR)/$$t.exe --shot || exit 1; \
 	done
 
@@ -446,42 +452,42 @@ check: version smoke config menumode fontfind menukbd focus layout scrollbar sli
 	$(BUILDDIR)/findbar
 	$(BUILDDIR)/items
 	$(BUILDDIR)/popup
-	xvfb-run -a $(BUILDDIR)/rendertext
-	xvfb-run -a $(BUILDDIR)/hostwin --shot
-	xvfb-run -a $(BUILDDIR)/menubar frame --shot
-	xvfb-run -a $(BUILDDIR)/menubar top --shot
-	xvfb-run -a $(BUILDDIR)/widgets --shot
-	xvfb-run -a $(BUILDDIR)/winxp --shot
-	xvfb-run -a $(BUILDDIR)/panels --shot
-	xvfb-run -a $(BUILDDIR)/scroll --shot
-	xvfb-run -a $(BUILDDIR)/textfield --shot
-	xvfb-run -a $(BUILDDIR)/textarea --shot
-	xvfb-run -a $(BUILDDIR)/controls --shot
-	xvfb-run -a $(BUILDDIR)/list --shot
-	xvfb-run -a $(BUILDDIR)/combo --shot
-	xvfb-run -a $(BUILDDIR)/tabs --shot
-	xvfb-run -a $(BUILDDIR)/split --shot
-	xvfb-run -a $(BUILDDIR)/dialog --shot
-	xvfb-run -a $(BUILDDIR)/iconcell --shot
-	xvfb-run -a $(BUILDDIR)/table --shot
-	xvfb-run -a $(BUILDDIR)/tree --shot
-	xvfb-run -a $(BUILDDIR)/icons --shot
-	xvfb-run -a $(BUILDDIR)/iconview --shot
-	xvfb-run -a $(BUILDDIR)/finder --shot
-	xvfb-run -a $(BUILDDIR)/filedlg --shot
-	xvfb-run -a $(BUILDDIR)/editor --shot
-	xvfb-run -a $(BUILDDIR)/findbar --shot
-	xvfb-run -a $(BUILDDIR)/items --shot
-	xvfb-run -a $(BUILDDIR)/popup --shot
-	xvfb-run -a $(BUILDDIR)/app --shot
-	xvfb-run -a $(BUILDDIR)/menuapp frame --shot
-	xvfb-run -a $(BUILDDIR)/menuapp top --shot
-	xvfb-run -a $(BUILDDIR)/gallery frame --shot
-	xvfb-run -a $(BUILDDIR)/gallery top --shot
-	xvfb-run -a $(BUILDDIR)/embedded --shot
+	$(XVFB) $(BUILDDIR)/rendertext
+	$(XVFB) $(BUILDDIR)/hostwin --shot
+	$(XVFB) $(BUILDDIR)/menubar frame --shot
+	$(XVFB) $(BUILDDIR)/menubar top --shot
+	$(XVFB) $(BUILDDIR)/widgets --shot
+	$(XVFB) $(BUILDDIR)/winxp --shot
+	$(XVFB) $(BUILDDIR)/panels --shot
+	$(XVFB) $(BUILDDIR)/scroll --shot
+	$(XVFB) $(BUILDDIR)/textfield --shot
+	$(XVFB) $(BUILDDIR)/textarea --shot
+	$(XVFB) $(BUILDDIR)/controls --shot
+	$(XVFB) $(BUILDDIR)/list --shot
+	$(XVFB) $(BUILDDIR)/combo --shot
+	$(XVFB) $(BUILDDIR)/tabs --shot
+	$(XVFB) $(BUILDDIR)/split --shot
+	$(XVFB) $(BUILDDIR)/dialog --shot
+	$(XVFB) $(BUILDDIR)/iconcell --shot
+	$(XVFB) $(BUILDDIR)/table --shot
+	$(XVFB) $(BUILDDIR)/tree --shot
+	$(XVFB) $(BUILDDIR)/icons --shot
+	$(XVFB) $(BUILDDIR)/iconview --shot
+	$(XVFB) $(BUILDDIR)/finder --shot
+	$(XVFB) $(BUILDDIR)/filedlg --shot
+	$(XVFB) $(BUILDDIR)/editor --shot
+	$(XVFB) $(BUILDDIR)/findbar --shot
+	$(XVFB) $(BUILDDIR)/items --shot
+	$(XVFB) $(BUILDDIR)/popup --shot
+	$(XVFB) $(BUILDDIR)/app --shot
+	$(XVFB) $(BUILDDIR)/menuapp frame --shot
+	$(XVFB) $(BUILDDIR)/menuapp top --shot
+	$(XVFB) $(BUILDDIR)/gallery frame --shot
+	$(XVFB) $(BUILDDIR)/gallery top --shot
+	$(XVFB) $(BUILDDIR)/embedded --shot
 	@$(BUILDDIR)/enginedemo --shot; s=$$?; if [ $$s -eq 77 ]; then echo "enginedemo: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
-	xvfb-run -a $(BUILDDIR)/inventory --shot
-	xvfb-run -a $(BUILDDIR)/vecicons --shot
+	$(XVFB) $(BUILDDIR)/inventory --shot
+	$(XVFB) $(BUILDDIR)/vecicons --shot
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
