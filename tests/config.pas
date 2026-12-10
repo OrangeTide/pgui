@@ -125,7 +125,10 @@ begin
   Check('app name explicit', PgAppName('chosen'), 'chosen');
   Check('app name from exe', PgAppName, 'config');
 
-  { a path value expands a leading ~ to the home directory }
+{$IFDEF UNIX}
+  { a path value expands a leading ~ to the home directory. HOME is set on Unix,
+    so the expected home is exact; on Windows the home comes from the RTL with no
+    HOME env, so the ~ check is Unix-only. }
   Check('font.path expands ~',
         cfg.GetPath('font', '', 'path', ''),
         IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.fonts/ui.ttf');
@@ -136,6 +139,16 @@ begin
   Check('expand brace-wrapped VAR',
         PgExpandPath('${HOME}/y'),
         GetEnvironmentVariable('HOME') + '/y');
+{$ENDIF}
+{$IFDEF WINDOWS}
+  { $VAR expansion on Windows, against a variable the OS always sets. }
+  Check('expand $VAR (win)',
+        PgExpandPath('$WINDIR/x'),
+        GetEnvironmentVariable('WINDIR') + '/x');
+  Check('expand brace-wrapped VAR (win)',
+        PgExpandPath('${WINDIR}/y'),
+        GetEnvironmentVariable('WINDIR') + '/y');
+{$ENDIF}
 
   cfg.Free;
 

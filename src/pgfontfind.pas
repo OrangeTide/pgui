@@ -4,10 +4,12 @@ unit pgfontfind;
 {** Find a default font, so an app needs no hardcoded font path.
 
   PgFindFont returns a readable TrueType file, or an empty string when it finds
-  none. It looks in order: the PGUI_FONT environment variable, fontconfig's pick
-  for a family (via fc-match), the font vendored next to the executable or in the
-  current directory, and a short list of common system locations. No font path is
-  baked into the source; every candidate is checked at run time.
+  none. It looks in order: the PGUI_FONT environment variable, then a
+  platform-specific search, then the font vendored next to the executable or in
+  the current directory, and a short list of common system locations. On a Unix
+  system the platform step asks fontconfig (fc-match) for a family; on Windows it
+  scans the system Fonts directory. No font path is baked into the source; every
+  candidate is checked at run time.
 
   This keeps a machine's font layout out of the code and out of the build, and
   lets a program built anywhere still open a window. A caller that wants a
@@ -18,14 +20,16 @@ unit pgfontfind;
 interface
 
 {** a usable TrueType path, or '' if none is found. prefer names a fontconfig
-  family to try first (for example 'monospace'); '' means a default sans. }
+  family to try first (for example 'monospace'); '' means a default sans. On
+  Windows prefer is ignored, since there is no fontconfig. }
 function PgFindFont(const prefer: String = ''): String;
 
 implementation
 
 uses
-  SysUtils, ctypes, Unix;
+  SysUtils {$IFDEF UNIX}, ctypes, Unix{$ENDIF};
 
+{$IFDEF UNIX}
 { Read the environment through libc, so a value set in this process (not only one
   inherited at startup) is seen too. }
 function getenv(name: PChar): PChar; cdecl; external 'c' name 'getenv';
@@ -37,6 +41,13 @@ begin
   p := getenv(PChar(name));
   if p = nil then EnvVar := '' else EnvVar := String(p);
 end;
+{$ELSE}
+function EnvVar(const name: String): String;
+begin
+  { On Windows the RTL reads the live process environment. }
+  EnvVar := GetEnvironmentVariable(name);
+end;
+{$ENDIF}
 
 { Return path if it names an existing file, else ''. }
 function IfFile(const path: String): String;
@@ -44,6 +55,7 @@ begin
   if (path <> '') and FileExists(path) then IfFile := path else IfFile := '';
 end;
 
+{$IFDEF UNIX}
 { Ask fontconfig for a family's file through fc-match. Returns '' if fc-match is
   absent, fails, or names no readable file. }
 function FcMatch(const family: String): String;
@@ -64,6 +76,36 @@ begin
   end;
   FcMatch := IfFile(Trim(line));
 end;
+{$ENDIF}
+
+{ The platform's own pick: fontconfig on Unix, the Windows Fonts directory on
+  Windows. Returns '' when the platform offers nothing. }
+function PlatformFont(const prefer: String): String;
+{$IFDEF WINDOWS}
+var
+  winDir, fontDir, r: String;
+  i: LongInt;
+const
+  { Common fonts shipped with Windows, a sans first. }
+  winFonts: array[0..4] of String = (
+    'segoeui.ttf', 'arial.ttf', 'tahoma.ttf', 'verdana.ttf', 'calibri.ttf'
+  );
+begin
+  PlatformFont := '';
+  winDir := EnvVar('WINDIR');
+  if winDir = '' then winDir := EnvVar('SystemRoot');
+  if winDir = '' then winDir := 'C:\Windows';
+  fontDir := IncludeTrailingPathDelimiter(winDir) + 'Fonts\';
+  for i := 0 to High(winFonts) do begin
+    r := IfFile(fontDir + winFonts[i]);
+    if r <> '' then Exit(r);
+  end;
+end;
+{$ELSE}
+begin
+  PlatformFont := FcMatch(prefer);
+end;
+{$ENDIF}
 
 function PgFindFont(const prefer: String): String;
 var
@@ -71,20 +113,29 @@ var
   i: LongInt;
 const
   common: array[0..5] of String = (
+{$IFDEF WINDOWS}
+    'C:\Windows\Fonts\segoeui.ttf',
+    'C:\Windows\Fonts\arial.ttf',
+    'C:\Windows\Fonts\tahoma.ttf',
+    'C:\Windows\Fonts\verdana.ttf',
+    'C:\Windows\Fonts\calibri.ttf',
+    'C:\Windows\Fonts\cour.ttf'
+{$ELSE}
     '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
     '/usr/share/fonts/TTF/DejaVuSans.ttf',
     '/usr/share/fonts/dejavu/DejaVuSans.ttf',
     '/usr/local/share/fonts/DejaVuSans.ttf',
     '/usr/share/fonts/truetype/freefont/FreeSans.ttf',
     '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf'
+{$ENDIF}
   );
 begin
   { 1. an explicit choice from the environment wins }
   r := IfFile(EnvVar('PGUI_FONT'));
   if r <> '' then Exit(r);
 
-  { 2. fontconfig's pick for the family }
-  r := FcMatch(prefer);
+  { 2. the platform's own pick (fontconfig on Unix, the Fonts dir on Windows) }
+  r := PlatformFont(prefer);
   if r <> '' then Exit(r);
 
   { 3. the vendored font, next to the binary (installed under ../share) or in
