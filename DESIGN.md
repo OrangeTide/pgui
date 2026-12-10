@@ -208,7 +208,10 @@ Core, no SDL, no OS:
   takes focus and fires `OnChange`. `TList` is a scrolling list of selectable
   rows, built on the scroll area: a click selects a row and fires `OnSelect`, a
   click on the selected row or Return fires `OnActivate`, and the arrow keys move
-  the selection and keep it in view.
+  the selection and keep it in view. `TCombo` is a closed box showing the current
+  item that drops a floating list when clicked; the list is a popup menu of the
+  items, reusing the popup layer, and choosing one or pressing an arrow while
+  closed changes the selection.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the

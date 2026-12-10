@@ -590,6 +590,31 @@ type
 
   TPopupMenu = class;
 
+  {** A combo box: a closed box showing the current item that drops a floating
+    list when clicked. The list is a popup menu of the items; choosing one, or
+    the arrow keys while closed, changes the selection and fires OnChange. }
+  TCombo = class(TWidget)
+  private
+    FTheme:    TTheme;
+    FItems:    array of String;
+    FSelected: LongInt;
+    FPopup:    TPopupMenu;
+    procedure OpenList;
+  public
+    OnChange: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme; l, t, w, h: LongInt);
+    destructor Destroy; override;
+    procedure AddItem(const s: String);
+    function Count: LongInt;
+    function ItemText(i: LongInt): String;
+    procedure SetSelected(v: LongInt);
+    function AcceptsFocus: Boolean; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    property Selected: LongInt read FSelected write SetSelected;
+  end;
+
   {** The top-level window: chrome plus a content tree, and its own event pump.
 
     Build it at the host window's size, add widgets to Content, Paint it into the
@@ -2435,6 +2460,113 @@ begin
   case e.Key of
     UIKeyArrowUp:   begin SetValue(FValue + FStep); e.Handled := True; end;
     UIKeyArrowDown: begin SetValue(FValue - FStep); e.Handled := True; end;
+  end;
+end;
+
+{ ---- TCombo ---- }
+
+const
+  ComboArrowW = 18;
+
+procedure ComboCommand(sender: TWidget; command: LongInt);
+var
+  c: TCombo;
+begin
+  { sender is the popup; its Data back-reference is the combo that opened it }
+  c := TCombo(sender.Data);
+  if c <> nil then c.SetSelected(command);
+end;
+
+constructor TCombo.Create(AParent: TWidget; ATheme: TTheme; l, t, w, h: LongInt);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FSelected := -1;
+  FPopup := nil;
+  SetBounds(l, t, l + w, t + h);
+  FMinH := h;
+end;
+
+destructor TCombo.Destroy;
+begin
+  FPopup.Free;
+  inherited Destroy;
+end;
+
+procedure TCombo.AddItem(const s: String);
+begin
+  SetLength(FItems, Length(FItems) + 1);
+  FItems[High(FItems)] := s;
+  if FSelected < 0 then FSelected := 0;
+end;
+
+function TCombo.Count: LongInt;
+begin
+  Count := Length(FItems);
+end;
+
+function TCombo.ItemText(i: LongInt): String;
+begin
+  if (i >= 0) and (i <= High(FItems)) then ItemText := FItems[i] else ItemText := '';
+end;
+
+procedure TCombo.SetSelected(v: LongInt);
+begin
+  if v < 0 then v := 0;
+  if v > High(FItems) then v := High(FItems);
+  if v <> FSelected then begin
+    FSelected := v;
+    if Assigned(OnChange) then OnChange(Self);
+  end;
+end;
+
+function TCombo.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+procedure TCombo.OpenList;
+var
+  i: LongInt;
+  ar: TRect;
+  w: TWidget;
+begin
+  w := Root;
+  if not (w is TWindow) then exit;
+  FPopup.Free;
+  FPopup := TPopupMenu.Create(FTheme);
+  FPopup.Data := Self;
+  FPopup.OnCommand := @ComboCommand;
+  for i := 0 to High(FItems) do FPopup.AddItem(FItems[i], i);
+  ar := AbsRect;
+  FPopup.ShowAt(TWindow(w), ar.Left, ar.Bottom);
+end;
+
+procedure TCombo.Draw(cv: TCanvas; theme: TTheme);
+var
+  r, br: TRect;
+  s: String;
+begin
+  r := AbsRect;
+  theme.DrawField(cv, r, FEnabled and IsFocused);
+  br := Rect(r.Right - ComboArrowW, r.Top, r.Right, r.Bottom);
+  theme.DrawDropArrow(cv, br);
+  if (FSelected >= 0) and (FSelected <= High(FItems)) then s := FItems[FSelected] else s := '';
+  cv.DrawText(r.Left + 5, r.Top + (RectH(r) - cv.TextHeight) div 2, s, clBlack);
+end;
+
+procedure TCombo.OnMouseDown(var e: TUIEvent);
+begin
+  if FEnabled then OpenList;
+end;
+
+procedure TCombo.OnKeyDown(var e: TUIEvent);
+begin
+  if not FEnabled then exit;
+  case e.Key of
+    UIKeyArrowUp:   begin SetSelected(FSelected - 1); e.Handled := True; end;
+    UIKeyArrowDown: begin SetSelected(FSelected + 1); e.Handled := True; end;
+    UIKeyReturn, UIKeySpace: begin OpenList; e.Handled := True; end;
   end;
 end;
 
