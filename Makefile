@@ -45,7 +45,7 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples hooks version show-version release-check install uninstall clean
+        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples hooks version show-version release-check win-build wine-check install uninstall clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -218,6 +218,47 @@ example-%: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 
 run-%: example-%
 	$(BUILDDIR)/$*
+
+# ---- Windows cross-build and Wine test ----
+#
+# PGUI cross-compiles to Win64 with FPC's own backend (the win64 RTL ships in the
+# fp-units-win-rtl package) and runs under Wine, so the Windows port needs no
+# Windows host. SDL3.dll is fetched at build time, never committed. The font
+# backend (FreeType glue) is not cross-built here yet, so this covers the logic
+# tests and the SDL3 binding; the GUI render tests follow once FreeType is built
+# for Windows. See ROADMAP.md Arc 11.
+WINBUILDDIR := $(BUILDDIR)/win
+SDL3_WIN_VER ?= 3.4.12
+WINFPCFLAGS  := -Twin64 -Px86_64 -Mobjfpc -Sh -O2 -Fu$(SRCDIR) \
+                -FU$(WINBUILDDIR) -FE$(WINBUILDDIR) -Fo$(WINBUILDDIR)
+
+# The tests that need neither the FreeType glue nor a display: the logic tests
+# (stub canvas), the version and font-discovery checks, and the SDL3 binding.
+WINTESTS := version config fontfind menukbd focus layout scrollbar slider \
+            textedit fs smoke
+
+$(WINBUILDDIR):
+	mkdir -p $(WINBUILDDIR)
+
+# SDL3.dll for Win64, fetched from the SDL release, needed to run smoke under Wine.
+$(WINBUILDDIR)/SDL3.dll: | $(WINBUILDDIR)
+	curl -fsSL -o $(WINBUILDDIR)/sdl3.zip \
+	  "https://github.com/libsdl-org/SDL/releases/download/release-$(SDL3_WIN_VER)/SDL3-$(SDL3_WIN_VER)-win32-x64.zip"
+	cd $(WINBUILDDIR) && unzip -o sdl3.zip SDL3.dll && rm -f sdl3.zip
+
+win-build: $(SRCDIR)/pgversion.inc | $(WINBUILDDIR)
+	@for t in $(WINTESTS); do \
+	  echo "  FPC(win64) $$t"; \
+	  $(FPC) $(WINFPCFLAGS) tests/$$t.pas >/dev/null || exit 1; \
+	done
+
+# Cross-build the subset and run it under Wine. Needs wine64 and the win64 RTL.
+wine-check: win-build $(WINBUILDDIR)/SDL3.dll
+	WINEDEBUG=-all wine64 $(WINBUILDDIR)/version.exe $(PGUI_VERSION)
+	@for t in config fontfind menukbd focus layout scrollbar slider textedit fs smoke; do \
+	  echo "== wine $$t =="; \
+	  WINEDEBUG=-all wine64 $(WINBUILDDIR)/$$t.exe || exit 1; \
+	done
 
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
