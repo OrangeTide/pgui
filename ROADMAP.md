@@ -332,6 +332,65 @@ abstract collection model, with the filesystem as one implementation. Done.
 Built on the Finder (Arc 6) and the icon view (Arc 5); independent of the other
 arcs.
 
+## Arc 17 - Window-manager friendliness (planned)
+
+The embedded window manager (Arc 9) moves, resizes, and raises windows, but a
+game that hosts PGUI windows still lacks the comforts a desktop expects:
+minimize and maximize, keyboard window switching, and snapping a window to an
+edge. This arc fills that in. It is an embedded-backend arc: the native backend
+delegates all of this to the real OS window manager and gains nothing here, so
+the whole arc lives in `pgwm`, `pghostembed`, and the chrome. The seam stays
+pure geometry where it can, so the state machine and the snapping are headless
+tested, and the host and theme only add compositing and hit targets on top.
+
+Decision to record in DESIGN: the native host never opts into any of this; only
+the embedded host manages its own windows, as with the rest of `pgwm`.
+
+- M17.1 Window states in the WM. `pgwm.TWindowManager` gains a per-frame state
+  (`wsNormal`, `wsCollapsed`, `wsMaximized`, `wsMinimized`) and the moves between
+  them: collapse (the System 7 window-shade: roll the window up to its title bar
+  and back), maximize and restore (fill the surface, remembering the normal
+  bounds), and minimize and restore (drop the window out of the paint and hit set,
+  hidden). The WM learns the surface size (`SetSurface(w, h)`) so maximize has an
+  extent to fill. A collapsed window keeps its title-bar hit area but reports its
+  rolled-up height to the compositor; a minimized window reports nothing. Headless
+  tested in `tests/wm.pas`.
+- M17.2 Focus distinct from z-top. The WM tracks a focused window separately from
+  the topmost paint, so an always-on-top palette can sit above the focused window
+  without stealing its active look. API: `Focus`/`SetFocus`, and the active or
+  inactive chrome (`TWindowChrome.Active`, already present) follows focus, not the
+  paint order. `CycleFocus(forward)` raises and focuses the next window, for the
+  keyboard path in M17.4.
+- M17.3 Snap and tile on drag. During a move drag, a pointer that reaches a
+  surface edge snaps the window to a half (left or right edge), a quadrant
+  (corner), or the full surface (top edge), with a snap-zone threshold and a
+  restore when the drag pulls back out. Pure geometry in `pgwm`, so the snap
+  targets and the hysteresis are headless tested with no compositor.
+- M17.4 Chrome and compositor. The title bar gains a collapse box and a minimize
+  box, with new hit kinds (`phCollapse`, `phMinimize`) the hit test returns and
+  both themes (`TSystem7Theme`, `TWinXpTheme`) draw. The embedded compositor
+  (`pghostembed`) draws a focus ring on the focused window via the theme's
+  `DrawFocusRing`, shows minimized windows as a clickable strip of icons along a
+  surface edge (iconify) that restores on click, routes the box clicks to the WM,
+  and maps a window-cycle key (Ctrl+Tab, or Cmd+backtick where that reads better)
+  to `CycleFocus`. A snap preview outline follows M17.3 during a drag.
+- M17.5 Example and tests. `examples/embedded.pas` grows into a small
+  window-manager playground: several windows a visitor can collapse, maximize,
+  minimize to the strip, cycle with the keyboard, and snap to the edges, under one
+  SDL surface, with a `--shot`. `tests/wm.pas` and `tests/embed.pas` cover the new
+  states, focus, cycling, and snapping. DESIGN, `docs/reference.md`, and the
+  CHANGELOG record the arc.
+- M17.6 Show the two faces of the toolkit. Cap the arc with fresh screenshots and
+  a README pass that makes it plain to a GitHub visitor that PGUI is both a desktop
+  GUI toolkit and an engine a game embeds: the native backend for a standalone
+  System 7 app, and the embedded backend for PGUI windows composited inside a
+  game's own surface. Capture the embedded playground (and the desktop examples)
+  to images, and write the README embedded-usage section around them so the dual
+  use is obvious above the fold.
+
+Built on the embedded backend and the window manager (Arc 9) and the chrome and
+themes (Arc 1, Arc 13); independent of the other arcs. Native backend unaffected.
+
 ## Dependency spine
 
 Arc 1 unblocks all. Arc 2 is independent after M1.1. The Finder in Arc 6 needs
@@ -343,3 +402,5 @@ a surface; its one genuinely new piece is the window manager in M9.1. Arcs 10
 through 15 are independent of each other and of Arc 9, and each needs only parts
 already built: the native backend, the shell, the scroll area, or the text engine.
 Arc 16 builds on the Finder (Arc 6) and generalizes it, so it needs Arcs 5 and 6.
+Arc 17 extends the embedded window manager (Arc 9) and the chrome and themes (Arc
+1, Arc 13), and leaves the native backend untouched.
