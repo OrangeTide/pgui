@@ -176,7 +176,11 @@ Core, no SDL, no OS:
   bar. A subclass supplies the content extent, how to lay the content out at the
   offset, and how to paint it, so the scroll machinery is written once, not once
   per widget. `TScrollView` is the widget-content subclass: add widgets to its
-  `Content` column and the bar scrolls them when they overflow.
+  `Content` column and the bar scrolls them when they overflow. `TSlider` picks
+  an integer value in a range: a press or a drag moves the knob to the pointer,
+  the arrow keys nudge it by `Step`, it takes keyboard focus and draws a focus
+  ring, and it fires `OnChange`. A horizontal slider rises to the right and a
+  vertical one upward.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the

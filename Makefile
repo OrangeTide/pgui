@@ -31,10 +31,10 @@ FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
 FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
-.PHONY: all check smoke config fontfind menukbd focus layout scrollbar rendertext hostwin menubar \
+.PHONY: all check smoke config fontfind menukbd focus layout scrollbar slider rendertext hostwin menubar \
         widgets panels scroll popup app menuapp examples install uninstall clean
 
-all: smoke config fontfind menukbd focus layout scrollbar rendertext hostwin menubar widgets panels scroll popup app menuapp examples
+all: smoke config fontfind menukbd focus layout scrollbar slider rendertext hostwin menubar widgets panels scroll popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -60,6 +60,9 @@ layout: | $(BUILDDIR)
 
 scrollbar: | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/scrollbar.pas
+
+slider: | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/slider.pas
 
 rendertext: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/rendertext.pas
@@ -104,7 +107,7 @@ run-%: example-%
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: smoke config fontfind menukbd focus layout scrollbar rendertext hostwin menubar widgets panels scroll popup app menuapp examples
+check: smoke config fontfind menukbd focus layout scrollbar slider rendertext hostwin menubar widgets panels scroll popup app menuapp examples
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
 	$(BUILDDIR)/fontfind
@@ -112,6 +115,7 @@ check: smoke config fontfind menukbd focus layout scrollbar rendertext hostwin m
 	$(BUILDDIR)/focus
 	$(BUILDDIR)/layout
 	$(BUILDDIR)/scrollbar
+	$(BUILDDIR)/slider
 	$(BUILDDIR)/popup
 	xvfb-run -a $(BUILDDIR)/rendertext
 	xvfb-run -a $(BUILDDIR)/hostwin --shot

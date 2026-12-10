@@ -76,6 +76,8 @@ type
     { an etched frame with a caption set into the top edge }
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); virtual; abstract;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); virtual; abstract;
+    { a slider: a groove along r with a knob at the value position }
+    procedure DrawSlider(cv: TCanvas; const r, knob: TRect); virtual; abstract;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); virtual; abstract;
     procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); virtual; abstract;
 
@@ -113,6 +115,7 @@ type
     procedure DrawPanel(cv: TCanvas; const r: TRect); override;
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); override;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); override;
+    procedure DrawSlider(cv: TCanvas; const r, knob: TRect); override;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); override;
     procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); override;
     function CloseBoxRect(const wc: TWindowChrome): TRect; override;
@@ -369,6 +372,27 @@ begin
   cv.VLine(r.Left, r.Top, r.Bottom - 1, clDkGray);
   cv.HLine(r.Left, r.Right - 1, r.Bottom - 1, clGray);
   cv.VLine(r.Right - 1, r.Top, r.Bottom - 1, clGray);
+end;
+
+procedure TSystem7Theme.DrawSlider(cv: TCanvas; const r, knob: TRect);
+var
+  horiz: Boolean;
+  groove: TRect;
+  cx, cy: LongInt;
+begin
+  { a recessed groove along the long axis, with a raised knob over it }
+  horiz := RectW(r) > RectH(r);
+  if horiz then begin
+    cy := (r.Top + r.Bottom) div 2;
+    groove := Rect(r.Left + 2, cy - 2, r.Right - 2, cy + 2);
+  end else begin
+    cx := (r.Left + r.Right) div 2;
+    groove := Rect(cx - 2, r.Top + 2, cx + 2, r.Bottom - 2);
+  end;
+  cv.FillRect(groove, clLtGray);
+  cv.FrameRect(groove, clGray);
+  cv.FillRect(knob, clWhite);
+  cv.FrameRect(knob, clBlack);
 end;
 
 procedure TSystem7Theme.DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean);

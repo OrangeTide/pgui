@@ -52,12 +52,14 @@ const
   { The key codes the widget layer reads from a uiKeyDown, the USB HID usage ids
     the host reports in Key. Tab moves focus; Space and Return press a focused
     button. The host seam carries the same values (see pghost). }
-  UIKeyReturn    = 40;
-  UIKeyEscape    = 41;
-  UIKeyTab       = 43;
-  UIKeySpace     = 44;
-  UIKeyArrowDown = 81;
-  UIKeyArrowUp   = 82;
+  UIKeyReturn     = 40;
+  UIKeyEscape     = 41;
+  UIKeyTab        = 43;
+  UIKeySpace      = 44;
+  UIKeyArrowRight = 79;
+  UIKeyArrowLeft  = 80;
+  UIKeyArrowDown  = 81;
+  UIKeyArrowUp    = 82;
 
 type
 
@@ -301,6 +303,44 @@ type
     {** scroll so the given content pixel is at the top, clamped to the range. }
     procedure ScrollTo(y: LongInt);
     property ScrollY: LongInt read FScrollY;
+  end;
+
+  {** A slider: a knob dragged along a track to pick a value in an integer range.
+
+    The value runs from Min to Max; a press or a drag moves the knob to the
+    pointer, and the arrow keys nudge it by Step. A horizontal slider rises to
+    the right, a vertical one rises upward. It takes keyboard focus, draws a
+    focus ring, and fires OnChange when the value changes. The breadth comes from
+    a fixed thickness so a box gives it a sensible cross size. }
+  TSlider = class(TWidget)
+  private
+    FTheme:    TTheme;
+    FOrient:   TScrollOrient;
+    FMin:      LongInt;
+    FMax:      LongInt;
+    FValue:    LongInt;
+    FStep:     LongInt;
+    FDragging: Boolean;
+    function KnobRect: TRect;
+    procedure ValueFromPoint(const p: TPoint);
+    procedure SetValue(v: LongInt);
+  public
+    OnChange: TNotifyProc;
+    constructor Create(AParent: TWidget; AOrient: TScrollOrient; ATheme: TTheme);
+    {** set the value range; clamps Value to fit. }
+    procedure SetRange(amin, amax: LongInt);
+    function AcceptsFocus: Boolean; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnMouseMove(var e: TUIEvent); override;
+    procedure OnMouseUp(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    property Orient: TScrollOrient read FOrient;
+    property Min:    LongInt read FMin;
+    property Max:    LongInt read FMax;
+    property Value:  LongInt read FValue write SetValue;
+    { how far one arrow-key press moves the value; default 1. }
+    property Step:   LongInt read FStep write FStep;
   end;
 
   {** A scroll view: a scroll area whose content is a widget tree. Add widgets to
@@ -1074,6 +1114,125 @@ end;
 procedure TScrollView.PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect);
 begin
   FContent.Paint(cv, theme);
+end;
+
+{ ---- TSlider ---- }
+
+const
+  SliderKnob = 12;   { the knob's length along the track }
+
+constructor TSlider.Create(AParent: TWidget; AOrient: TScrollOrient; ATheme: TTheme);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FOrient := AOrient;
+  FMin := 0;
+  FMax := 100;
+  FValue := 0;
+  FStep := 1;
+  FDragging := False;
+  if AOrient = soHoriz then FMinH := 20 else FMinW := 20;
+end;
+
+function TSlider.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+procedure TSlider.SetRange(amin, amax: LongInt);
+begin
+  if amax < amin then amax := amin;
+  FMin := amin;
+  FMax := amax;
+  if FValue < FMin then FValue := FMin;
+  if FValue > FMax then FValue := FMax;
+end;
+
+procedure TSlider.SetValue(v: LongInt);
+begin
+  if v < FMin then v := FMin;
+  if v > FMax then v := FMax;
+  if v <> FValue then begin
+    FValue := v;
+    if Assigned(OnChange) then OnChange(Self);
+  end;
+end;
+
+function TSlider.KnobRect: TRect;
+var
+  ar: TRect;
+  den, num, len, off: LongInt;
+begin
+  ar := AbsRect;
+  den := FMax - FMin;
+  if den <= 0 then den := 1;
+  num := FValue - FMin;
+  if FOrient = soHoriz then begin
+    len := RectW(ar) - SliderKnob;
+    if len < 0 then len := 0;
+    off := len * num div den;
+    KnobRect := Rect(ar.Left + off, ar.Top, ar.Left + off + SliderKnob, ar.Bottom);
+  end else begin
+    len := RectH(ar) - SliderKnob;
+    if len < 0 then len := 0;
+    off := len * num div den;   { higher value sits higher up }
+    KnobRect := Rect(ar.Left, ar.Bottom - SliderKnob - off, ar.Right, ar.Bottom - off);
+  end;
+end;
+
+procedure TSlider.ValueFromPoint(const p: TPoint);
+var
+  ar: TRect;
+  den, len, rel: LongInt;
+begin
+  ar := AbsRect;
+  den := FMax - FMin;
+  if FOrient = soHoriz then begin
+    len := RectW(ar) - SliderKnob;
+    if len <= 0 then exit;
+    rel := p.X - ar.Left - SliderKnob div 2;
+  end else begin
+    len := RectH(ar) - SliderKnob;
+    if len <= 0 then exit;
+    rel := (ar.Bottom - SliderKnob div 2) - p.Y;   { up is more }
+  end;
+  if rel < 0 then rel := 0;
+  if rel > len then rel := len;
+  SetValue(FMin + rel * den div len);
+end;
+
+procedure TSlider.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawSlider(cv, AbsRect, KnobRect);
+  if FEnabled and IsFocused then theme.DrawFocusRing(cv, AbsRect);
+end;
+
+procedure TSlider.OnMouseDown(var e: TUIEvent);
+begin
+  if not FEnabled then exit;
+  FDragging := True;
+  ValueFromPoint(e.Pos);
+end;
+
+procedure TSlider.OnMouseMove(var e: TUIEvent);
+begin
+  if FDragging then ValueFromPoint(e.Pos);
+end;
+
+procedure TSlider.OnMouseUp(var e: TUIEvent);
+begin
+  FDragging := False;
+end;
+
+procedure TSlider.OnKeyDown(var e: TUIEvent);
+begin
+  if not FEnabled then exit;
+  case e.Key of
+    UIKeyArrowRight, UIKeyArrowUp:
+      begin SetValue(FValue + FStep); e.Handled := True; end;
+    UIKeyArrowLeft, UIKeyArrowDown:
+      begin SetValue(FValue - FStep); e.Handled := True; end;
+  end;
 end;
 
 { ---- TButton ---- }

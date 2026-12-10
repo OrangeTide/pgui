@@ -113,6 +113,7 @@ procedure BuildContent;
 var
   root, panel: TBox;
   gb: TGroupBox;
+  sld: TSlider;
   btnOk, btnCancel: TButton;
 begin
   { a column fills the content area, with a group box over a button panel }
@@ -126,6 +127,10 @@ begin
   TLabel.Create(gb, 'Name: PGUI', 0, 0);
   TLabel.Create(gb, 'Mode: System 7', 0, 0);
   TLabel.Create(gb, 'Layout: boxes', 0, 0);
+
+  sld := TSlider.Create(root, soHoriz, theme);
+  sld.SetRange(0, 100);
+  sld.Value := 65;
 
   panel := TPanel.Create(root, bdRow);
   panel.Grow := 1;              { take the rest of the column's height }
