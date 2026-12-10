@@ -292,6 +292,15 @@ Core, no SDL, no OS:
   leading ~ and $VAR in path values, and falls back from a specific section to
   the general one. The file is optional: every lookup returns its default when
   the file or key is absent.
+- `pgfs` -- the filesystem model, UI-free, for the icon view, Finder window, and
+  file dialog to share. `TFsModel` reads one directory through a provider seam and
+  keeps a filtered, sorted view: folders before files, then by name, size, kind, or
+  time, with an extension filter, a hidden-file toggle, make-folder, parent
+  navigation, caller-supplied places, and a recents list. The provider is where
+  the platform lives: `TRealFsProvider` walks the disk with SysUtils, and a test
+  injects a synthetic provider, so the model runs with no disk. It names no widget.
+  `AddDefaultPlaces` reads `HOME` from the environment, so no machine path is in the
+  source.
 
 Window host seam:
 
