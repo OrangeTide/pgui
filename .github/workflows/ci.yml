@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'csrc/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'assets/**'
+      - 'Makefile'
+      - '.github/workflows/ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'csrc/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'assets/**'
+      - 'Makefile'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # SDL3 is not in the runner's apt, so CI builds it from source. Bump this to
+  # move the pinned version; the install is cached by this tag. Any 3.4.x works,
+  # the series the bindings target.
+  SDL3_TAG: release-3.4.12
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            fpc \
+            libfreetype-dev \
+            cmake \
+            build-essential \
+            pkg-config \
+            xvfb \
+            fontconfig \
+            fonts-dejavu-core
+
+      - name: Cache SDL3
+        id: sdl3-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/sdl3-install
+          key: sdl3-${{ runner.os }}-${{ env.SDL3_TAG }}
+
+      - name: Build SDL3 from source
+        if: steps.sdl3-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$SDL3_TAG" \
+            https://github.com/libsdl-org/SDL.git /tmp/SDL
+          cmake -S /tmp/SDL -B /tmp/SDL/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$HOME/sdl3-install" \
+            -DSDL_STATIC=OFF
+          cmake --build /tmp/SDL/build --parallel
+          cmake --install /tmp/SDL/build
+
+      - name: Run the test suite
+        run: |
+          # Point pkg-config and the loader at the cached SDL3 install. The
+          # Makefile reads the SDL libdir from pkg-config, so no path is baked in.
+          export PKG_CONFIG_PATH="$HOME/sdl3-install/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$HOME/sdl3-install/lib"
+          pkg-config --modversion sdl3
+          make check

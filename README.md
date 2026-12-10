@@ -146,6 +146,8 @@ font override.
 - [Design notes](DESIGN.md) - the architecture, the seams, and the reasoning.
 - A man page, `pgui(3)`, installs with the library (`man 3 pgui`).
 
+The [docs index](docs/README.md) links these together.
+
 ## Installing and consuming
 
 PGUI is distributed as source units, since a compiled FPC `.ppu` is tied to one
