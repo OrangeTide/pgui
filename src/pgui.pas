@@ -616,6 +616,82 @@ type
     property Selected: TTreeNode read FSelNode write SelectNode;
   end;
 
+  TTextField = class;
+
+  {** One item in an icon view: a caption, an icon glyph, a caller tag, and whether
+    it is selected. }
+  TIconItem = record
+    Name:     String;
+    Glyph:    TIconGlyph;
+    Tag:      LongInt;
+    Selected: Boolean;
+  end;
+
+  {** An icon view: a grid of labelled icon tiles over a scrolling body.
+
+    Add items with AddItem. A click selects one tile and clears the rest; Shift or
+    Ctrl with the click toggles a tile into the selection; a drag on the empty
+    background rubber-bands a rectangle and selects the tiles it covers. A double
+    click on a tile, or Return, fires OnActivate (open). The arrow keys move a
+    single selection around the grid. BeginRename opens an inline editor over a
+    tile's label, over the text engine; Return commits and fires OnRename, Escape
+    cancels, and a click elsewhere commits. It is built on the scroll area and lays
+    the tiles out in as many columns as the width allows. }
+  TIconView = class(TScrollArea)
+  private
+    FItems:    array of TIconItem;
+    FTileW:    LongInt;
+    FTileH:    LongInt;
+    FScale:    LongInt;
+    FCols:     LongInt;
+    FAnchor:   LongInt;           { last clicked index, for arrow moves }
+    FBanding:  Boolean;
+    FBandA:    TPoint;            { rubber band corners, in content coords }
+    FBandB:    TPoint;
+    FLastIdx:  LongInt;           { last clicked tile, for double-click }
+    FLastTime: TDateTime;
+    FEdit:     TTextField;
+    FRenaming: Boolean;
+    FRenameIx: LongInt;
+    function ColsFor(w: LongInt): LongInt;
+    function TileRect(i: LongInt): TRect;      { content-local }
+    function IndexAt(cx, cy: LongInt): LongInt; { content-local point }
+    procedure SelectOnly(i: LongInt);
+    procedure BandSelect;
+    procedure CommitRename;
+    procedure CancelRename;
+    procedure Activate;
+  protected
+    function ContentExtent(cv: TCanvas): LongInt; override;
+    procedure LayoutContent(const vp: TRect; cv: TCanvas); override;
+    procedure PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect); override;
+  public
+    OnSelect:   TNotifyProc;
+    OnActivate: TNotifyProc;
+    OnRename:   TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme);
+    destructor Destroy; override;
+    function AddItem(const name: String; const g: TIconGlyph; tag: LongInt = 0): LongInt;
+    procedure Clear;
+    function Count: LongInt;
+    function ItemName(i: LongInt): String;
+    function ItemTag(i: LongInt): LongInt;
+    function IsSelected(i: LongInt): Boolean;
+    {** the first selected tile, or -1. }
+    function SelectedIndex: LongInt;
+    procedure SelectIndex(i: LongInt);
+    {** open an inline editor over tile i's label. }
+    procedure BeginRename(i: LongInt);
+    function Renaming: Boolean;
+    function AcceptsFocus: Boolean; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnMouseMove(var e: TUIEvent); override;
+    procedure OnMouseUp(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    procedure OnTextInput(var e: TUIEvent); override;
+  end;
+
   {** A push button. OnClick fires on a release inside the button. }
   TButton = class(TWidget)
   private
@@ -664,6 +740,9 @@ type
   public
     OnChange: TNotifyProc;
     OnAccept: TNotifyProc;
+    { draw as focused (caret and all) even when it is not the window's focus, for
+      an owner that drives the field itself, like an inline rename editor. }
+    ForceFocus: Boolean;
     constructor Create(AParent: TWidget; ATheme: TTheme; l, t, w, h: LongInt);
     destructor Destroy; override;
     function AcceptsFocus: Boolean; override;
@@ -2893,6 +2972,318 @@ begin
   end;
 end;
 
+{ ---- TIconView ---- }
+
+constructor TIconView.Create(AParent: TWidget; ATheme: TTheme);
+begin
+  inherited Create(AParent, ATheme);
+  FScale := 2;
+  FTileW := 78;
+  FTileH := 58;
+  FCols := 1;
+  FAnchor := -1;
+  FLastIdx := -1;
+  FRenaming := False;
+  FEdit := TTextField.Create(nil, ATheme, 0, 0, FTileW, 20);
+end;
+
+destructor TIconView.Destroy;
+begin
+  FEdit.Free;
+  inherited Destroy;
+end;
+
+function TIconView.AddItem(const name: String; const g: TIconGlyph; tag: LongInt): LongInt;
+var
+  n: LongInt;
+begin
+  n := Length(FItems);
+  SetLength(FItems, n + 1);
+  FItems[n].Name := name;
+  FItems[n].Glyph := g;
+  FItems[n].Tag := tag;
+  FItems[n].Selected := False;
+  AddItem := n;
+end;
+
+procedure TIconView.Clear;
+begin
+  SetLength(FItems, 0);
+  FAnchor := -1;
+  FLastIdx := -1;
+  CancelRename;
+end;
+
+function TIconView.Count: LongInt;
+begin
+  Count := Length(FItems);
+end;
+
+function TIconView.ItemName(i: LongInt): String;
+begin
+  if (i >= 0) and (i <= High(FItems)) then ItemName := FItems[i].Name else ItemName := '';
+end;
+
+function TIconView.ItemTag(i: LongInt): LongInt;
+begin
+  if (i >= 0) and (i <= High(FItems)) then ItemTag := FItems[i].Tag else ItemTag := 0;
+end;
+
+function TIconView.IsSelected(i: LongInt): Boolean;
+begin
+  IsSelected := (i >= 0) and (i <= High(FItems)) and FItems[i].Selected;
+end;
+
+function TIconView.SelectedIndex: LongInt;
+var
+  i: LongInt;
+begin
+  SelectedIndex := -1;
+  for i := 0 to High(FItems) do
+    if FItems[i].Selected then exit(i);
+end;
+
+function TIconView.ColsFor(w: LongInt): LongInt;
+begin
+  ColsFor := w div FTileW;
+  if ColsFor < 1 then ColsFor := 1;
+end;
+
+function TIconView.TileRect(i: LongInt): TRect;
+var
+  col, row: LongInt;
+begin
+  col := i mod FCols;
+  row := i div FCols;
+  TileRect := Rect(col * FTileW, row * FTileH,
+                   col * FTileW + FTileW, row * FTileH + FTileH);
+end;
+
+function TIconView.IndexAt(cx, cy: LongInt): LongInt;
+var
+  col, row, i: LongInt;
+begin
+  IndexAt := -1;
+  if (cx < 0) or (cy < 0) then exit;
+  col := cx div FTileW;
+  if col >= FCols then exit;
+  row := cy div FTileH;
+  i := row * FCols + col;
+  if (i >= 0) and (i <= High(FItems)) then IndexAt := i;
+end;
+
+procedure TIconView.SelectOnly(i: LongInt);
+var
+  k: LongInt;
+begin
+  for k := 0 to High(FItems) do FItems[k].Selected := k = i;
+  FAnchor := i;
+  if Assigned(OnSelect) then OnSelect(Self);
+end;
+
+procedure TIconView.SelectIndex(i: LongInt);
+begin
+  SelectOnly(i);
+end;
+
+procedure TIconView.BandSelect;
+var
+  i: LongInt;
+  band, ov: TRect;
+begin
+  band := Rect(FBandA.X, FBandA.Y, FBandB.X, FBandB.Y);
+  if band.Right < band.Left then begin i := band.Left; band.Left := band.Right; band.Right := i; end;
+  if band.Bottom < band.Top then begin i := band.Top; band.Top := band.Bottom; band.Bottom := i; end;
+  for i := 0 to High(FItems) do begin
+    ov := IntersectRect(TileRect(i), band);
+    FItems[i].Selected := (RectW(ov) > 0) and (RectH(ov) > 0);
+  end;
+  if Assigned(OnSelect) then OnSelect(Self);
+end;
+
+procedure TIconView.Activate;
+begin
+  if (SelectedIndex >= 0) and Assigned(OnActivate) then OnActivate(Self);
+end;
+
+function TIconView.ContentExtent(cv: TCanvas): LongInt;
+var
+  rows: LongInt;
+begin
+  FCols := ColsFor(RectW(FBounds) - Gutter);
+  if Length(FItems) = 0 then exit(0);
+  rows := (Length(FItems) + FCols - 1) div FCols;
+  ContentExtent := rows * FTileH;
+end;
+
+procedure TIconView.LayoutContent(const vp: TRect; cv: TCanvas);
+begin
+  FCols := ColsFor(RectW(vp));
+end;
+
+function TIconView.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+procedure TIconView.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawField(cv, AbsRect, FEnabled and IsFocused);
+end;
+
+procedure TIconView.PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect);
+var
+  i, sx, sy, th, labelY: LongInt;
+  tr, band: TRect;
+begin
+  for i := 0 to High(FItems) do begin
+    tr := TileRect(i);
+    sy := vp.Top + tr.Top - FScrollY;
+    if sy + FTileH < vp.Top then continue;
+    if sy > vp.Bottom then break;
+    sx := vp.Left + tr.Left;
+    if FRenaming and (i = FRenameIx) then
+      { draw the icon but leave the label to the editor below }
+      theme.DrawIcon(cv, sx + (FTileW - FItems[i].Glyph.W * FScale) div 2, sy + 4,
+                     FItems[i].Glyph, FScale, FItems[i].Selected)
+    else
+      theme.DrawTile(cv, Rect(sx, sy, sx + FTileW, sy + FTileH),
+                     FItems[i].Name, FItems[i].Glyph, FScale, FItems[i].Selected);
+  end;
+  if FBanding then begin
+    band := Rect(vp.Left + FBandA.X, vp.Top + FBandA.Y - FScrollY,
+                 vp.Left + FBandB.X, vp.Top + FBandB.Y - FScrollY);
+    cv.FrameRect(band, clBlack);
+  end;
+  if FRenaming then begin
+    tr := TileRect(FRenameIx);
+    th := cv.TextHeight;
+    if th <= 0 then th := 12;
+    sx := vp.Left + tr.Left;
+    labelY := vp.Top + tr.Top - FScrollY + 4 + FScale * FItems[FRenameIx].Glyph.H + 1;
+    FEdit.SetBounds(sx + 4, labelY - 3, sx + FTileW - 4, labelY - 3 + th + 6);
+    FEdit.ForceFocus := True;
+    FEdit.Paint(cv, theme);
+  end;
+end;
+
+procedure TIconView.BeginRename(i: LongInt);
+begin
+  if (i < 0) or (i > High(FItems)) then exit;
+  FRenaming := True;
+  FRenameIx := i;
+  FEdit.SetText(FItems[i].Name);
+  FEdit.Edit.SelectAll;
+end;
+
+function TIconView.Renaming: Boolean;
+begin
+  Renaming := FRenaming;
+end;
+
+procedure TIconView.CommitRename;
+begin
+  if not FRenaming then exit;
+  FItems[FRenameIx].Name := FEdit.Text;
+  FRenaming := False;
+  FEdit.ForceFocus := False;
+  if Assigned(OnRename) then OnRename(Self);
+end;
+
+procedure TIconView.CancelRename;
+begin
+  FRenaming := False;
+  FEdit.ForceFocus := False;
+end;
+
+procedure TIconView.OnMouseDown(var e: TUIEvent);
+var
+  cx, cy, idx: LongInt;
+  now_: TDateTime;
+begin
+  if not FEnabled then exit;
+  if FRenaming then begin
+    if PtInRect(FEdit.AbsRect, e.Pos) then begin
+      FEdit.OnMouseDown(e);
+      exit;
+    end;
+    CommitRename;
+  end;
+  cx := e.Pos.X - AbsRect.Left;
+  cy := e.Pos.Y - AbsRect.Top + FScrollY;
+  idx := IndexAt(cx, cy);
+  if idx >= 0 then begin
+    now_ := Now;
+    if (idx = FLastIdx) and ((now_ - FLastTime) * 86400 < 0.4) then begin
+      Activate;
+      FLastIdx := -1;
+      exit;
+    end;
+    if e.Shift or e.Ctrl then begin
+      FItems[idx].Selected := not FItems[idx].Selected;
+      FAnchor := idx;
+      if Assigned(OnSelect) then OnSelect(Self);
+    end else
+      SelectOnly(idx);
+    FLastIdx := idx;
+    FLastTime := now_;
+  end else begin
+    { a press on the background starts a rubber band }
+    FBanding := True;
+    FBandA := Pt(cx, cy);
+    FBandB := FBandA;
+    if not (e.Shift or e.Ctrl) then SelectOnly(-1);
+  end;
+end;
+
+procedure TIconView.OnMouseMove(var e: TUIEvent);
+begin
+  if FRenaming then begin FEdit.OnMouseMove(e); exit; end;
+  if FBanding then begin
+    FBandB := Pt(e.Pos.X - AbsRect.Left, e.Pos.Y - AbsRect.Top + FScrollY);
+    BandSelect;
+  end;
+end;
+
+procedure TIconView.OnMouseUp(var e: TUIEvent);
+begin
+  if FRenaming then begin FEdit.OnMouseUp(e); exit; end;
+  FBanding := False;
+end;
+
+procedure TIconView.OnKeyDown(var e: TUIEvent);
+var
+  idx, n: LongInt;
+begin
+  if not FEnabled then exit;
+  if FRenaming then begin
+    case e.Key of
+      UIKeyEscape: begin CancelRename; e.Handled := True; end;
+      UIKeyReturn: begin CommitRename; e.Handled := True; end;
+    else
+      FEdit.OnKeyDown(e);
+    end;
+    exit;
+  end;
+  idx := SelectedIndex;
+  n := Length(FItems);
+  case e.Key of
+    UIKeyArrowLeft:  if idx > 0 then SelectOnly(idx - 1);
+    UIKeyArrowRight: if (idx >= 0) and (idx < n - 1) then SelectOnly(idx + 1);
+    UIKeyArrowUp:    if idx - FCols >= 0 then SelectOnly(idx - FCols);
+    UIKeyArrowDown:  if (idx >= 0) and (idx + FCols < n) then SelectOnly(idx + FCols);
+    UIKeyReturn:     Activate;
+  else
+    exit;
+  end;
+  e.Handled := True;
+end;
+
+procedure TIconView.OnTextInput(var e: TUIEvent);
+begin
+  if FRenaming then FEdit.OnTextInput(e);
+end;
+
 { ---- TButton ---- }
 
 constructor TButton.Create(AParent: TWidget; const ACaption: String; l, t, w, h: LongInt);
@@ -3073,7 +3464,7 @@ var
 begin
   Relayout(cv);
   EnsureCaretVisible;
-  foc := FEnabled and IsFocused;
+  foc := FEnabled and (IsFocused or ForceFocus);
   theme.DrawField(cv, AbsRect, foc);
   ir := InnerRect;
   s := FEdit.Text;

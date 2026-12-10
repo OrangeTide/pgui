@@ -267,6 +267,18 @@ Core, no SDL, no OS:
   first child, and Left collapses an expanded node or steps out to its parent.
   Selection is tracked by node identity, so it survives an expand or collapse.
 
+  `TIconView` is a grid of labelled icon tiles on the scroll area, the body of the
+  coming Finder window. Add items with AddItem (a name, a glyph, a tag). A click
+  selects one tile and clears the rest, Shift or Ctrl with the click toggles a tile,
+  and a drag on the empty background rubber-bands a rectangle and selects the tiles
+  it covers. A double click (timed through the clock) or Return fires OnActivate;
+  the arrow keys move a single selection around the grid. `BeginRename` opens an
+  inline editor over a tile's label, a standalone `TTextField` the view drives and
+  paints itself: Return commits and fires OnRename, Escape cancels, a click away
+  commits. For that the field grew a `ForceFocus` flag so it draws its caret while
+  the view, not the window, owns the keyboard. The view custom-draws its tiles, like
+  the list and table, rather than holding a child widget per tile.
+
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
   game GUI this toolkit grows out
