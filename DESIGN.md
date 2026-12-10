@@ -196,6 +196,12 @@ Core, no SDL, no OS:
   mapping a click or an arrow to a caret offset through the wrap. Up and Down move
   by visual line, Return inserts a newline, and the rest of the editing keys match
   the field. It reuses the one scroll implementation rather than growing its own.
+  The engine carries styled runs for simple rich text: a sorted, non-overlapping
+  list of `{range, style}` where a style sets bold, italic, underline, strike, and
+  a foreground and background. Editing shifts and clips the runs so a style stays
+  on its text, and undo restores them. The text area renders a line split by run,
+  drawing bold as a double strike and underline and strike as rules, with the
+  selection inverting over the top.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the

@@ -19,12 +19,29 @@ unit pgtextedit;
 interface
 
 uses
-  pgclip;
+  pgclip, pgcanvas;
 
 type
+  {** A character style for a run of rich text. Fg and Bg of 0 mean the default
+    ink and no background. Bold, underline, and strike are drawn by the widget;
+    italic is recorded for a backend that can shear. }
+  TRichStyle = record
+    Bold, Italic, Underline, Strike: Boolean;
+    Fg, Bg: TColor;
+  end;
+
+  {** A styled run: the half-open byte range [A, B) carries Style. Runs are kept
+    sorted and non-overlapping; editing shifts and clips them so a style stays on
+    its text. }
+  TStyleRun = record
+    A, B:  LongInt;
+    Style: TRichStyle;
+  end;
+
   TTextEditState = record
     Text:  String;
     Caret: LongInt;
+    Runs:  array of TStyleRun;
   end;
 
   TTextEdit = class
@@ -35,12 +52,15 @@ type
     FMaxLen:  LongInt;         { byte cap, 0 means no limit }
     FUndo:    array of TTextEditState;
     FRedo:    array of TTextEditState;
+    FRuns:    array of TStyleRun;
     FTyping:  Boolean;         { the last change was single-char typing }
     function NextCharStart(off: LongInt): LongInt;
     function PrevCharStart(off: LongInt): LongInt;
     function ClampBoundary(off: LongInt): LongInt;
     procedure PushUndo;
     procedure DeleteSelRaw;
+    procedure ShiftRunsForInsert(at, len: LongInt);
+    procedure AdjustRunsForDelete(a, b: LongInt);
   public
     constructor Create;
     procedure SetText(const s: String);
@@ -70,13 +90,28 @@ type
     function CanUndo: Boolean;
     function CanRedo: Boolean;
 
+    {** drop all styling. }
+    procedure ClearStyles;
+    {** style the byte range [a, b); later runs win where they overlap. }
+    procedure AddStyle(a, b: LongInt; const st: TRichStyle);
+    {** the style in force at a byte offset, the default where none is set. }
+    function StyleAt(off: LongInt): TRichStyle;
+
     property Text:   String  read FText;
     property Caret:  LongInt read FCaret;
     property Anchor: LongInt read FAnchor;
     property MaxLen: LongInt read FMaxLen write FMaxLen;
   end;
 
+{** the plain style: default ink, no background, no attributes. }
+function DefaultRichStyle: TRichStyle;
+
 implementation
+
+function DefaultRichStyle: TRichStyle;
+begin
+  FillChar(DefaultRichStyle, SizeOf(DefaultRichStyle), 0);
+end;
 
 function MinL(a, b: LongInt): LongInt; begin if a < b then MinL := a else MinL := b; end;
 function MaxL(a, b: LongInt): LongInt; begin if a > b then MaxL := a else MaxL := b; end;
@@ -142,7 +177,39 @@ begin
   SetLength(FUndo, n + 1);
   FUndo[n].Text := FText;
   FUndo[n].Caret := FCaret;
+  FUndo[n].Runs := System.Copy(FRuns);
   SetLength(FRedo, 0);
+end;
+
+procedure TTextEdit.ShiftRunsForInsert(at, len: LongInt);
+var
+  i: LongInt;
+begin
+  for i := 0 to High(FRuns) do begin
+    if FRuns[i].A >= at then Inc(FRuns[i].A, len);
+    { text added inside or at the end of a run joins it }
+    if FRuns[i].B > at then Inc(FRuns[i].B, len)
+    else if (FRuns[i].B = at) and (FRuns[i].A < at) then Inc(FRuns[i].B, len);
+  end;
+end;
+
+procedure TTextEdit.AdjustRunsForDelete(a, b: LongInt);
+var
+  i, d, w: LongInt;
+begin
+  d := b - a;
+  w := 0;
+  for i := 0 to High(FRuns) do begin
+    if FRuns[i].A > b then Dec(FRuns[i].A, d)
+    else if FRuns[i].A > a then FRuns[i].A := a;
+    if FRuns[i].B > b then Dec(FRuns[i].B, d)
+    else if FRuns[i].B > a then FRuns[i].B := a;
+    if FRuns[i].B > FRuns[i].A then begin
+      FRuns[w] := FRuns[i];   { keep non-empty runs, compacting in place }
+      Inc(w);
+    end;
+  end;
+  SetLength(FRuns, w);
 end;
 
 procedure TTextEdit.SetText(const s: String);
@@ -150,6 +217,7 @@ begin
   PushUndo;
   FTyping := False;
   FText := s;
+  SetLength(FRuns, 0);   { new text drops the old styling }
   FCaret := Length(FText);
   FAnchor := FCaret;
 end;
@@ -179,6 +247,7 @@ var
 begin
   SelectionRange(a, b);
   System.Delete(FText, a + 1, b - a);
+  AdjustRunsForDelete(a, b);
   FCaret := a;
   FAnchor := a;
 end;
@@ -199,6 +268,7 @@ begin
     if room <= 0 then exit;
     if Length(ins) > room then ins := System.Copy(ins, 1, room);
   end;
+  ShiftRunsForInsert(FCaret, Length(ins));
   System.Insert(ins, FText, FCaret + 1);
   FCaret := FCaret + Length(ins);
   FAnchor := FCaret;
@@ -214,6 +284,7 @@ begin
   else if FCaret > 0 then begin
     prev := PrevCharStart(FCaret);
     System.Delete(FText, prev + 1, FCaret - prev);
+    AdjustRunsForDelete(prev, FCaret);
     FCaret := prev;
     FAnchor := prev;
   end;
@@ -229,6 +300,7 @@ begin
   else if FCaret < Length(FText) then begin
     nxt := NextCharStart(FCaret);
     System.Delete(FText, FCaret + 1, nxt - FCaret);
+    AdjustRunsForDelete(FCaret, nxt);
   end;
 end;
 
@@ -337,8 +409,10 @@ begin
   SetLength(FRedo, Length(FRedo) + 1);
   FRedo[High(FRedo)].Text := FText;
   FRedo[High(FRedo)].Caret := FCaret;
+  FRedo[High(FRedo)].Runs := System.Copy(FRuns);
   FText := FUndo[n - 1].Text;
   FCaret := FUndo[n - 1].Caret;
+  FRuns := System.Copy(FUndo[n - 1].Runs);
   FAnchor := FCaret;
   SetLength(FUndo, n - 1);
   FTyping := False;
@@ -353,11 +427,43 @@ begin
   SetLength(FUndo, Length(FUndo) + 1);
   FUndo[High(FUndo)].Text := FText;
   FUndo[High(FUndo)].Caret := FCaret;
+  FUndo[High(FUndo)].Runs := System.Copy(FRuns);
   FText := FRedo[n - 1].Text;
   FCaret := FRedo[n - 1].Caret;
+  FRuns := System.Copy(FRedo[n - 1].Runs);
   FAnchor := FCaret;
   SetLength(FRedo, n - 1);
   FTyping := False;
+end;
+
+procedure TTextEdit.ClearStyles;
+begin
+  SetLength(FRuns, 0);
+end;
+
+procedure TTextEdit.AddStyle(a, b: LongInt; const st: TRichStyle);
+var
+  n: LongInt;
+begin
+  if a < 0 then a := 0;
+  if b > Length(FText) then b := Length(FText);
+  if b <= a then exit;
+  n := Length(FRuns);
+  SetLength(FRuns, n + 1);
+  FRuns[n].A := a;
+  FRuns[n].B := b;
+  FRuns[n].Style := st;
+end;
+
+function TTextEdit.StyleAt(off: LongInt): TRichStyle;
+var
+  i: LongInt;
+begin
+  StyleAt := DefaultRichStyle;
+  { later runs win, so scan forward and take the last that covers off }
+  for i := 0 to High(FRuns) do
+    if (off >= FRuns[i].A) and (off < FRuns[i].B) then
+      StyleAt := FRuns[i].Style;
 end;
 
 function TTextEdit.CanUndo: Boolean;

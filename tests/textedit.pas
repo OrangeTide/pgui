@@ -16,6 +16,7 @@ var
   te:       TTextEdit;
   clip:     String = '';
   failures: LongInt = 0;
+  bold:     TRichStyle;
 
 function TClipGet: String; begin TClipGet := clip; end;
 procedure TClipSet(const s: String); begin clip := s; end;
@@ -118,6 +119,26 @@ begin
   te.MaxLen := 3;
   te.Insert('abcdef');
   Check(te.Text = 'abc', 'maxlen caps the inserted text');
+  te.MaxLen := 0;
+
+  { ---- style runs track edits ---- }
+  te.SetText('hello world');
+  bold := DefaultRichStyle;
+  bold.Bold := True;
+  te.AddStyle(0, 5, bold);
+  Check(te.StyleAt(0).Bold, 'style covers the start of its run');
+  Check(not te.StyleAt(5).Bold, 'style ends before the run end offset');
+  te.MoveHome(False);
+  te.Insert('X');                 { insert before the run shifts it }
+  Check((not te.StyleAt(0).Bold) and te.StyleAt(1).Bold, 'insert before a run shifts it');
+  te.SetCaret(1, False);
+  te.DeleteBack;                  { remove the inserted X }
+  Check(te.StyleAt(0).Bold, 'delete shifts the run back');
+  te.SelectAll;
+  te.DeleteBack;                  { delete everything }
+  Check(te.StyleAt(0).Bold = False, 'deleting the text clears its run');
+  te.Undo;                        { bring the text and its style back }
+  Check((te.Text = 'hello world') and te.StyleAt(0).Bold, 'undo restores the text and its style');
 
   te.Free;
 

@@ -622,6 +622,13 @@ begin
   Utf8Cont := (b and $C0) = $80;
 end;
 
+function RichStyleEq(const a, b: TRichStyle): Boolean;
+begin
+  RichStyleEq := (a.Bold = b.Bold) and (a.Italic = b.Italic) and
+                 (a.Underline = b.Underline) and (a.Strike = b.Strike) and
+                 (a.Fg = b.Fg) and (a.Bg = b.Bg);
+end;
+
 { ---- TWidget ---- }
 
 constructor TWidget.Create(AParent: TWidget);
@@ -1537,6 +1544,52 @@ var
   s: String;
   i, textLeft, lineY, th, a, b, segA, segB, xA, xB, caretLine, cx: LongInt;
   foc: Boolean;
+
+  { draw one line's text, split into segments by style run }
+  procedure DrawStyledLine(lstart, lstop, ly: LongInt);
+  var
+    k, nb, segStart, segX, w: LongInt;
+    cur, st: TRichStyle;
+
+    procedure Flush(upto: LongInt);
+    var
+      seg: String;
+      fg: TColor;
+      sw, baseY: LongInt;
+    begin
+      if upto <= segStart then exit;
+      seg := System.Copy(s, segStart + 1, upto - segStart);
+      sw := cv.TextWidth(seg);
+      baseY := ly + 1;
+      if cur.Bg <> 0 then cv.FillRect(Rect(textLeft + segX, ly, textLeft + segX + sw, ly + FLineH), cur.Bg);
+      fg := cur.Fg;
+      if fg = 0 then fg := clBlack;
+      cv.DrawText(textLeft + segX, baseY, seg, fg);
+      if cur.Bold then cv.DrawText(textLeft + segX + 1, baseY, seg, fg);   { faux bold }
+      if cur.Underline then cv.HLine(textLeft + segX, textLeft + segX + sw - 1, baseY + th, fg);
+      if cur.Strike then cv.HLine(textLeft + segX, textLeft + segX + sw - 1, baseY + th div 2, fg);
+      segX := segX + sw;
+    end;
+
+  begin
+    segStart := lstart;
+    segX := 0;
+    cur := FEdit.StyleAt(lstart);
+    k := lstart;
+    while k < lstop do begin
+      nb := k + 1;
+      while (nb < lstop) and Utf8Cont(Byte(s[nb + 1])) do Inc(nb);
+      st := FEdit.StyleAt(k);
+      if not RichStyleEq(st, cur) then begin
+        Flush(k);
+        segStart := k;
+        cur := st;
+      end;
+      k := nb;
+    end;
+    Flush(lstop);
+  end;
+
 begin
   s := FEdit.Text;
   textLeft := vp.Left + TextAreaPad;
@@ -1549,7 +1602,9 @@ begin
     lineY := vp.Top + TextAreaPad - FScrollY + i * FLineH;
     if lineY + FLineH < vp.Top then continue;
     if lineY > vp.Bottom then break;
-    { selection highlight for this line }
+    { the styled line text }
+    DrawStyledLine(FLines[i].Start, FLines[i].Stop, lineY);
+    { the selection inverts over the top }
     if FEdit.HasSelection then begin
       segA := a; if segA < FLines[i].Start then segA := FLines[i].Start;
       segB := b; if segB > FLines[i].Stop then segB := FLines[i].Stop;
@@ -1557,17 +1612,6 @@ begin
         xA := cv.TextWidth(System.Copy(s, FLines[i].Start + 1, segA - FLines[i].Start));
         xB := cv.TextWidth(System.Copy(s, FLines[i].Start + 1, segB - FLines[i].Start));
         cv.FillRect(Rect(textLeft + xA, lineY, textLeft + xB, lineY + FLineH), clBlack);
-      end;
-    end;
-    { the line text }
-    cv.DrawText(textLeft, lineY + 1, System.Copy(s, FLines[i].Start + 1,
-                FLines[i].Stop - FLines[i].Start), clBlack);
-    { the selected part again in white }
-    if FEdit.HasSelection then begin
-      segA := a; if segA < FLines[i].Start then segA := FLines[i].Start;
-      segB := b; if segB > FLines[i].Stop then segB := FLines[i].Stop;
-      if segA < segB then begin
-        xA := cv.TextWidth(System.Copy(s, FLines[i].Start + 1, segA - FLines[i].Start));
         cv.DrawText(textLeft + xA, lineY + 1, System.Copy(s, segA + 1, segB - segA), clWhite);
       end;
     end;

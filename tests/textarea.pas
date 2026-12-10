@@ -10,7 +10,7 @@ program textarea;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, SysUtils;
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgtextedit, pgui, SysUtils;
 
 type
   { a fixed-metric canvas: every glyph is 7 wide, the line 12 tall }
@@ -165,6 +165,7 @@ var
   id: TPgWindowId;
   a: TTextArea;
   cvh: TCanvas;
+  st: TRichStyle;
 begin
   host := TSdlHost.Create(15);
   if not host.Ready then begin WriteLn('host init failed'); host.Free; Halt(2); end;
@@ -176,6 +177,10 @@ begin
   a.AlignFill := True;
   a.SetText('The quick brown fox jumps over the lazy dog, and then types a ' +
             'second line.' + #10 + 'A short line.' + #10 + 'And more wrapping text to fill it out.');
+  st := DefaultRichStyle; st.Bold := True;
+  a.Edit.AddStyle(0, 9, st);             { "The quick" in bold }
+  st := DefaultRichStyle; st.Underline := True;
+  a.Edit.AddStyle(10, 15, st);           { "brown" underlined }
   a.Edit.MoveEnd(False);
   win.Focus := a;
 
