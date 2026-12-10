@@ -153,7 +153,7 @@ begin
 
   FTable := TTable.Create(row, ATheme);
   FTable.SetPreferred(280, 190);
-  FTable.Grow := 1;
+  FTable.AlignFill := True;    { fills the row's leftover width and its height }
   FTable.Data := Self;
   FTable.AddColumn('Name', 150, 1, caLeft, False);
   FTable.AddColumn('Size', 70, 0, caRight, True);
