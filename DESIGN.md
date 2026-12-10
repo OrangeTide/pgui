@@ -301,6 +301,12 @@ Core, no SDL, no OS:
   injects a synthetic provider, so the model runs with no disk. It names no widget.
   `AddDefaultPlaces` reads `HOME` from the environment, so no machine path is in the
   source.
+- `pgicons` -- the desktop icon set: folder, open folder, document, app, disk, and
+  an up arrow, as two-plane `TIconGlyph` values the icon view and Finder window
+  draw. Each glyph is built from ASCII art in the source (a `#` is ink, a `.` is
+  body, a space is transparent) through `PgBuildGlyph`, which a caller can reuse for
+  its own glyphs. `IconForEntry` maps a `pgfs` entry to a glyph, so a view asks for
+  an icon by kind and name without a case statement of its own.
 
 Window host seam:
 
