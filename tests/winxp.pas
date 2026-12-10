@@ -16,7 +16,7 @@ uses
   sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, SysUtils;
 
 const
-  WinFlags = [wfClose, wfZoom, wfGrow, wfDrag];
+  WinFlags = [wfClose, wfZoom, wfGrow, wfDrag, wfCollapse, wfMinimize];
 
 var
   theme:    TTheme;

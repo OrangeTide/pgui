@@ -332,7 +332,7 @@ abstract collection model, with the filesystem as one implementation. Done.
 Built on the Finder (Arc 6) and the icon view (Arc 5); independent of the other
 arcs.
 
-## Arc 17 - Window-manager friendliness (planned)
+## Arc 17 - Window-manager friendliness (done)
 
 The embedded window manager (Arc 9) moves, resizes, and raises windows, but a
 game that hosts PGUI windows still lacks the comforts a desktop expects:
@@ -384,7 +384,7 @@ the embedded host manages its own windows, as with the rest of `pgwm`.
   SDL surface, with a `--shot`. `tests/wm.pas` and `tests/embed.pas` cover the new
   states, focus, cycling, and snapping. DESIGN, `docs/reference.md`, and the
   CHANGELOG record the arc.
-- M17.6 Show the two faces of the toolkit. Cap the arc with fresh screenshots and
+- M17.6 Show the two faces of the toolkit (done). Cap the arc with fresh screenshots and
   a README pass that makes it plain to a GitHub visitor that PGUI is both a desktop
   GUI toolkit and an engine a game embeds: the native backend for a standalone
   System 7 app, and the embedded backend for PGUI windows composited inside a

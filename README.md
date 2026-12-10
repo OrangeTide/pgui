@@ -7,10 +7,20 @@ a small code editor, over a renderer-neutral core with an SDL3 backend.
 
 ![A file browser built on the Finder window composite](docs/images/ex-browser.png)
 
-PGUI is a top-level shell toolkit, not a widget set embedded in a game: multiple
-windows are in scope, and the host window manager owns drag-move and resize while
-PGUI draws the chrome and the content. The look is deliberately spare. The code is
-machine-written and in the public domain (see [License](#license)).
+PGUI works two ways, behind the same widget code:
+
+- **As a desktop GUI toolkit.** The native backend opens real OS windows, and the
+  host window manager owns drag-move, resize, and stacking while PGUI draws the
+  chrome and the content. This is the standalone application case.
+- **Embedded in a game.** The embedded backend composites PGUI windows inside one
+  surface the game already owns, with PGUI's own in-surface window manager:
+  stacking, raise, move, resize, collapse, maximize, iconify, keyboard window
+  cycling, and snap-to-edge tiling. The game draws the frame; PGUI draws its
+  windows into it.
+
+The look is deliberately spare, and a second theme (Windows XP Luna) ships
+alongside System 7. The code is machine-written and in the public domain (see
+[License](#license)).
 
 ## Features
 
@@ -26,10 +36,32 @@ machine-written and in the public domain (see [License](#license)).
   strip at the top (top mode), chosen at startup.
 - A renderer-neutral core: widgets draw only through a `TCanvas` and a `TTheme`, so
   the toolkit names no backend. A native SDL3 backend ships with it.
+- Two backends behind one seam: a native one that opens OS windows, and an embedded
+  one that composites PGUI windows inside a game's surface with its own window
+  manager (collapse, maximize, iconify, keyboard cycling, snap-to-edge).
+- Two themes: the classic System 7 look and a Windows XP (Luna) look, chosen at
+  startup from a config key.
 - Inventory item widgets (slot, grid, action bar) for game-style UIs.
 - A gitconfig-style settings reader, a clipboard seam, and a UI-free filesystem
   model with a provider seam so it is testable with no disk.
 - No font path in the source: the host finds a system font on its own.
+
+## Embedding in a game
+
+A game already owns a window and a surface, so the embedded backend draws PGUI
+windows into that one surface rather than opening OS windows. PGUI runs its own
+in-surface window manager, so the hosted windows behave like a little desktop:
+drag by the title bar, resize by the grips, raise on a click, collapse or iconify
+from the title boxes, cycle with Ctrl+Tab, and snap to a screen edge by dragging
+there.
+
+![Several PGUI windows managed inside one game surface](docs/images/embedded.png)
+
+A game build links `pghostembed` and `pgfontembed` (an stb_truetype text backend,
+so no FreeType), hands the host a `TCanvas` over its surface, and each frame clears
+the surface, calls `TApp.PaintAll`, and `host.DrawDecorations(theme)` to composite
+the focus ring, the icon strip, and the snap preview. The widget code is the same
+as the native build. See [examples/embedded.pas](examples/embedded.pas).
 
 ## Screenshots
 
@@ -41,6 +73,8 @@ machine-written and in the public domain (see [License](#license)).
 | A code editor with syntax highlighting and a find bar | Form controls |
 | ![Data table](docs/images/table.png) | ![Tree outline](docs/images/tree.png) |
 | A sortable data table | A tree outline |
+| ![Windows XP theme](docs/images/winxp.png) | ![Embedded window manager](docs/images/embedded.png) |
+| The Windows XP (Luna) theme | The embedded window manager |
 
 ## Requirements
 
@@ -119,6 +153,8 @@ make run-form      # a settings form: the form controls and a modal notice
 make run-browser   # a file browser on the real filesystem, with a menu
 make run-hello     # the minimal template
 make run-gallery   # chrome, buttons, and a menu bar in both modes
+make run-inventory # the Finder over abstract data (a game inventory)
+make run-embedded  # many PGUI windows managed inside one game surface
 ```
 
 | | | |
@@ -174,22 +210,24 @@ PGUI is built behind seams so the widgets stay independent of any backend:
   every border, button face, and control from a plain descriptor, not a widget.
 - `pgui` - the widget core: the tree, layout, hit testing, focus, and every widget.
 - `pghost` / `pghostsdl` - the window-host seam and its SDL3 implementation.
+- `pghostembed` / `pgwm` - the embedded host and its in-surface window manager, the
+  second implementation of the host seam, for a game surface.
 - `pgapp` - the shell (`TApp`): owns the windows, runs one event pump, binds each
   window to a host window, and drives the menu bar.
 
-Models and composites (`pgtextedit`, `pgmenu`, `pgfs`, `pgicons`, `pgfinder`,
-`pgfiledlg`, `pgsyntax`) sit on top. The full map is in [DESIGN.md](DESIGN.md).
+Models and composites (`pgtextedit`, `pgmenu`, `pgfs`, `pgbrowse`, `pgicons`,
+`pgfinder`, `pgfiledlg`, `pgsyntax`) sit on top. The full map is in
+[DESIGN.md](DESIGN.md).
 
 ## Status
 
 PGUI works and is tested: every widget has a headless logic test and a rendered
 screenshot check, all wired into `make check`. It is young, so expect rough edges.
 It runs on Linux/X11 and on Windows: the Windows build cross-compiles with FPC and
-is tested under Wine (`make wine-check`), though the Finder and file dialog are not
-Windows-ready yet (the filesystem model is Unix-shaped). macOS is deferred.
-Known limits: the SDL3 backend is the only one shipped (an embedded backend is
-planned behind the same seam), there is no horizontal scrolling in the text views,
-and the theme is System 7 only. The API may still shift.
+is tested under Wine (`make wine-check`), the Finder and file dialog included.
+macOS is deferred. Both backends ship, the native SDL3 one and the embedded one;
+the text views scroll horizontally; and two themes are available. The API may still
+shift.
 
 The current version is 0.1.0 (unreleased; `version.mk` holds the number, and a
 build reports it through `PGUIVersion` in the `pgversion` unit). The
