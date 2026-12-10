@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to PGUI are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+Nothing is released yet, so every change sits under Unreleased. When a version is
+tagged, these entries move under it with the date.
+
+## [Unreleased]
+
+### Added
+
+- The widget core: `TWidget` with ownership, parent-relative bounds, hit testing,
+  a two-phase layout (`Measure` and `Arrange`), and mouse and key dispatch.
+- The layout box `TBox`: a row or column with padding, a gap, packing, alignment,
+  a per-child grow weight, and `AlignFill` to fill both axes.
+- Containers: `TPanel`, `TGroupBox`, `TScrollView`, `TTabView`, and `TSplit`.
+- Scrolling: `TScrollBar` and the shared `TScrollArea` behind the lists, tree,
+  table, icon view, and text widgets.
+- Text input over a text-edit engine (`pgtextedit`): `TTextField`, `TInputLine`,
+  the wrapping `TTextArea`, caret and selection, undo and redo, and clipboard
+  cut, copy, and paste. Host-seam text input and clipboard in `pgclip`.
+- Form controls: `TButton`, `TLabel`, `TCheckBox`, `TRadioGroup`, `TSpinner`,
+  `TSlider`, and `TCombo`.
+- Selection views: `TList`, sortable `TTable` with stable row ids, and the
+  `TTree` outline with twisties.
+- Dialogs: the modal stack in `TWindow`, `TModal`, `TDialog`, `TNotice`, and the
+  floating `TPopupMenu`.
+- Icon views: a two-plane glyph (`TIconGlyph`), the built-in glyph set
+  (`pgicons`), `TIconCell`, and the `TIconView` grid with rubber-band select and
+  inline rename.
+- The filesystem model (`pgfs`) with a provider seam, and the `TFinderWindow` and
+  `TFileDialog` composites built on it.
+- The code editor: `TEditor` with a row API and style runs, a pluggable
+  highlighter (`pgsyntax`) with a Pascal highlighter, and the `TFindBar` live
+  search.
+- Item widgets: `TItemSlot`, `TItemGrid`, and `TActionBar`.
+- The menu model (`pgmenu`) and the `TApp` shell with one event loop and a
+  frame-mode or top-mode menu bar.
+- The native backend: the window-host seam (`pghost`), the SDL3 host
+  (`pghostsdl`), the FreeType text backend (`pgfontnative`), and default-font
+  discovery (`pgfontfind`), so a host needs no hardcoded font path.
+- The System 7 theme (`TSystem7Theme`) behind the `TTheme` seam, and the config
+  reader (`pgconfig`).
+- Build and install: a Makefile that builds the toolkit, tests, and examples,
+  `make check` to run the suite headless, `make install` to a PREFIX with a
+  `pgui-flags` helper for consumers, and the installable `pgui(3)` man page.
+- Documentation: the README, a tutorial, an API reference, the man page, a docs
+  index, and three graded example programs (`counter`, `form`, `browser`).
+- Project infrastructure: a CI workflow running `make check`, `CONTRIBUTING.md`,
+  and a tracked `commit-msg` hook installed with `make hooks`.

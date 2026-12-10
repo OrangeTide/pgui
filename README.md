@@ -188,6 +188,8 @@ Known limits: the SDL3 backend is the only one shipped (an embedded backend is
 planned behind the same seam), there is no horizontal scrolling in the text views,
 and the theme is System 7 only. The API may still shift.
 
+The [changelog](CHANGELOG.md) records what has landed.
+
 ## License
 
 The code is machine-written and carries no copyright. Every source file is offered
