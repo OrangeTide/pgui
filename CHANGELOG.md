@@ -26,9 +26,13 @@ tagged, these entries move under it with the date.
   `TTree` outline with twisties.
 - Dialogs: the modal stack in `TWindow`, `TModal`, `TDialog`, `TNotice`, and the
   floating `TPopupMenu`.
-- Icon views: a two-plane glyph (`TIconGlyph`), the built-in glyph set
-  (`pgicons`), `TIconCell`, and the `TIconView` grid with rubber-band select and
-  inline rename.
+- Icon views: a glyph (`TIconGlyph`), the built-in glyph set (`pgicons`),
+  `TIconCell`, and the `TIconView` grid with rubber-band select and inline rename.
+- Native vector icons (`pgvec`): a monochrome stroke-vector format (`.xvh`) cooked
+  from CC0 SVGs by the host tool `svg2xvh` and compiled in, rendered through a new
+  canvas `FillPoly` primitive so icons stay crisp at any size. The built-in desktop
+  icons (the Finder, the icon view, the file dialog) are drawn from this CC0 set,
+  retiring the ASCII-art bitmap glyphs.
 - The filesystem model (`pgfs`) with a provider seam, and the `TFinderWindow` and
   `TFileDialog` composites built on it.
 - The code editor: `TEditor` with a row API and style runs, a pluggable

@@ -36,7 +36,8 @@ Conventions used below:
 | `pgconfig` | `TPgConfig`, the git-style config reader |
 | `pgtextedit` | `TTextEdit`, the text buffer behind the editing widgets |
 | `pgsyntax` | `TSyntax`, a pluggable highlighter |
-| `pgicons` | built-in icon glyphs and a glyph builder |
+| `pgicons` | built-in icon glyphs (vector-backed) and a bitmap glyph builder |
+| `pgvec` | `PgVecFind`, `PgDrawIcon`, the built-in CC0 vector icon set (`.xvh`) |
 | `pgclip` | clipboard get and set |
 | `pgversion` | `PGUIVersion`, the build's version string |
 | `pgfs` | `TFsModel`, the filesystem model, and its provider seam |
@@ -80,7 +81,9 @@ parchment background).
 - `TWindowFlag` = `(wfClose, wfZoom, wfGrow, wfDrag, wfCollapse, wfMinimize)`;
   `TWindowFlags` is a set of them. The last two add a collapse (window-shade) box
   and an iconify box to the title bar, for the embedded window manager.
-- `TIconGlyph` - a two-plane (ink and paper) small glyph. Build through `pgicons`.
+- `TIconGlyph` - a small glyph. It is either a two-plane (ink and paper) bitmap, or
+  vector-backed (a `Vec` reference into the `pgvec` set, drawn as scalable strokes).
+  Build through `pgicons`.
 - `TTheme` - the abstract look. It reports metrics (`TitleBarHeight`,
   `BorderWidth`, `MenuBarHeight`, `ScrollbarSize`, and so on) and draws every
   chrome and control part (`DrawWindow`, `DrawButton`, `DrawField`,
@@ -392,13 +395,27 @@ Feed the output to `TEditor.ApplyStyles`.
 
 ## pgicons
 
-Built-in glyphs and a builder.
+Built-in glyphs and a bitmap glyph builder. The stock glyphs are vector-backed
+(each references a `pgvec` icon), so they scale cleanly.
 
-- `PgBuildGlyph(rows): TIconGlyph` - build a glyph from an array of pixel-row
+- `PgBuildGlyph(rows): TIconGlyph` - build a bitmap glyph from an array of pixel-row
   strings.
 - `IconFolder`, `IconFolderOpen`, `IconDocument`, `IconApp`, `IconDisk`,
   `IconUp` - the stock glyphs.
 - `IconForEntry(kind, name): TIconGlyph` - the right glyph for a filesystem entry.
+
+## pgvec
+
+The built-in vector icon set: monochrome stroke art cooked from CC0 SVGs into the
+`.xvh` format and compiled in. Rendered natively through the canvas, so icons stay
+crisp at any size.
+
+- `PgVecCount: LongInt` - how many icons are built in.
+- `PgVecAt(i): PPgVecIcon` - the icon at an index, or `nil`.
+- `PgVecFind(name): PPgVecIcon` - the icon by name (for example `folder`,
+  `file-text`, `settings`, `user`), or `nil`.
+- `PgDrawIcon(cv, icon, r, color)` - draw an icon scaled into a rect, aspect
+  preserved and centered, stroked in one color.
 
 ## pgclip
 

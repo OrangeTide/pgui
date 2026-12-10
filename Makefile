@@ -61,7 +61,7 @@ $(SRCDIR)/pgversion.inc: FORCE
 
 FORCE:
 
-version: $(SRCDIR)/pgversion.inc | $(BUILDDIR)
+version: $(SRCDIR)/pgversion.inc | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/version.pas
 
 # Guard a release: version.mk, the git tag, docs, and the tree must agree.
@@ -122,142 +122,142 @@ XVH := $(wildcard assets/icons/*.xvh)
 $(BUILDDIR)/pgvec_art.o: $(CSRCDIR)/pgvec_art.c $(CSRCDIR)/pgvec.h $(XVH) | $(BUILDDIR)
 	$(CC) -c -O2 -Wall -I$(CSRCDIR) -Iassets/icons -o $@ $<
 
-smoke: | $(BUILDDIR)
+smoke: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/smoke.pas
 
-config: | $(BUILDDIR)
+config: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/config.pas
 
-menumode: | $(BUILDDIR)
+menumode: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/menumode.pas
 
-fontfind: | $(BUILDDIR)
+fontfind: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fontfind.pas
 
-menukbd: | $(BUILDDIR)
+menukbd: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/menukbd.pas
 
-focus: | $(BUILDDIR)
+focus: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/focus.pas
 
-layout: | $(BUILDDIR)
+layout: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/layout.pas
 
-scrollbar: | $(BUILDDIR)
+scrollbar: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/scrollbar.pas
 
-textedit: | $(BUILDDIR)
+textedit: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/textedit.pas
 
-hscroll: | $(BUILDDIR)
+hscroll: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/hscroll.pas
 
-wm: | $(BUILDDIR)
+wm: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/wm.pas
 
-fillpoly: | $(BUILDDIR)
+fillpoly: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fillpoly.pas
 
-vecicon: $(BUILDDIR)/pgvec_art.o | $(BUILDDIR)
+vecicon: $(BUILDDIR)/pgvec_art.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/vecicon.pas
 
-embed: | $(BUILDDIR)
+embed: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/embed.pas
 
-fontstb: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR)
+fontstb: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fontstb.pas
 
-browse: | $(BUILDDIR)
+browse: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/browse.pas
 
-slider: | $(BUILDDIR)
+slider: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/slider.pas
 
-rendertext: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+rendertext: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/rendertext.pas
 
-hostwin: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+hostwin: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/hostwin.pas
 
-menubar: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+menubar: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/menubar.pas
 
-widgets: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+widgets: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/widgets.pas
 
-winxp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+winxp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/winxp.pas
 
-panels: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+panels: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/panels.pas
 
-scroll: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+scroll: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/scroll.pas
 
-split: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+split: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/split.pas
 
-dialog: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+dialog: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/dialog.pas
 
-iconcell: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+iconcell: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/iconcell.pas
 
-table: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+table: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/table.pas
 
-tree: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+tree: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/tree.pas
 
-fs: | $(BUILDDIR)
+fs: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fs.pas
 
-icons: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+icons: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/icons.pas
 
-iconview: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+iconview: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/iconview.pas
 
-finder: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+finder: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/finder.pas
 
-filedlg: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+filedlg: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/filedlg.pas
 
-editor: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+editor: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/editor.pas
 
-findbar: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+findbar: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/findbar.pas
 
-items: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+items: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/items.pas
 
-tabs: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+tabs: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/tabs.pas
 
-combo: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+combo: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/combo.pas
 
-list: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+list: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/list.pas
 
-controls: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+controls: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/controls.pas
 
-textfield: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+textfield: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/textfield.pas
 
-textarea: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+textarea: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/textarea.pas
 
-popup: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+popup: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/popup.pas
 
-app: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+app: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/app.pas
 
-menuapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+menuapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/menuapp.pas
 
 # Hand-run examples. Add a name here and drop examples/<name>.pas in to get it.
@@ -267,7 +267,7 @@ EXAMPLES := hello counter form browser gallery embedded inventory vecicons
 
 examples: $(EXAMPLES:%=example-%)
 
-example-%: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
+example-%: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) examples/$*.pas
 
 # The embedded example is the one program that links the embedded backend: the
@@ -276,11 +276,11 @@ example-%: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR)
 # backend a program gets is settled by the units it names (pgfontembed and
 # pghostembed here, pgfontnative and pghostsdl for the native build) and the
 # glue object this rule links; there is no single global define to flip.
-example-embedded: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR)
+example-embedded: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) examples/embedded.pas
 
 # The vector-icon demo links the native font glue and the icon art object.
-example-vecicons: $(BUILDDIR)/pgfont_ft.o $(BUILDDIR)/pgvec_art.o | $(BUILDDIR)
+example-vecicons: $(BUILDDIR)/pgfont_ft.o $(BUILDDIR)/pgvec_art.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) examples/vecicons.pas
 
 run-%: example-%
@@ -291,7 +291,7 @@ run-%: example-%
 # the --theme override and converts each capture to PNG (committed screenshots are
 # PNG, never an uncompressed BMP). Needs xvfb-run and ImageMagick's convert.
 THEMES := system7 winxp
-run-themes: example-gallery | $(BUILDDIR)
+run-themes: example-gallery | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	@for t in $(THEMES); do \
 	    xvfb-run -a $(BUILDDIR)/gallery frame --theme $$t --out $(BUILDDIR)/gallery-$$t.bmp --shot >/dev/null; \
 	    convert $(BUILDDIR)/gallery-$$t.bmp docs/images/theme-$$t.png; \
@@ -358,13 +358,19 @@ $(WINBUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h \
                             $(WINFTDIR)/lib/libfreetype.a | $(WINBUILDDIR)
 	$(MINGW_CC) -c -O2 -Wall -I$(CSRCDIR) -I$(WINFTDIR)/include/freetype2 -o $@ $<
 
-win-build: $(SRCDIR)/pgversion.inc | $(WINBUILDDIR)
+# The vector-icon glue compiled for Win64, the Windows counterpart of pgvec_art.o.
+# Every GUI unit now pulls in pgvec (through pgtheme), so both the logic and the
+# GUI win builds link it.
+$(WINBUILDDIR)/pgvec_art.o: $(CSRCDIR)/pgvec_art.c $(CSRCDIR)/pgvec.h $(XVH) | $(WINBUILDDIR)
+	$(MINGW_CC) -c -O2 -Wall -I$(CSRCDIR) -Iassets/icons -o $@ $<
+
+win-build: $(SRCDIR)/pgversion.inc $(WINBUILDDIR)/pgvec_art.o | $(WINBUILDDIR)
 	@for t in $(WINTESTS); do \
 	  echo "  FPC(win64) $$t"; \
 	  $(FPC) $(WINFPCFLAGS) tests/$$t.pas >/dev/null || exit 1; \
 	done
 
-win-gui-build: $(WINBUILDDIR)/pgfont_ft.o | $(WINBUILDDIR)
+win-gui-build: $(WINBUILDDIR)/pgfont_ft.o $(WINBUILDDIR)/pgvec_art.o | $(WINBUILDDIR)
 	@for t in $(WINGUITESTS); do \
 	  echo "  FPC(win64,gui) $$t"; \
 	  $(FPC) $(WINGUIFLAGS) tests/$$t.pas >/dev/null || exit 1; \

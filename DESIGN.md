@@ -405,11 +405,22 @@ Core, no SDL, no OS:
   drives view. The Finder and file dialog join through `ChildPath` rather than a raw
   separator, so they navigate correctly on both.
 - `pgicons` -- the desktop icon set: folder, open folder, document, app, disk, and
-  an up arrow, as two-plane `TIconGlyph` values the icon view and Finder window
-  draw. Each glyph is built from ASCII art in the source (a `#` is ink, a `.` is
-  body, a space is transparent) through `PgBuildGlyph`, which a caller can reuse for
-  its own glyphs. `IconForEntry` maps a `pgfs` entry to a glyph, so a view asks for
-  an icon by kind and name without a case statement of its own.
+  an up arrow, as `TIconGlyph` values the icon view and Finder window draw. The
+  built-in glyphs are vector-backed: each references a CC0 icon in the `pgvec` set,
+  so it stays crisp at any size (the ASCII-art bitmaps it used to carry are retired).
+  `PgBuildGlyph` still builds a bitmap glyph from ASCII art (a `#` is ink, a `.` is
+  body, a space is transparent) for a caller that wants one, and the theme draws
+  either kind. `IconForEntry` maps a `pgfs` entry to a glyph, so a view asks for an
+  icon by kind and name without a case statement of its own.
+- `pgvec` -- the built-in vector icon set, the one piece of art in the toolkit that
+  is not machine-written. The icons are CC0 line SVGs cooked into `.xvh`, a small
+  stroke-vector header format (monochrome polylines in a normalized box), by the
+  host tool `svg2xvh` (which parses SVG with vendored `nanosvg`). The cooked headers
+  compile into one object through a C glue file, the same pattern as the font glue.
+  `PgDrawIcon` renders an icon by flattening each stroke to quads of the scaled
+  width and filling them through the canvas `FillPoly` primitive, so an icon is
+  crisp at any size. The icon set and the format are the subject of Arc 18; see
+  `ROADMAP.md`.
 - `pgbrowse` -- the abstract browse model, so the Finder is not welded to files.
   `TBrowseModel` is a navigable collection: an item has a display name, a container
   flag (enter) or leaf (open), and an icon glyph, and the model navigates by

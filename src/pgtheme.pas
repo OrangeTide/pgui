@@ -24,7 +24,7 @@ unit pgtheme;
 interface
 
 uses
-  pgcanvas;
+  pgcanvas, pgvec;
 
 type
   TWindowFlag  = (wfClose, wfZoom, wfGrow, wfDrag, wfCollapse, wfMinimize);
@@ -52,6 +52,10 @@ type
     W, H, RowBytes: LongInt;
     Ink:   array of Byte;
     Paper: array of Byte;
+    { When Vec is set (and no bitmap planes are present) the glyph is drawn from
+      scalable vector art instead of the Ink/Paper bitmap. W and H still drive
+      layout: the vector is scaled into a W*scale by H*scale box. }
+    Vec:   PPgVecIcon;
   end;
 
   {** The abstract theme. The Draw methods paint; the Rect methods report where
@@ -534,9 +538,18 @@ procedure TSystem7Theme.DrawIcon(cv: TCanvas; x, y: LongInt;
   const g: TIconGlyph; scale: LongInt; selected: Boolean);
 var
   paperTone, inkTone: TColor;
+  r: TRect;
 begin
   if selected then begin paperTone := clBlack; inkTone := clWhite; end
   else begin paperTone := clWhite; inkTone := clBlack; end;
+  if (g.Vec <> nil) and (Length(g.Ink) = 0) then begin
+    { scalable vector glyph: fill the box on selection so the strokes invert
+      cleanly, the way the paper plane does for a bitmap glyph }
+    r := Rect(x, y, x + g.W * scale, y + g.H * scale);
+    if selected then cv.FillRect(r, paperTone);
+    PgDrawIcon(cv, g.Vec, r, inkTone);
+    exit;
+  end;
   if Length(g.Paper) > 0 then
     cv.DrawBitmap(x, y, g.W, g.H, g.RowBytes, g.Paper, 0, scale, paperTone);
   if Length(g.Ink) > 0 then
@@ -1065,6 +1078,10 @@ begin
     so here the glyph is always paper-light, ink-dark. }
   if selected then
     cv.FillRect(Rect(x - 2, y - 2, x + g.W * scale + 2, y + g.H * scale + 2), clXpHi);
+  if (g.Vec <> nil) and (Length(g.Ink) = 0) then begin
+    PgDrawIcon(cv, g.Vec, Rect(x, y, x + g.W * scale, y + g.H * scale), clXpText);
+    exit;
+  end;
   if Length(g.Paper) > 0 then
     cv.DrawBitmap(x, y, g.W, g.H, g.RowBytes, g.Paper, 0, scale, clWhite);
   if Length(g.Ink) > 0 then

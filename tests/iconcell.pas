@@ -24,6 +24,7 @@ begin
   g.W := Length(rows[0]);
   bytesPerRow := (g.W + 7) div 8;
   g.RowBytes := bytesPerRow;
+  g.Vec := nil;
   SetLength(g.Ink, g.H * bytesPerRow);
   SetLength(g.Paper, g.H * bytesPerRow);
   FillChar(g.Ink[0], Length(g.Ink), 0);

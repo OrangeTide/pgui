@@ -1,10 +1,10 @@
 { SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
 program icons;
 
-{** The desktop icon set. The logic part checks the glyphs are non-empty and that
-  IconForEntry picks a folder glyph for a folder and an app glyph for an executable
-  name. The --shot part renders every glyph as a labelled tile and saves
-  build/icons.bmp. Exits non-zero on a failure. }
+{** The desktop icon set. The logic part checks the built-in glyphs carry vector
+  art and that IconForEntry picks a folder glyph for a folder and an app glyph for
+  an executable name. The --shot part renders every glyph as a labelled tile and
+  saves build/icons.bmp. Exits non-zero on a failure. }
 
 {$mode objfpc}{$H+}
 
@@ -23,13 +23,18 @@ end;
 
 function SameGlyph(const a, b: TIconGlyph): Boolean;
 begin
-  SameGlyph := (a.W = b.W) and (a.H = b.H) and (Length(a.Ink) = Length(b.Ink));
+  { the built-in icons are vector-backed, so identity is the vector reference;
+    a bitmap glyph (Vec = nil) compares by its shape instead }
+  if (a.Vec <> nil) or (b.Vec <> nil) then
+    SameGlyph := a.Vec = b.Vec
+  else
+    SameGlyph := (a.W = b.W) and (a.H = b.H) and (Length(a.Ink) = Length(b.Ink));
 end;
 
 procedure RunLogic;
 begin
-  Check((IconFolder.W > 0) and (Length(IconFolder.Ink) > 0), 'the folder glyph is non-empty');
-  Check((IconDocument.W > 0) and (Length(IconDocument.Paper) > 0), 'the document glyph has a body');
+  Check((IconFolder.W > 0) and (IconFolder.Vec <> nil), 'the folder glyph is non-empty');
+  Check((IconDocument.W > 0) and (IconDocument.Vec <> nil), 'the document glyph has art');
   Check(SameGlyph(IconForEntry(fkFolder, 'stuff'), IconFolder), 'a folder entry gets the folder glyph');
   Check(SameGlyph(IconForEntry(fkFile, 'run.sh'), IconApp), 'an executable name gets the app glyph');
   Check(SameGlyph(IconForEntry(fkFile, 'notes.md'), IconDocument), 'a plain file gets the document glyph');
