@@ -532,6 +532,8 @@ type
     function ColumnCount: LongInt;
     {** the cell text at a display row and column. }
     function CellAt(row, col: LongInt): String;
+    {** the stable Id of a display row, or -1 out of range. }
+    function RowId(row: LongInt): LongInt;
     {** a row's caller tag, set and read by its stable Id. }
     procedure SetRowTag(id, tag: LongInt);
     function RowTag(id: LongInt): LongInt;
@@ -2490,6 +2492,12 @@ begin
   if (row < 0) or (row > High(FRows)) then exit;
   if (col < 0) or (col > High(FRows[row].Cells)) then exit;
   CellAt := FRows[row].Cells[col];
+end;
+
+function TTable.RowId(row: LongInt): LongInt;
+begin
+  if (row >= 0) and (row <= High(FRows)) then RowId := FRows[row].Id
+  else RowId := -1;
 end;
 
 procedure TTable.SetRowTag(id, tag: LongInt);

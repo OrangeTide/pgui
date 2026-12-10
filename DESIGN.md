@@ -327,6 +327,14 @@ Core, no SDL, no OS:
   model, and a synthetic provider drives it with no disk. Double-clicking a folder
   enters it, opening a file fires `OnOpenFile`, a places click navigates, and Up
   goes to the parent. The menu bar is the window's own, set through the app shell.
+- `pgfiledlg` -- the open and save dialog, the integration test for the widget
+  stack. `TFileDialog` is a modal (`TDialog`) composed from a places list, a
+  sortable `TTable` of entries, a `TTextField` for the name, a `TCombo` filter, the
+  overwrite `TNotice`, and the `TFsModel`. Open mode picks an existing file; save
+  mode types a name and confirms an overwrite through the notice, which stacks as a
+  second modal over the dialog. Every piece is a widget from an earlier arc, so the
+  dialog is where they meet. `OnAccept` fires with `ResultPath` and the dialog
+  closes.
 
 Window host seam:
 
