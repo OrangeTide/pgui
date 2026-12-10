@@ -22,6 +22,7 @@ type
   TNode = record
     Name:      String;
     Container: Boolean;
+    Qty:       LongInt;            { a non-file field, for the details columns }
     Kids:      array of LongInt;   { indices into the node table }
   end;
 
@@ -43,27 +44,34 @@ type
     function PlaceCount: LongInt; override;
     function PlaceName(i: LongInt): String; override;
     function GoToPlace(i: LongInt): Boolean; override;
+    { the details columns: a non-file model's own fields }
+    function ColumnCount: LongInt; override;
+    function ColumnTitle(c: LongInt): String; override;
+    function ColumnRightAlign(c: LongInt): Boolean; override;
+    function ItemCell(i, c: LongInt): String; override;
   end;
 
 constructor TInvBrowse.Create;
-  procedure AddNode(const name: String; container: Boolean; const kids: array of LongInt);
+  procedure AddNode(const name: String; container: Boolean; qty: LongInt;
+                    const kids: array of LongInt);
   var k: LongInt;
   begin
     SetLength(FNodes, Length(FNodes) + 1);
     FNodes[High(FNodes)].Name := name;
     FNodes[High(FNodes)].Container := container;
+    FNodes[High(FNodes)].Qty := qty;
     SetLength(FNodes[High(FNodes)].Kids, Length(kids));
     for k := 0 to High(kids) do FNodes[High(FNodes)].Kids[k] := kids[k];
   end;
 begin
   inherited Create;
-  AddNode('Inventory', True,  [1, 2]);   { 0 root }
-  AddNode('Weapons',   True,  [3, 4]);   { 1 }
-  AddNode('Potions',   True,  [5, 6]);   { 2 }
-  AddNode('Sword',     False, []);       { 3 }
-  AddNode('Axe',       False, []);       { 4 }
-  AddNode('Heal',      False, []);       { 5 }
-  AddNode('Mana',      False, []);       { 6 }
+  AddNode('Inventory', True,  0, [1, 2]);   { 0 root }
+  AddNode('Weapons',   True,  0, [3, 4]);   { 1 }
+  AddNode('Potions',   True,  0, [5, 6]);   { 2 }
+  AddNode('Sword',     False, 1, []);       { 3 }
+  AddNode('Axe',       False, 2, []);       { 4 }
+  AddNode('Heal',      False, 9, []);       { 5 }
+  AddNode('Mana',      False, 4, []);       { 6 }
   FCur := 0;
 end;
 
@@ -133,6 +141,40 @@ begin
   GoToPlace := True;
 end;
 
+function TInvBrowse.ColumnCount: LongInt;
+begin
+  ColumnCount := 3;
+end;
+
+function TInvBrowse.ColumnTitle(c: LongInt): String;
+begin
+  case c of
+    0: ColumnTitle := 'Name';
+    1: ColumnTitle := 'Type';
+    2: ColumnTitle := 'Qty';
+  else
+    ColumnTitle := '';
+  end;
+end;
+
+function TInvBrowse.ColumnRightAlign(c: LongInt): Boolean;
+begin
+  ColumnRightAlign := c = 2;
+end;
+
+function TInvBrowse.ItemCell(i, c: LongInt): String;
+begin
+  case c of
+    0: ItemCell := FNodes[Kid(i)].Name;
+    1: if FNodes[Kid(i)].Container then ItemCell := 'Category'
+       else ItemCell := 'Item';
+    2: if FNodes[Kid(i)].Container then ItemCell := ''
+       else ItemCell := IntToStr(FNodes[Kid(i)].Qty);
+  else
+    ItemCell := '';
+  end;
+end;
+
 { ---- stub canvas ---- }
 
 type
@@ -192,11 +234,24 @@ begin
   f.View.OnKeyDown(e);
 end;
 
+procedure ActivateRow(t: TBrowseTable; idx: LongInt);
+var e: TUIEvent;
+begin
+  t.Table.Selected := t.Table.RowId(idx);
+  e := Default(TUIEvent);
+  e.Kind := uiKeyDown;
+  e.Key := UIKeyReturn;
+  t.Table.OnKeyDown(e);
+end;
+
 var
-  cv:  TStubCanvas;
-  win: TWindow;
-  f:   TFinderWindow;
-  inv: TInvBrowse;
+  cv:   TStubCanvas;
+  win:  TWindow;
+  f:    TFinderWindow;
+  inv:  TInvBrowse;
+  win2: TWindow;
+  tbl:  TBrowseTable;
+  inv2: TInvBrowse;
 begin
   theme := TSystem7Theme.Create;
   cv := TStubCanvas.Create;
@@ -237,8 +292,31 @@ begin
   Check(f.View.Count = 2, 'the place category lists its items');
   Check(f.Browse.ItemName(0) = 'Heal', 'the place shows the right items');
 
+  { ---- the details (table) view over the same abstract model ---- }
+  inv2 := TInvBrowse.Create;
+  win2 := TWindow.Create(theme, 'Inventory details', [wfClose], 420, 260);
+  tbl := TBrowseTable.Create(win2.Content, theme, inv2);
+  tbl.AlignFill := True;
+  tbl.Reload;
+  win2.Paint(cv, theme);
+
+  Check(tbl.Table.ColumnCount = 3, 'the table shows the model''s three columns');
+  Check(tbl.Browse.ColumnTitle(1) = 'Type', 'the model names its second column');
+  Check(tbl.Table.RowCount = 2, 'the table lists the top-level categories');
+  Check(tbl.Table.CellAt(0, 0) = 'Weapons', 'the name cell is the item name');
+  Check(tbl.Table.CellAt(0, 1) = 'Category', 'the type cell comes from the model');
+
+  { enter Weapons from the table, then read an item's own fields }
+  ActivateRow(tbl, 0);
+  win2.Paint(cv, theme);
+  Check(tbl.Browse.LocationLabel = 'Weapons', 'activating a row enters the category');
+  Check(tbl.Table.CellAt(0, 0) = 'Sword', 'the entered container lists its items');
+  Check(tbl.Table.CellAt(0, 2) = '1', 'the quantity cell shows the item field');
+
   win.Free;      { frees the finder tree; the model is the caller's }
   inv.Free;
+  win2.Free;
+  inv2.Free;
   cv.Free;
   theme.Free;
 

@@ -64,6 +64,34 @@ type
     property Places: TList     read FPlaces;
   end;
 
+  {** A details (table) view of a browse model: the same navigation as the
+    Finder, but rows and columns from the model instead of an icon grid. It reads
+    the model's ColumnCount/ColumnTitle/ItemCell, so a non-file model (contacts,
+    profiles, an inventory) shows its own fields. The caller owns the model. }
+  TBrowseTable = class(TBox)
+  private
+    FTheme:     TTheme;
+    FBrowse:    TBrowseModel;
+    FPlaces:    TList;
+    FTable:     TTable;
+    FPathLabel: TLabel;
+    FUpBtn:     TButton;
+    FSplit:     TSplit;
+    procedure BuildUI;
+  public
+    OnOpenItem: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme; ABrowse: TBrowseModel);
+    {** rebuild the sidebar, columns, rows, and location from the model. }
+    procedure Reload;
+    {** go up to the parent and reload; returns success. }
+    function UpDir: Boolean;
+    {** the selected row's item index in the model, or -1. }
+    function SelectedItem: LongInt;
+    property Browse: TBrowseModel read FBrowse;
+    property Table:  TTable       read FTable;
+    property Places: TList        read FPlaces;
+  end;
+
 implementation
 
 { ---- callbacks, routed through sender.Data ---- }
@@ -200,6 +228,122 @@ var
 begin
   sel := FView.SelectedIndex;
   if sel >= 0 then SelectedName := FView.ItemName(sel) else SelectedName := '';
+end;
+
+{ ---- TBrowseTable ---- }
+
+procedure BtOpen(sender: TWidget);
+var
+  t: TBrowseTable;
+  tag: LongInt;
+begin
+  t := TBrowseTable(sender.Data);
+  tag := t.SelectedItem;
+  if (tag < 0) or (tag >= t.FBrowse.Count) then exit;
+  if t.FBrowse.ItemIsContainer(tag) then begin
+    if t.FBrowse.EnterItem(tag) then t.Reload;
+  end else if Assigned(t.OnOpenItem) then
+    t.OnOpenItem(t);
+end;
+
+procedure BtPlace(sender: TWidget);
+var
+  t: TBrowseTable;
+  i: LongInt;
+begin
+  t := TBrowseTable(sender.Data);
+  i := t.FPlaces.Selected;
+  if (i >= 0) and (i < t.FBrowse.PlaceCount) then
+    if t.FBrowse.GoToPlace(i) then t.Reload;
+end;
+
+procedure BtUp(sender: TWidget);
+begin
+  TBrowseTable(sender.Data).UpDir;
+end;
+
+procedure TBrowseTable.BuildUI;
+var
+  top:   TBox;
+  c:     LongInt;
+  colAlign: TColAlign;
+begin
+  Pad := 0;
+  Gap := 4;
+  Align := baStretch;
+
+  top := TBox.Create(Self, bdRow);
+  top.Gap := 6;
+  top.Align := baCenter;
+  FUpBtn := TButton.Create(top, 'Up', 0, 0, 44, 22);
+  FUpBtn.SetPreferred(44, 22);
+  FUpBtn.Data := Self;
+  FUpBtn.OnClick := @BtUp;
+  FPathLabel := TLabel.Create(top, '', 0, 0);
+  FPathLabel.Grow := 1;
+
+  FSplit := TSplit.Create(Self, FTheme, spLeftRight);
+  FSplit.AlignFill := True;
+  FSplit.Ratio := 280;
+  FSplit.MinSize := 60;
+
+  FPlaces := TList.Create(FSplit.PaneA, FTheme);
+  FPlaces.AlignFill := True;
+  FPlaces.Data := Self;
+  FPlaces.OnSelect := @BtPlace;
+  FPlaces.OnActivate := @BtPlace;
+
+  FTable := TTable.Create(FSplit.PaneB, FTheme);
+  FTable.AlignFill := True;
+  FTable.Data := Self;
+  FTable.OnActivate := @BtOpen;
+  for c := 0 to FBrowse.ColumnCount - 1 do begin
+    if FBrowse.ColumnRightAlign(c) then colAlign := caRight else colAlign := caLeft;
+    FTable.AddColumn(FBrowse.ColumnTitle(c), FBrowse.ColumnWidth(c),
+                     Ord(c = 0), colAlign, FBrowse.ColumnRightAlign(c));
+  end;
+end;
+
+constructor TBrowseTable.Create(AParent: TWidget; ATheme: TTheme; ABrowse: TBrowseModel);
+begin
+  inherited Create(AParent, bdColumn);
+  FTheme := ATheme;
+  FBrowse := ABrowse;
+  BuildUI;
+end;
+
+procedure TBrowseTable.Reload;
+var
+  i, c, id, nc: LongInt;
+  cells: array of String;
+begin
+  FTable.Clear;
+  nc := FBrowse.ColumnCount;
+  SetLength(cells, nc);
+  for i := 0 to FBrowse.Count - 1 do begin
+    for c := 0 to nc - 1 do cells[c] := FBrowse.ItemCell(i, c);
+    id := FTable.AddRow(cells);
+    FTable.SetRowTag(id, i);
+  end;
+  FPlaces.Clear;
+  for i := 0 to FBrowse.PlaceCount - 1 do
+    FPlaces.AddItem(FBrowse.PlaceName(i));
+  FPlaces.Deselect;
+  FPathLabel.Caption := FBrowse.LocationLabel;
+end;
+
+function TBrowseTable.UpDir: Boolean;
+begin
+  UpDir := FBrowse.Up;
+  if UpDir then Reload;
+end;
+
+function TBrowseTable.SelectedItem: LongInt;
+begin
+  if FTable.Selected >= 0 then
+    SelectedItem := FTable.RowTag(FTable.Selected)
+  else
+    SelectedItem := -1;
 end;
 
 end.

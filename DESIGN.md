@@ -401,7 +401,14 @@ Core, no SDL, no OS:
   show contacts, profiles, or a game inventory in the Finder. The filesystem is one
   model, through the `TFsBrowser` adapter that wraps a `TFsModel`. The decision was
   an adapter rather than refactoring `pgfs`: `pgfs` stays UI-free (no theme or icon
-  dependency), and the icon mapping (from `pgicons`) lives in the adapter.
+  dependency), and the icon mapping (from `pgicons`) lives in the adapter. The model
+  also carries columns for a details view (`ColumnCount`, `ColumnTitle`,
+  `ColumnWidth`, `ColumnRightAlign`, `ItemCell`), defaulting to a single Name column
+  so a model overrides them only to show more fields. The defaults live on the base
+  class, not an abstract method, so an existing model keeps working; `TFsBrowser`
+  overrides them for the file columns (Name, Size, Kind). The file dialog reads a
+  model's columns instead of hardcoding them, which is what lets a non-file model
+  present its own fields.
 - `pgfinder` -- the Finder window, the minimalist System 7 folder window, composed
   from the widgets below it. `TFinderWindow` is a layout box the app drops into a
   window's content: an Up button and a location label across the top, then a split
@@ -412,7 +419,9 @@ Core, no SDL, no OS:
   is unchanged; another takes any browse model for application data. Double-clicking
   a container enters it, opening a leaf fires `OnOpenFile`, a places click navigates,
   and Up goes to the parent. The menu bar is the window's own, set through the app
-  shell.
+  shell. `TBrowseTable` is the same composite with a `TTable` in place of the icon
+  grid, built from the model's columns, so a non-file model (contacts, profiles, an
+  inventory) shows its own fields in a details view.
 - `pgfiledlg` -- the open and save dialog, the integration test for the widget
   stack. `TFileDialog` is a modal (`TDialog`) composed from a places list, a
   sortable `TTable` of entries, a `TTextField` for the name, a `TCombo` filter, the

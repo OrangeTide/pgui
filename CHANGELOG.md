@@ -67,6 +67,13 @@ tagged, these entries move under it with the date.
   navigation. The filesystem is one model, through the `TFsBrowser` adapter.
   `TFinderWindow` binds a `TBrowseModel`; the `TFsModel` constructor still works. The
   `examples/inventory.pas` demo shows the Finder over a game inventory.
+- Generic columns for a details view: `TBrowseModel` carries `ColumnCount`,
+  `ColumnTitle`, `ColumnWidth`, `ColumnRightAlign`, and `ItemCell`, defaulting to a
+  single Name column. `TFsBrowser` supplies the file columns (Name, Size, Kind), and
+  the file dialog reads a model's columns instead of hardcoding them.
+  `pgfinder.TBrowseTable` is a details (table) view of any browse model, so a
+  non-file model shows its own fields; `examples/inventory.pas` adds a details
+  window over the inventory (Name, Type, Qty).
 - A second theme, `TWinXpTheme`, the Windows XP (Luna) look: a blue gradient title
   bar with a right-side red close button, beige controls, gradient button faces,
   and sunken wells. `PgMakeTheme(name)` selects a theme from the `theme` config

@@ -26,6 +26,7 @@ type
     Name:      String;
     Container: Boolean;
     Weapon:    Boolean;          { picks the leaf icon }
+    Qty:       LongInt;          { a non-file field, for the details columns }
     Kids:      array of LongInt;
   end;
 
@@ -35,7 +36,7 @@ type
     FCur:   LongInt;
     FStack: array of LongInt;
     procedure AddNode(const name: String; container, weapon: Boolean;
-                      const kids: array of LongInt);
+                      qty: LongInt; const kids: array of LongInt);
     function Kid(i: LongInt): LongInt;
   public
     constructor Create;
@@ -49,16 +50,22 @@ type
     function PlaceCount: LongInt; override;
     function PlaceName(i: LongInt): String; override;
     function GoToPlace(i: LongInt): Boolean; override;
+    { the details columns, this model's own fields }
+    function ColumnCount: LongInt; override;
+    function ColumnTitle(c: LongInt): String; override;
+    function ColumnRightAlign(c: LongInt): Boolean; override;
+    function ItemCell(i, c: LongInt): String; override;
   end;
 
 procedure TInvBrowse.AddNode(const name: String; container, weapon: Boolean;
-  const kids: array of LongInt);
+  qty: LongInt; const kids: array of LongInt);
 var k: LongInt;
 begin
   SetLength(FNodes, Length(FNodes) + 1);
   FNodes[High(FNodes)].Name := name;
   FNodes[High(FNodes)].Container := container;
   FNodes[High(FNodes)].Weapon := weapon;
+  FNodes[High(FNodes)].Qty := qty;
   SetLength(FNodes[High(FNodes)].Kids, Length(kids));
   for k := 0 to High(kids) do FNodes[High(FNodes)].Kids[k] := kids[k];
 end;
@@ -66,17 +73,17 @@ end;
 constructor TInvBrowse.Create;
 begin
   inherited Create;
-  AddNode('Inventory', True,  False, [1, 2, 3]);   { 0 root }
-  AddNode('Weapons',   True,  False, [4, 5, 6]);    { 1 }
-  AddNode('Potions',   True,  False, [7, 8]);       { 2 }
-  AddNode('Armor',     True,  False, [9, 10]);      { 3 }
-  AddNode('Short Sword', False, True,  []);         { 4 }
-  AddNode('War Axe',     False, True,  []);         { 5 }
-  AddNode('Long Bow',    False, True,  []);         { 6 }
-  AddNode('Healing',     False, False, []);         { 7 }
-  AddNode('Mana',        False, False, []);         { 8 }
-  AddNode('Leather Vest',False, True,  []);         { 9 }
-  AddNode('Iron Helm',   False, True,  []);         { 10 }
+  AddNode('Inventory', True,  False, 0, [1, 2, 3]);   { 0 root }
+  AddNode('Weapons',   True,  False, 0, [4, 5, 6]);    { 1 }
+  AddNode('Potions',   True,  False, 0, [7, 8]);       { 2 }
+  AddNode('Armor',     True,  False, 0, [9, 10]);      { 3 }
+  AddNode('Short Sword', False, True,  1, []);         { 4 }
+  AddNode('War Axe',     False, True,  1, []);         { 5 }
+  AddNode('Long Bow',    False, True,  2, []);         { 6 }
+  AddNode('Healing',     False, False, 12, []);        { 7 }
+  AddNode('Mana',        False, False, 7, []);         { 8 }
+  AddNode('Leather Vest',False, True,  1, []);         { 9 }
+  AddNode('Iron Helm',   False, True,  3, []);         { 10 }
   FCur := 0;
 end;
 
@@ -153,16 +160,54 @@ begin
   GoToPlace := True;
 end;
 
+function TInvBrowse.ColumnCount: LongInt;
+begin
+  ColumnCount := 3;
+end;
+
+function TInvBrowse.ColumnTitle(c: LongInt): String;
+begin
+  case c of
+    0: ColumnTitle := 'Name';
+    1: ColumnTitle := 'Type';
+    2: ColumnTitle := 'Qty';
+  else ColumnTitle := '';
+  end;
+end;
+
+function TInvBrowse.ColumnRightAlign(c: LongInt): Boolean;
+begin
+  ColumnRightAlign := c = 2;
+end;
+
+function TInvBrowse.ItemCell(i, c: LongInt): String;
+var n: LongInt;
+begin
+  n := Kid(i);
+  case c of
+    0: ItemCell := FNodes[n].Name;
+    1: if FNodes[n].Container then ItemCell := 'Category'
+       else if FNodes[n].Weapon then ItemCell := 'Gear'
+       else ItemCell := 'Potion';
+    2: if FNodes[n].Container then ItemCell := ''
+       else ItemCell := IntToStr(FNodes[n].Qty);
+  else ItemCell := '';
+  end;
+end;
+
 { ---- the app ---- }
 
 var
-  host:   TSdlHost;
-  theme:  TTheme;
-  app:    TApp;
-  win:    TWindow;
-  inv:    TInvBrowse;
-  finder: TFinderWindow;
-  status: TLabel;
+  host:    TSdlHost;
+  theme:   TTheme;
+  app:     TApp;
+  win:     TWindow;
+  inv:     TInvBrowse;
+  finder:  TFinderWindow;
+  status:  TLabel;
+  win2:    TWindow;
+  inv2:    TInvBrowse;
+  details: TBrowseTable;
 
 procedure OnOpenItem(sender: TWidget);
 begin
@@ -202,14 +247,29 @@ begin
 
   finder.Reload;
 
+  { a second window shows the same kind of model as a details table, which reads
+    the model's own columns (Name, Type, Qty) instead of an icon grid. }
+  inv2 := TInvBrowse.Create;
+  win2 := app.NewWindow('Details', [wfClose, wfZoom, wfGrow, wfDrag], 480, 280);
+  details := TBrowseTable.Create(win2.Content, theme, inv2);
+  details.AlignFill := True;
+  details.Reload;
+
   if shot then begin
     inv.EnterItem(0);          { show the Weapons category in the shot }
     finder.Reload;
     finder.View.SelectIndex(0);
+    inv2.EnterItem(0);         { the details view, in the same category }
+    details.Reload;
     app.PaintAll;
     id := app.HostId(win);
     if host.SaveShot(id, 'build/inventory.bmp') then
       WriteLn('wrote build/inventory.bmp')
+    else
+      WriteLn('screenshot failed');
+    id := app.HostId(win2);
+    if host.SaveShot(id, 'build/inventory-details.bmp') then
+      WriteLn('wrote build/inventory-details.bmp')
     else
       WriteLn('screenshot failed');
   end else
@@ -219,4 +279,5 @@ begin
   theme.Free;
   host.Free;
   inv.Free;
+  inv2.Free;
 end.

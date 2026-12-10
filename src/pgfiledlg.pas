@@ -19,7 +19,7 @@ unit pgfiledlg;
 interface
 
 uses
-  SysUtils, pgcanvas, pgtheme, pgui, pgfs;
+  SysUtils, pgcanvas, pgtheme, pgui, pgfs, pgbrowse;
 
 type
   TFileMode = (fmOpen, fmSave);
@@ -29,6 +29,7 @@ type
   TFileDialog = class(TDialog)
   private
     FModel:      TFsModel;
+    FBrowse:     TFsBrowser;
     FMode:       TFileMode;
     FDirLabel:   TLabel;
     FTable:      TTable;
@@ -39,6 +40,7 @@ type
     FCancel:     TButton;
     FFilterExts: array of TStringArray;
     FResultPath: String;
+    procedure BuildColumns;
     procedure Reload;
     function FindFile(const name: String): Boolean;
     procedure DoAccept;
@@ -47,6 +49,7 @@ type
   public
     OnAccept: TNotifyProc;
     constructor Create(ATheme: TTheme; AModel: TFsModel; AMode: TFileMode);
+    destructor Destroy; override;
     {** add a format filter: a caption and the extensions it allows (empty for
       every file). The first filter added is the initial one. }
     procedure AddFilter(const caption: String; const exts: array of String);
@@ -137,6 +140,7 @@ begin
   else begin title := 'Open'; acceptCap := 'Open'; end;
   inherited Create(ATheme, title);
   FModel := AModel;
+  FBrowse := TFsBrowser.Create(AModel, False);
   FMode := AMode;
 
   FDirLabel := TLabel.Create(Content, '', 0, 0);
@@ -155,9 +159,7 @@ begin
   FTable.SetPreferred(280, 190);
   FTable.AlignFill := True;    { fills the row's leftover width and its height }
   FTable.Data := Self;
-  FTable.AddColumn('Name', 150, 1, caLeft, False);
-  FTable.AddColumn('Size', 70, 0, caRight, True);
-  FTable.AddColumn('Kind', 70, 0, caLeft, False);
+  BuildColumns;
   FTable.OnSelect := @FdTableSelect;
   FTable.OnActivate := @FdTableOpen;
 
@@ -184,6 +186,24 @@ begin
   FAccept := AddButton(acceptCap, True, False);
   FAccept.Data := Self;
   FAccept.OnClick := @FdAcceptClick;
+end;
+
+destructor TFileDialog.Destroy;
+begin
+  FBrowse.Free;
+  inherited Destroy;
+end;
+
+procedure TFileDialog.BuildColumns;
+var
+  c: LongInt;
+  align: TColAlign;
+begin
+  for c := 0 to FBrowse.ColumnCount - 1 do begin
+    if FBrowse.ColumnRightAlign(c) then align := caRight else align := caLeft;
+    FTable.AddColumn(FBrowse.ColumnTitle(c), FBrowse.ColumnWidth(c),
+                     Ord(c = 0), align, FBrowse.ColumnRightAlign(c));
+  end;
 end;
 
 procedure TFileDialog.AddFilter(const caption: String; const exts: array of String);
@@ -217,19 +237,15 @@ end;
 
 procedure TFileDialog.Reload;
 var
-  i, id: LongInt;
-  e: TFsEntry;
-  kindStr: String;
+  i, c, id, nc: LongInt;
+  cells: TStringArray;
 begin
   FTable.Clear;
-  for i := 0 to FModel.Count - 1 do begin
-    e := FModel.Entry(i);
-    if e.Kind = fkFolder then kindStr := 'Folder'
-    else begin
-      kindStr := UpperCase(FsExt(e.Name));
-      if kindStr = '' then kindStr := 'File';
-    end;
-    id := FTable.AddRow([e.Name, IntToStr(e.Size), kindStr]);
+  nc := FBrowse.ColumnCount;
+  SetLength(cells, nc);
+  for i := 0 to FBrowse.Count - 1 do begin
+    for c := 0 to nc - 1 do cells[c] := FBrowse.ItemCell(i, c);
+    id := FTable.AddRow(cells);
     FTable.SetRowTag(id, i);
   end;
   FPlaces.Clear;

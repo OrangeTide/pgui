@@ -423,9 +423,14 @@ The abstract browse model, so the Finder drives any data, not only files.
 - `TBrowseModel` - a navigable collection. `Count`, `ItemName(i)`,
   `ItemIsContainer(i)`, `ItemIcon(i)`, `EnterItem(i)` (True if it navigated into a
   container, False for a leaf to open), `Up`, `LocationLabel`,
-  `PlaceCount`/`PlaceName(i)`/`GoToPlace(i)`. Subclass it for application data.
+  `PlaceCount`/`PlaceName(i)`/`GoToPlace(i)`. For a details (table) view it also
+  carries columns: `ColumnCount`, `ColumnTitle(c)`, `ColumnWidth(c)`,
+  `ColumnRightAlign(c)`, and `ItemCell(i, c)`, defaulting to one left-aligned Name
+  column whose cell is the item name, so a model overrides them only to show more
+  fields. Subclass it for application data.
 - `TFsBrowser: TBrowseModel` - adapts a `pgfs.TFsModel` to the model, supplying the
-  file icons. `Create(fs, ownFs = False)`; `Fs` is the wrapped model.
+  file icons and the file columns (Name, Size, Kind). `Create(fs, ownFs = False)`;
+  `Fs` is the wrapped model.
 
 ## pgfinder
 
@@ -435,6 +440,11 @@ The abstract browse model, so the Finder drives any data, not only files.
   `Create(parent, theme, browse: TBrowseModel)` drives application data.
   `Reload`, `Navigate(path)` (filesystem only), `UpDir`, `SelectedName`, `Browse`,
   `Model` (the filesystem model, or nil), `View`, `Places`, `OnOpenFile`.
+- `TBrowseTable: TBox` - a details (table) view of any browse model: the same Up
+  button, location label, and places sidebar, but a `TTable` built from the model's
+  columns instead of an icon grid. `Create(parent, theme, browse: TBrowseModel)`
+  (the caller owns the model), `Reload`, `UpDir`, `SelectedItem` (the selected row's
+  item index, or -1), `Browse`, `Table`, `Places`, `OnOpenItem`.
 
 ## pgfiledlg
 

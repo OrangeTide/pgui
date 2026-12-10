@@ -315,10 +315,15 @@ abstract collection model, with the filesystem as one implementation. Done.
   `TFsEntry`. A convenience constructor still takes a `TFsModel` and wraps it in a
   `TFsBrowser`, and the `Model` property returns the underlying filesystem model, so
   the file browser and its shot are unchanged. The icon comes from the item.
-- M16.3 (deferred) Generic columns for the table-based file dialog. M16.2 proved the
-  icon-view Finder is enough for the headline use (non-file collections), and the
-  file dialog's table stays file-specific for now. Revisit if an app needs a
-  column-based view over non-file data.
+- M16.3 (done) Generic columns, so a details view reads any model's fields.
+  `TBrowseModel` gains a columns seam: `ColumnCount`, `ColumnTitle`, `ColumnWidth`,
+  `ColumnRightAlign`, and `ItemCell`, defaulting to a single Name column so a model
+  overrides them only to show more. `TFsBrowser` supplies the file columns (Name,
+  Size, Kind), and the file dialog's table now reads the model's columns instead of
+  hardcoding them. `pgfinder.TBrowseTable` is a details (table) view of any browse
+  model, the same navigation as the Finder but rows and columns from the model, so a
+  contacts, profile, or inventory model shows its own fields. `tests/browse.pas` and
+  `examples/inventory.pas` drive it with a three-column (Name, Type, Qty) inventory.
 - M16.4 (done) `tests/browse.pas` drives the Finder over a synthetic in-memory
   inventory with no disk, entering a category, opening a leaf, a place jump, and up.
   `examples/inventory.pas` shows the Finder over a game inventory under SDL, with a

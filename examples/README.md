@@ -21,8 +21,10 @@ project `Makefile` from the repository root.
   System 7.
 - `inventory.pas` - the Finder over abstract data, not files: a game inventory
   (categories of items) in the same `TFinderWindow` the file browser uses, through a
-  `pgbrowse` model. Enter a category, select an item, or jump with a place. Pass
-  `--shot` to render one frame to `build/inventory.bmp`.
+  `pgbrowse` model. Enter a category, select an item, or jump with a place. A second
+  window shows the same data as a details table (`TBrowseTable`) with the model's own
+  columns (Name, Type, Qty). Pass `--shot` to render one frame to each of
+  `build/inventory.bmp` and `build/inventory-details.bmp`.
 - `embedded.pas` - the embedded backend: one SDL window hosting three PGUI windows
   on one surface, which PGUI's own window manager stacks, raises, drags, and
   resizes. It links the stb_truetype text backend, not FreeType. Drag a title bar
