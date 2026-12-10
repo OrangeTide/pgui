@@ -488,11 +488,22 @@ Shell:
   names only the abstract `TWindowHost`, so the same shell drives the native and
   embedded backends.
 
+Canvas text layer (backend-neutral):
+
+- `pgfontcanvas` -- `TFontCanvas`, the reusable text layer. It owns the glyph
+  rasterizing, the glyph cache, and the string layout (advance, kerning,
+  baseline), and draws `FrameRect`, `HLine`, and `VLine` through `FillRect`. A
+  backend subclasses it and supplies only `FillRect`, the clip hooks, and
+  `DrawSprite` (composite an 8-bit coverage sprite tinted to one colour). So a
+  new backend implements a handful of renderer calls, not a text engine.
+
 SDL3 and canvas (native build only):
 
 - `sdl3` -- thin raw binding.
 - `sdl3util` -- thin convenience layer over `sdl3`.
-- `pgcanvassdl` -- `TCanvas` over `SDL_Renderer`, with a per-glyph texture cache.
+- `pgcanvassdl` -- a thin `TFontCanvas` over `SDL_Renderer`: it fills rects,
+  sets the clip, and uploads each coverage sprite to a cached texture that SDL
+  tints to the ink colour.
 
 ### Text
 

@@ -1,0 +1,276 @@
+{ SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
+unit pgfontcanvas;
+
+{** The reusable text layer for a canvas.
+
+  TFontCanvas sits between the drawing seam (pgcanvas.TCanvas) and a concrete
+  backend. It owns the whole text stack that every backend would otherwise have
+  to reimplement: it opens no renderer, but it rasterizes glyphs through a
+  TFontFace, caches them, and lays out a string (advance, kerning, baseline).
+  It draws each glyph, each 1-bit bitmap, and each line and frame through a
+  small set of primitives the backend fills in:
+
+    FillRect       fill a rectangle (inherited, still abstract here)
+    DrawSprite     composite an 8-bit coverage sprite tinted to one colour
+    the clip hooks (DoApplyClip, DoDisableClip)
+
+  FrameRect, HLine, and VLine come for free here, built on FillRect, and
+  FillPoly keeps its scanline default from TCanvas. So a new backend (a game's
+  own renderer, or the SDL one) implements a handful of calls, not a text
+  engine. TSdlCanvas and the portable TMemCanvas both subclass this.
+
+  A sprite is w by h bytes of 8-bit coverage, row-major, one byte per pixel. A
+  backend may stash a cached handle (a GPU texture, say) in the sprite's Backend
+  slot on first draw and release it from DoFreeGlyph; a pure-software backend
+  leaves Backend nil and reads Cov directly. }
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  pgcanvas, pgfont;
+
+const
+  GlyphCacheMax = 1024;   { codepoints below this are cached; above, drawn live }
+
+type
+  {** One rasterized glyph (or a scaled 1-bit bitmap). Cov holds W*H bytes of
+    8-bit coverage, row-major; it is empty for a blank glyph such as a space,
+    where only Advance matters. Left and Top are the pen bearings. Backend is a
+    scratch slot a backend owns: nil until the backend builds a cached handle,
+    released through DoFreeGlyph. }
+  TGlyphSprite = record
+    W, H:    LongInt;
+    Left:    LongInt;
+    Top:     LongInt;
+    Advance: LongInt;
+    Cov:     array of Byte;
+    Backend: Pointer;
+    Loaded:  Boolean;
+  end;
+  PGlyphSprite = ^TGlyphSprite;
+
+  TFontCanvas = class(TCanvas)
+  private
+    FFace:   TFontFace;
+    FCache:  array[0..GlyphCacheMax - 1] of PGlyphSprite;
+    FAscent, FTextH: LongInt;
+    function  BuildGlyph(codepoint: LongInt): TGlyphSprite;
+    function  GlyphOf(codepoint: LongInt): PGlyphSprite;
+  protected
+    {** composite sprite s at the top-left (dstX, dstY), tinting its coverage to
+      ink and honouring ink's own alpha. s^.Backend is the backend's to use and
+      cache; a software backend ignores it and reads s^.Cov. }
+    procedure DrawSprite(dstX, dstY: LongInt; s: PGlyphSprite; ink: TColor); virtual; abstract;
+    {** release any backend handle cached in s^.Backend. The default does
+      nothing, for a backend that keeps none. }
+    procedure DoFreeGlyph(s: PGlyphSprite); virtual;
+  public
+    {** the canvas lays out and rasterizes text through face. It frees neither
+      the face nor anything the face owns; it owns only its glyph cache. }
+    constructor Create(face: TFontFace);
+    destructor Destroy; override;
+
+    procedure FrameRect(const r: TRect; c: TColor); override;
+    procedure HLine(x1, x2, y: LongInt; c: TColor); override;
+    procedure VLine(x, y1, y2: LongInt; c: TColor); override;
+    procedure DrawText(x, y: LongInt; const s: String; c: TColor); override;
+    function  TextWidth(const s: String): LongInt; override;
+    function  TextHeight: LongInt; override;
+    procedure DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
+                         ofs, scale: LongInt; ink: TColor); override;
+  end;
+
+implementation
+
+{ ---- lifetime ---- }
+
+constructor TFontCanvas.Create(face: TFontFace);
+var
+  i: LongInt;
+begin
+  inherited Create;
+  FFace := face;
+  for i := 0 to GlyphCacheMax - 1 do FCache[i] := nil;
+  if (FFace <> nil) and FFace.IsValid then begin
+    FAscent := FFace.Ascent;
+    FTextH := FFace.Ascent + FFace.Descent;
+  end else begin
+    FAscent := 0;
+    FTextH := 0;
+  end;
+end;
+
+destructor TFontCanvas.Destroy;
+var
+  i: LongInt;
+begin
+  for i := 0 to GlyphCacheMax - 1 do
+    if FCache[i] <> nil then begin
+      DoFreeGlyph(FCache[i]);
+      Dispose(FCache[i]);
+    end;
+  inherited Destroy;
+end;
+
+procedure TFontCanvas.DoFreeGlyph(s: PGlyphSprite);
+begin
+  { no backend handle by default }
+end;
+
+{ ---- glyph rasterizing and cache ---- }
+
+function TFontCanvas.BuildGlyph(codepoint: LongInt): TGlyphSprite;
+var
+  gb: TGlyphBitmap;
+  n, row, col: LongInt;
+begin
+  BuildGlyph.W := 0; BuildGlyph.H := 0;
+  BuildGlyph.Left := 0; BuildGlyph.Top := 0; BuildGlyph.Advance := 0;
+  BuildGlyph.Backend := nil;
+  BuildGlyph.Loaded := True;
+  SetLength(BuildGlyph.Cov, 0);
+  if (FFace = nil) or not FFace.IsValid then exit;
+
+  gb := FFace.Render(codepoint);
+  BuildGlyph.W := gb.W;
+  BuildGlyph.H := gb.H;
+  BuildGlyph.Left := gb.Left;
+  BuildGlyph.Top := gb.Top;
+  BuildGlyph.Advance := gb.Advance;
+  if (gb.Pixels = nil) or (gb.W <= 0) or (gb.H <= 0) then exit;
+
+  { copy the face's transient coverage out at once (row-major, no padding) }
+  n := gb.W * gb.H;
+  SetLength(BuildGlyph.Cov, n);
+  for row := 0 to gb.H - 1 do
+    for col := 0 to gb.W - 1 do
+      BuildGlyph.Cov[row * gb.W + col] := (gb.Pixels + row * gb.Pitch + col)^;
+end;
+
+function TFontCanvas.GlyphOf(codepoint: LongInt): PGlyphSprite;
+begin
+  if FCache[codepoint] = nil then begin
+    New(FCache[codepoint]);
+    FCache[codepoint]^ := BuildGlyph(codepoint);
+  end;
+  GlyphOf := FCache[codepoint];
+end;
+
+{ ---- lines and frames, built on FillRect ---- }
+
+procedure TFontCanvas.HLine(x1, x2, y: LongInt; c: TColor);
+var
+  lo, hi: LongInt;
+begin
+  if x2 < x1 then begin lo := x2; hi := x1; end
+  else begin lo := x1; hi := x2; end;
+  FillRect(Rect(lo, y, hi + 1, y + 1), c);   { inclusive endpoints }
+end;
+
+procedure TFontCanvas.VLine(x, y1, y2: LongInt; c: TColor);
+var
+  lo, hi: LongInt;
+begin
+  if y2 < y1 then begin lo := y2; hi := y1; end
+  else begin lo := y1; hi := y2; end;
+  FillRect(Rect(x, lo, x + 1, hi + 1), c);
+end;
+
+procedure TFontCanvas.FrameRect(const r: TRect; c: TColor);
+begin
+  HLine(r.Left, r.Right - 1, r.Top, c);
+  HLine(r.Left, r.Right - 1, r.Bottom - 1, c);
+  VLine(r.Left, r.Top, r.Bottom - 1, c);
+  VLine(r.Right - 1, r.Top, r.Bottom - 1, c);
+end;
+
+{ ---- text ---- }
+
+procedure TFontCanvas.DrawText(x, y: LongInt; const s: String; c: TColor);
+var
+  i, pen, baseline, cp, prev: LongInt;
+  sp: PGlyphSprite;
+  temp: TGlyphSprite;
+  cached: Boolean;
+begin
+  if (FFace = nil) or not FFace.IsValid then exit;
+  pen := x;
+  baseline := y + FAscent;
+  prev := 0;
+  for i := 1 to Length(s) do begin
+    cp := Ord(s[i]);
+    if prev <> 0 then pen := pen + FFace.Kern(prev, cp);
+    cached := (cp >= 0) and (cp < GlyphCacheMax);
+    if cached then
+      sp := GlyphOf(cp)
+    else begin
+      temp := BuildGlyph(cp);
+      sp := @temp;
+    end;
+    if Length(sp^.Cov) > 0 then
+      DrawSprite(pen + sp^.Left, baseline - sp^.Top, sp, c);
+    pen := pen + sp^.Advance;
+    if not cached then DoFreeGlyph(sp);
+    prev := cp;
+  end;
+end;
+
+function TFontCanvas.TextWidth(const s: String): LongInt;
+var
+  i, w, cp, prev: LongInt;
+begin
+  w := 0;
+  prev := 0;
+  if (FFace = nil) or not FFace.IsValid then begin TextWidth := 0; exit; end;
+  for i := 1 to Length(s) do begin
+    cp := Ord(s[i]);
+    if prev <> 0 then w := w + FFace.Kern(prev, cp);
+    w := w + FFace.Advance(cp);
+    prev := cp;
+  end;
+  TextWidth := w;
+end;
+
+function TFontCanvas.TextHeight: LongInt;
+begin
+  TextHeight := FTextH;
+end;
+
+{ ---- 1-bit bitmaps (icons, custom glyphs) ---- }
+
+procedure TFontCanvas.DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
+  ofs, scale: LongInt; ink: TColor);
+var
+  temp: TGlyphSprite;
+  row, cb, k, col, sx, sy, sw, sh: LongInt;
+  b: Byte;
+begin
+  if (w <= 0) or (h <= 0) or (scale <= 0) then exit;
+  sw := w * scale;
+  sh := h * scale;
+  temp.W := sw;
+  temp.H := sh;
+  temp.Left := 0; temp.Top := 0; temp.Advance := 0;
+  temp.Backend := nil;
+  temp.Loaded := True;
+  SetLength(temp.Cov, sw * sh);   { zero-filled }
+  for row := 0 to h - 1 do
+    for cb := 0 to rowBytes - 1 do begin
+      b := bits[ofs + row * rowBytes + cb];
+      if b <> 0 then
+        for k := 0 to 7 do
+          if (b and (128 shr k)) <> 0 then begin
+            col := cb * 8 + k;
+            if col < w then
+              for sy := 0 to scale - 1 do
+                for sx := 0 to scale - 1 do
+                  temp.Cov[(row * scale + sy) * sw + (col * scale + sx)] := 255;
+          end;
+    end;
+  DrawSprite(x, y, @temp, ink);
+  DoFreeGlyph(@temp);
+end;
+
+end.
