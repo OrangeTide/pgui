@@ -60,6 +60,12 @@ type
       transparent. scale is an integer magnification. }
     procedure DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
                          ofs, scale: LongInt; ink: TColor); virtual; abstract;
+    {** fill a polygon (even-odd rule) with a flat color. Points are in the
+      canvas's coordinate space. The default is a scanline fill built on HLine, so
+      every backend gets it through the one primitive it already has; a backend may
+      override it for speed. This is the vector-icon drawing primitive: a stroke is
+      a run of filled quads. }
+    procedure FillPoly(const pts: array of TPoint; c: TColor); virtual;
   end;
 
 { ---- geometry helpers ---- }
@@ -156,6 +162,50 @@ begin
     DoApplyClip(FClipStack[High(FClipStack)])
   else
     DoDisableClip;
+end;
+
+procedure TCanvas.FillPoly(const pts: array of TPoint; c: TColor);
+var
+  n, i, j, k, y, ymin, ymax, cnt, tmp: LongInt;
+  xs: array of LongInt;
+begin
+  n := Length(pts);
+  if n < 3 then exit;
+
+  ymin := pts[0].Y;
+  ymax := pts[0].Y;
+  for i := 1 to n - 1 do begin
+    if pts[i].Y < ymin then ymin := pts[i].Y;
+    if pts[i].Y > ymax then ymax := pts[i].Y;
+  end;
+
+  SetLength(xs, n);
+  { one scanline per pixel row; fill the spans between even-odd crossings }
+  for y := ymin to ymax - 1 do begin
+    cnt := 0;
+    j := n - 1;
+    for i := 0 to n - 1 do begin
+      { edge j->i crosses the scanline at y when exactly one end is at or above it }
+      if (pts[i].Y <= y) <> (pts[j].Y <= y) then begin
+        xs[cnt] := pts[i].X +
+          (y - pts[i].Y) * (pts[j].X - pts[i].X) div (pts[j].Y - pts[i].Y);
+        Inc(cnt);
+      end;
+      j := i;
+    end;
+    { insertion-sort the crossings, then fill pixel runs between each pair }
+    for i := 1 to cnt - 1 do
+      for k := i downto 1 do
+        if xs[k] < xs[k - 1] then begin
+          tmp := xs[k]; xs[k] := xs[k - 1]; xs[k - 1] := tmp;
+        end else
+          break;
+    k := 0;
+    while k + 1 < cnt do begin
+      if xs[k + 1] > xs[k] then HLine(xs[k], xs[k + 1] - 1, y, c);
+      k := k + 2;
+    end;
+  end;
 end;
 
 end.
