@@ -63,6 +63,44 @@ the surface, calls `TApp.PaintAll`, and `host.DrawDecorations(theme)` to composi
 the focus ring, the icon strip, and the snap preview. The widget code is the same
 as the native build. See [examples/embedded.pas](examples/embedded.pas).
 
+## Theming
+
+A theme is the look: it draws every window frame, button face, and control from a
+plain descriptor, so the widgets stay look-neutral. Two ship with PGUI, and the
+same program renders in either with no code change.
+
+| | |
+|---|---|
+| ![System 7 theme](docs/images/theme-system7.png) | ![Windows XP theme](docs/images/theme-winxp.png) |
+| `TSystem7Theme`, the classic Macintosh look | `TWinXpTheme`, the Windows XP (Luna) look |
+
+Pick a theme by name and hand it to the app:
+
+```pascal
+theme := PgMakeTheme('winxp');       { or 'system7'; the app frees it }
+app   := TApp.Create(host, theme);
+```
+
+Or leave the choice to a config file, so a user can set it without a rebuild. The
+`theme` key under `[pgui]` (or a per-app `[pgui "myapp"]` subsection) selects it:
+
+```pascal
+cfg := TPgConfig.Create;
+theme := PgMakeTheme(cfg.GetApp(PgAppName, 'theme', 'system7'));
+cfg.Free;
+```
+
+Render the gallery in each theme to compare them, which also refreshes the two
+screenshots above:
+
+```sh
+make run-themes    # renders the gallery in every theme, saves a PNG of each
+```
+
+A custom look is a new `TTheme` subclass: override its `Draw*` methods and metrics.
+The two shipped themes are the worked examples. See
+[the design notes](DESIGN.md) for the seam.
+
 ## Screenshots
 
 | | |

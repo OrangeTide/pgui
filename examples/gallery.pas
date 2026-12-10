@@ -8,7 +8,7 @@ program gallery;
   status line, or quit. The menu bar runs in frame mode (below the title bar) or
   top mode (a shared strip pinned to the top), chosen by argument or config.
 
-  Usage: gallery [frame|top] [--shot]
+  Usage: gallery [frame|top] [--theme system7|winxp] [--out path] [--shot]
 
   With no --shot it runs interactively: click the buttons, drop the menus, open a
   second window. With --shot it runs one command, paints, and saves a screenshot
@@ -99,18 +99,26 @@ var
   win: TWindow;
   shot, topMode: Boolean;
   i: LongInt;
-  a, modeStr, shotPath, themeName: String;
+  a, modeStr, shotPath, themeName, themeArg, outArg: String;
   cfg: TPgConfig;
   shotId: TPgWindowId;
 begin
   shot := False;
   topMode := False;
   modeStr := '';
-  for i := 1 to ParamCount do begin
+  themeArg := '';
+  outArg := '';
+  i := 1;
+  while i <= ParamCount do begin
     a := ParamStr(i);
     if a = '--shot' then shot := True
     else if a = 'top' then begin topMode := True; modeStr := 'top'; end
-    else if a = 'frame' then begin topMode := False; modeStr := 'frame'; end;
+    else if a = 'frame' then begin topMode := False; modeStr := 'frame'; end
+    else if (a = '--theme') and (i < ParamCount) then
+      begin Inc(i); themeArg := ParamStr(i); end
+    else if (a = '--out') and (i < ParamCount) then
+      begin Inc(i); outArg := ParamStr(i); end;
+    Inc(i);
   end;
 
   { with no explicit mode, read it from config (menubar = frame | top | auto). A
@@ -126,9 +134,13 @@ begin
 
   { the theme is a config choice too: theme = system7 | winxp, resolved through
     the same per-app fallback, so [pgui "gallery"] can override [pgui]. }
-  cfg := TPgConfig.Create;
-  themeName := cfg.GetApp(PgAppName, 'theme', 'system7');
-  cfg.Free;
+  if themeArg <> '' then
+    themeName := themeArg          { an explicit --theme wins over config }
+  else begin
+    cfg := TPgConfig.Create;
+    themeName := cfg.GetApp(PgAppName, 'theme', 'system7');
+    cfg.Free;
+  end;
 
   host := TSdlHost.Create(15);
   if not host.Ready then begin
@@ -165,6 +177,7 @@ begin
       shotPath := 'build/gallery.bmp';
       shotId := app.HostId(win);
     end;
+    if outArg <> '' then shotPath := outArg;   { run-themes directs the output }
     if host.SaveShot(shotId, shotPath) then
       WriteLn('wrote ', shotPath)
     else

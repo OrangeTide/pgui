@@ -16,9 +16,11 @@ project `Makefile` from the repository root.
 - `gallery.pas` - a window with the System 7 chrome, labels, buttons, and a menu
   bar wired through the app. Buttons and menu items open a second window, change a
   status line, or quit. Pass `frame` or `top` to pick the menu-bar mode, or set
-  `menubar` in the config file. Set `theme = winxp` under `[pgui "gallery"]` (or
-  `[pgui]`) in the config to draw it in the Windows XP (Luna) theme instead of
-  System 7.
+  `menubar` in the config file. Pass `--theme system7` or `--theme winxp` to pick
+  the theme (or set `theme` under `[pgui "gallery"]` or `[pgui]` in the config).
+  With `--shot` it saves a screenshot; `--out path` directs where. `make run-themes`
+  uses these to render the gallery in every theme and save a PNG of each to
+  `docs/images/`.
 - `inventory.pas` - the Finder over abstract data, not files: a game inventory
   (categories of items) in the same `TFinderWindow` the file browser uses, through a
   `pgbrowse` model. Enter a category, select an item, or jump with a place. A second

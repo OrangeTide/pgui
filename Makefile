@@ -45,7 +45,7 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm embed fontstb browse findbar items popup app menuapp examples hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm embed fontstb browse findbar items popup app menuapp examples run-themes hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -254,6 +254,18 @@ example-embedded: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR)
 
 run-%: example-%
 	$(BUILDDIR)/$*
+
+# run-themes: render the gallery once per theme and save a PNG screenshot of each,
+# so the themes can be shown side by side. It exercises the gallery example with
+# the --theme override and converts each capture to PNG (committed screenshots are
+# PNG, never an uncompressed BMP). Needs xvfb-run and ImageMagick's convert.
+THEMES := system7 winxp
+run-themes: example-gallery | $(BUILDDIR)
+	@for t in $(THEMES); do \
+	    xvfb-run -a $(BUILDDIR)/gallery frame --theme $$t --out $(BUILDDIR)/gallery-$$t.bmp --shot >/dev/null; \
+	    convert $(BUILDDIR)/gallery-$$t.bmp docs/images/theme-$$t.png; \
+	    echo "wrote docs/images/theme-$$t.png"; \
+	done
 
 # ---- Windows cross-build and Wine test ----
 #
