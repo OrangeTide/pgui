@@ -1,0 +1,87 @@
+#!/bin/sh
+# commit-msg : reject commit messages that break git wrapping conventions.
+# SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense
+#
+# Rules enforced:
+#   1. Subject (line 1) is non-empty and <= 50 characters.
+#   2. Subject does not end with a period.
+#   3. If a body follows, line 2 is blank.
+#   4. Body lines are <= 72 characters, unless the line holds a single
+#      unbreakable token (a URL or path with no internal space) that is
+#      itself longer than the limit.
+#
+# Comment lines (#...) and the verbose diff are ignored. autosquash
+# (fixup!/squash!) and merge subjects bypass the subject checks since
+# they are generated or rewritten later.
+
+msgfile=$1
+subj_max=50
+body_max=72
+errors=0
+lineno=0
+seen_subject=0
+
+fail() {
+    printf 'commit-msg: %s\n' "$1" >&2
+    errors=$((errors + 1))
+}
+
+# Strip comment lines before scanning. The diff added by `commit -v`
+# lives below the "# ------------------------ >8 ------------------------"
+# scissors marker. Only the marker line itself is a comment; the diff
+# lines below it are raw text, so stop scanning at the marker to avoid
+# checking the message rules against the file diff.
+while IFS= read -r line; do
+    case $line in
+        *' >8 '*) break ;;
+        \#*) continue ;;
+    esac
+
+    lineno=$((lineno + 1))
+    len=${#line}
+
+    if [ "$lineno" -eq 1 ]; then
+        seen_subject=1
+        subject=$line
+        case $line in
+            fixup!*|squash!*|Merge\ *|Revert\ *) continue ;;
+        esac
+        if [ "$len" -eq 0 ]; then
+            fail "subject line is empty"
+        elif [ "$len" -gt "$subj_max" ]; then
+            fail "subject is $len chars, limit is $subj_max: $line"
+        fi
+        case $line in
+            *.) fail "subject must not end with a period: $line" ;;
+        esac
+        continue
+    fi
+
+    if [ "$lineno" -eq 2 ] && [ "$len" -ne 0 ]; then
+        fail "line 2 must be blank to separate subject from body"
+    fi
+
+    if [ "$len" -gt "$body_max" ]; then
+        # Allow the overrun only when a single unbreakable token (no
+        # internal whitespace, e.g. a URL) is longer than the limit.
+        longest=0
+        for tok in $line; do
+            [ "${#tok}" -gt "$longest" ] && longest=${#tok}
+        done
+        if [ "$longest" -le "$body_max" ]; then
+            fail "body line $lineno is $len chars, wrap at $body_max: $line"
+        fi
+    fi
+done < "$msgfile"
+
+if [ "$seen_subject" -eq 0 ]; then
+    fail "commit message is empty"
+fi
+
+if [ "$errors" -gt 0 ]; then
+    printf 'commit-msg: %d problem(s) found; commit aborted.\n' "$errors" >&2
+    printf 'commit-msg: fix the message, or use --no-verify to bypass.\n' >&2
+    exit 1
+fi
+
+exit 0

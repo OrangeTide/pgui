@@ -49,7 +49,10 @@ build there means the same thing it means locally.
 
 ## Commit messages
 
-The commit history follows the usual git conventions, and a local `commit-msg`
+Run `make hooks` once after cloning. It points git at the tracked `hooks/`
+directory, so the `commit-msg` check runs on every commit.
+
+The commit history follows the usual git conventions, and that `commit-msg`
 check enforces the first two:
 
 1. The subject line is at most 50 characters and does not end with a period.

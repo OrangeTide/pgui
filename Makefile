@@ -33,7 +33,12 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
-        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples install uninstall clean
+        widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples hooks install uninstall clean
+
+# Point git at the tracked hooks so the commit-message checks run locally.
+hooks:
+	git config core.hooksPath hooks
+	@echo "git hooks enabled from ./hooks"
 
 all: smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples
 
