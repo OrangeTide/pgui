@@ -547,6 +547,75 @@ type
     property SortAscending: Boolean read FSortAsc;
   end;
 
+  {** One node of a tree outline: a caption, a caller tag, an expanded flag, and
+    child nodes. AddChild appends a child and returns it. The tree owns the whole
+    node graph and frees it. }
+  TTreeNode = class
+  private
+    FChildren: array of TTreeNode;
+    FParent:   TTreeNode;
+  public
+    Caption:  String;
+    Tag:      LongInt;
+    Expanded: Boolean;
+    destructor Destroy; override;
+    function AddChild(const ACaption: String): TTreeNode;
+    function ChildCount: LongInt;
+    function Child(i: LongInt): TTreeNode;
+    function HasChildren: Boolean;
+    property Parent: TTreeNode read FParent;
+  end;
+
+  {** A tree outline: an indented list of nodes with disclosure twisties.
+
+    Build it by adding nodes under Root (a hidden node whose children are the top
+    level). A click on a node's twisty expands or collapses it; a click on the row
+    selects it and fires OnSelect, a click on the selected row or Return fires
+    OnActivate. The arrow keys move the selection; Right expands a collapsed node
+    or steps into its first child, and Left collapses an expanded node or steps out
+    to its parent. It is built on the scroll area, flattening the expanded nodes
+    into the scrolling body, and tracks selection by node identity so it survives
+    an expand or collapse. }
+  TTree = class(TScrollArea)
+  private
+    FRoot:    TTreeNode;
+    FFlatNodes: array of TTreeNode;
+    FDepth:   array of LongInt;
+    FRowH:    LongInt;
+    FIndent:  LongInt;
+    FTwistW:  LongInt;
+    FSelNode: TTreeNode;
+    procedure Flatten;
+    procedure AddSubtree(n: TTreeNode; depth: LongInt);
+    function SelIndex: LongInt;
+    procedure Activate;
+    procedure EnsureSelectedVisible;
+    procedure Toggle(n: TTreeNode);
+  protected
+    function ContentExtent(cv: TCanvas): LongInt; override;
+    procedure PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect); override;
+  public
+    OnSelect:   TNotifyProc;
+    OnActivate: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme);
+    destructor Destroy; override;
+    procedure Clear;
+    {** rebuild the flattened visible list after changing the tree directly. }
+    procedure Refresh;
+    {** the number of currently visible (expanded-into) rows. }
+    function VisibleCount: LongInt;
+    {** select a node (or nil for none), firing OnSelect. }
+    procedure SelectNode(n: TTreeNode);
+    function AcceptsFocus: Boolean; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    {** the hidden root; add top-level nodes as its children. }
+    property Root: TTreeNode read FRoot;
+    {** the selected node, or nil. }
+    property Selected: TTreeNode read FSelNode write SelectNode;
+  end;
+
   {** A push button. OnClick fires on a release inside the button. }
   TButton = class(TWidget)
   private
@@ -2569,6 +2638,254 @@ begin
     UIKeyArrowDown:
       begin
         if (idx >= 0) and (idx < High(FRows)) then SelectId(FRows[idx + 1].Id);
+        e.Handled := True;
+      end;
+    UIKeyReturn:
+      begin Activate; e.Handled := True; end;
+  end;
+end;
+
+{ ---- TTreeNode ---- }
+
+destructor TTreeNode.Destroy;
+var
+  i: LongInt;
+begin
+  for i := 0 to High(FChildren) do FChildren[i].Free;
+  inherited Destroy;
+end;
+
+function TTreeNode.AddChild(const ACaption: String): TTreeNode;
+var
+  n: TTreeNode;
+begin
+  n := TTreeNode.Create;
+  n.Caption := ACaption;
+  n.FParent := Self;
+  SetLength(FChildren, Length(FChildren) + 1);
+  FChildren[High(FChildren)] := n;
+  AddChild := n;
+end;
+
+function TTreeNode.ChildCount: LongInt;
+begin
+  ChildCount := Length(FChildren);
+end;
+
+function TTreeNode.Child(i: LongInt): TTreeNode;
+begin
+  Child := FChildren[i];
+end;
+
+function TTreeNode.HasChildren: Boolean;
+begin
+  HasChildren := Length(FChildren) > 0;
+end;
+
+{ ---- TTree ---- }
+
+const
+  TreePad = 2;   { inset of the rows inside the viewport }
+
+constructor TTree.Create(AParent: TWidget; ATheme: TTheme);
+begin
+  inherited Create(AParent, ATheme);
+  FRoot := TTreeNode.Create;
+  FRoot.Expanded := True;
+  FRowH := 16;
+  FIndent := 16;
+  FTwistW := 14;
+  FSelNode := nil;
+end;
+
+destructor TTree.Destroy;
+begin
+  FRoot.Free;
+  inherited Destroy;
+end;
+
+procedure TTree.Clear;
+begin
+  FRoot.Free;
+  FRoot := TTreeNode.Create;
+  FRoot.Expanded := True;
+  FSelNode := nil;
+  SetLength(FFlatNodes, 0);
+  SetLength(FDepth, 0);
+end;
+
+procedure TTree.AddSubtree(n: TTreeNode; depth: LongInt);
+var
+  i: LongInt;
+begin
+  SetLength(FFlatNodes, Length(FFlatNodes) + 1);
+  SetLength(FDepth, Length(FDepth) + 1);
+  FFlatNodes[High(FFlatNodes)] := n;
+  FDepth[High(FDepth)] := depth;
+  if n.Expanded then
+    for i := 0 to n.ChildCount - 1 do AddSubtree(n.Child(i), depth + 1);
+end;
+
+procedure TTree.Flatten;
+var
+  i: LongInt;
+begin
+  SetLength(FFlatNodes, 0);
+  SetLength(FDepth, 0);
+  for i := 0 to FRoot.ChildCount - 1 do AddSubtree(FRoot.Child(i), 0);
+  if (FSelNode = nil) and (Length(FFlatNodes) > 0) then FSelNode := FFlatNodes[0];
+end;
+
+procedure TTree.Refresh;
+begin
+  Flatten;
+end;
+
+function TTree.VisibleCount: LongInt;
+begin
+  VisibleCount := Length(FFlatNodes);
+end;
+
+function TTree.SelIndex: LongInt;
+var
+  i: LongInt;
+begin
+  SelIndex := -1;
+  if FSelNode = nil then exit;
+  for i := 0 to High(FFlatNodes) do
+    if FFlatNodes[i] = FSelNode then exit(i);
+end;
+
+function TTree.ContentExtent(cv: TCanvas): LongInt;
+begin
+  Flatten;
+  FRowH := cv.TextHeight + 4;
+  if FRowH < 8 then FRowH := 16;
+  ContentExtent := Length(FFlatNodes) * FRowH + 2 * TreePad;
+end;
+
+function TTree.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+procedure TTree.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawField(cv, AbsRect, FEnabled and IsFocused);
+end;
+
+procedure TTree.PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect);
+var
+  i, rowY, th, x, textLeft: LongInt;
+  sel: LongInt;
+  n: TTreeNode;
+  ink: TColor;
+begin
+  th := cv.TextHeight;
+  if th <= 0 then th := 12;
+  sel := SelIndex;
+  for i := 0 to High(FFlatNodes) do begin
+    rowY := vp.Top + TreePad - FScrollY + i * FRowH;
+    if rowY + FRowH < vp.Top then continue;
+    if rowY > vp.Bottom then break;
+    n := FFlatNodes[i];
+    x := vp.Left + TreePad + FDepth[i] * FIndent;
+    textLeft := x + FTwistW + 2;
+    if i = sel then begin
+      cv.FillRect(Rect(vp.Left, rowY, vp.Right, rowY + FRowH), clBlack);
+      ink := clWhite;
+    end else
+      ink := clBlack;
+    if n.HasChildren then
+      theme.DrawTwisty(cv, Rect(x, rowY, x + FTwistW, rowY + FRowH), n.Expanded, ink);
+    cv.DrawText(textLeft, rowY + (FRowH - th) div 2, n.Caption, ink);
+  end;
+end;
+
+procedure TTree.EnsureSelectedVisible;
+var
+  idx, rowTop, vpH: LongInt;
+begin
+  idx := SelIndex;
+  if idx < 0 then exit;
+  rowTop := TreePad + idx * FRowH;
+  vpH := RectH(AbsRect);
+  if rowTop < FScrollY then ScrollTo(rowTop)
+  else if rowTop + FRowH > FScrollY + vpH then ScrollTo(rowTop + FRowH - vpH);
+end;
+
+procedure TTree.SelectNode(n: TTreeNode);
+begin
+  if n <> FSelNode then begin
+    FSelNode := n;
+    EnsureSelectedVisible;
+    if Assigned(OnSelect) then OnSelect(Self);
+  end;
+end;
+
+procedure TTree.Activate;
+begin
+  if (FSelNode <> nil) and Assigned(OnActivate) then OnActivate(Self);
+end;
+
+procedure TTree.Toggle(n: TTreeNode);
+begin
+  if not n.HasChildren then exit;
+  n.Expanded := not n.Expanded;
+  Flatten;
+end;
+
+procedure TTree.OnMouseDown(var e: TUIEvent);
+var
+  row, x, localX: LongInt;
+  n: TTreeNode;
+begin
+  if not FEnabled then exit;
+  row := (e.Pos.Y - AbsRect.Top - TreePad + FScrollY) div FRowH;
+  if (row < 0) or (row > High(FFlatNodes)) then exit;
+  n := FFlatNodes[row];
+  x := TreePad + FDepth[row] * FIndent;
+  localX := e.Pos.X - AbsRect.Left;
+  if n.HasChildren and (localX >= x) and (localX < x + FTwistW) then begin
+    Toggle(n);
+    exit;
+  end;
+  if n = FSelNode then Activate
+  else SelectNode(n);
+end;
+
+procedure TTree.OnKeyDown(var e: TUIEvent);
+var
+  idx: LongInt;
+  n: TTreeNode;
+begin
+  if not FEnabled then exit;
+  idx := SelIndex;
+  if idx < 0 then exit;
+  n := FFlatNodes[idx];
+  case e.Key of
+    UIKeyArrowUp:
+      begin
+        if idx > 0 then SelectNode(FFlatNodes[idx - 1]);
+        e.Handled := True;
+      end;
+    UIKeyArrowDown:
+      begin
+        if idx < High(FFlatNodes) then SelectNode(FFlatNodes[idx + 1]);
+        e.Handled := True;
+      end;
+    UIKeyArrowRight:
+      begin
+        if n.HasChildren and (not n.Expanded) then Toggle(n)
+        else if n.HasChildren and (idx < High(FFlatNodes)) then
+          SelectNode(FFlatNodes[idx + 1]);
+        e.Handled := True;
+      end;
+    UIKeyArrowLeft:
+      begin
+        if n.HasChildren and n.Expanded then Toggle(n)
+        else if (n.Parent <> nil) and (n.Parent <> FRoot) then
+          SelectNode(n.Parent);
         e.Handled := True;
       end;
     UIKeyReturn:

@@ -108,6 +108,10 @@ type
       down for descending) at the right. }
     procedure DrawHeaderCell(cv: TCanvas; const r: TRect; const caption: String;
                              sorted, asc: Boolean); virtual; abstract;
+    {** draw a tree disclosure twisty centred in r in the given ink: a small
+      triangle pointing right when collapsed, down when expanded. }
+    procedure DrawTwisty(cv: TCanvas; const r: TRect; expanded: Boolean;
+                         ink: TColor); virtual; abstract;
     { a text field's box: a white well with a frame, heavier when focused }
     procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); virtual; abstract;
     { a checkbox box, filled when checked }
@@ -167,6 +171,8 @@ type
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); override;
     procedure DrawHeaderCell(cv: TCanvas; const r: TRect; const caption: String;
                              sorted, asc: Boolean); override;
+    procedure DrawTwisty(cv: TCanvas; const r: TRect; expanded: Boolean;
+                         ink: TColor); override;
     procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); override;
     procedure DrawCheckBox(cv: TCanvas; const r: TRect; checked: Boolean); override;
     procedure DrawRadio(cv: TCanvas; const r: TRect; selected: Boolean); override;
@@ -490,6 +496,23 @@ begin
     for i := 0 to 2 do
       if asc then cv.HLine(cx + i, cx + 5 - i, cy + i, clBlack)
       else cv.HLine(cx + i, cx + 5 - i, cy + 2 - i, clBlack);
+  end;
+end;
+
+procedure TSystem7Theme.DrawTwisty(cv: TCanvas; const r: TRect; expanded: Boolean;
+  ink: TColor);
+var
+  cx, cy, i: LongInt;
+begin
+  { a 7-pixel triangle, pointing down when expanded and right when collapsed }
+  if expanded then begin
+    cx := r.Left + (RectW(r) - 7) div 2;
+    cy := r.Top + (RectH(r) - 4) div 2;
+    for i := 0 to 3 do cv.HLine(cx + i, cx + 6 - i, cy + i, ink);
+  end else begin
+    cx := r.Left + (RectW(r) - 4) div 2;
+    cy := r.Top + (RectH(r) - 7) div 2;
+    for i := 0 to 3 do cv.VLine(cx + i, cy + i, cy + 7 - i, ink);
   end;
 end;
 

@@ -258,6 +258,15 @@ Core, no SDL, no OS:
   header without the table reimplementing the scroll machinery. The same hook will
   serve the tree and any later header.
 
+  `TTree` is an indented outline on the scroll area. Build it by adding nodes under
+  Root, a hidden node whose children are the top level; each `TTreeNode` carries a
+  caption, a tag, an expanded flag, and children. The tree flattens the expanded
+  nodes into the scrolling body and draws a disclosure twisty (the theme's new
+  `DrawTwisty`) on each node with children. A click on a twisty toggles it; the
+  arrow keys move the selection, Right expands a collapsed node or steps into its
+  first child, and Left collapses an expanded node or steps out to its parent.
+  Selection is tracked by node identity, so it survives an expand or collapse.
+
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
   game GUI this toolkit grows out
