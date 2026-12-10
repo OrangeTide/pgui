@@ -120,15 +120,13 @@ begin
   FSplit.MinSize := 60;
 
   FPlaces := TList.Create(FSplit.PaneA, ATheme);
-  FPlaces.AlignFill := True;
-  FPlaces.Grow := 1;             { fill the pane's main (vertical) axis }
+  FPlaces.AlignFill := True;     { fills the pane on both axes }
   FPlaces.Data := Self;
   FPlaces.OnSelect := @FinderPlace;
   FPlaces.OnActivate := @FinderPlace;
 
   FView := TIconView.Create(FSplit.PaneB, ATheme);
   FView.AlignFill := True;
-  FView.Grow := 1;
   FView.Data := Self;
   FView.OnActivate := @FinderOpen;
 end;

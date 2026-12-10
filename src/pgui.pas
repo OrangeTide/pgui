@@ -180,7 +180,9 @@ type
     property MinH: LongInt read FMinH;
     { share of a box's leftover main-axis space; 0 keeps the preferred size. }
     property Grow: LongInt read FGrow write FGrow;
-    { stretch to fill the parent's box rather than keep the set bounds. }
+    { fill the parent's box on both axes rather than keep the set bounds: a box
+      stretches the child across its cross axis whatever the box's own Align, and
+      hands it a share of the leftover main-axis space as if it grew. }
     property AlignFill: Boolean read FAlignFill write FAlignFill;
   end;
 
@@ -1618,9 +1620,19 @@ procedure TBox.Arrange(const r: TRect; cv: TCanvas);
 var
   i, n, mainAvail, crossAvail, padMain, padCross: LongInt;
   total, grows, extra, pos: LongInt;
-  cmain, ccross, crossPos: LongInt;
+  cmain, ccross, crossPos, eff: LongInt;
   sz: TPoint;
   row: Boolean;
+
+  { the child's effective main-axis grow weight. An AlignFill child fills both
+    axes, so when it sets no explicit Grow it still takes a share of the leftover
+    main space, as if it grew. }
+  function EffGrow(w: TWidget): LongInt;
+  begin
+    EffGrow := w.FGrow;
+    if (EffGrow = 0) and w.FAlignFill then EffGrow := 1;
+  end;
+
 begin
   FBounds := r;    { a box owns its children's bounds; no inherited absolute pass }
   row := FDir = bdRow;
@@ -1640,7 +1652,7 @@ begin
     if not FChildren[i].FVisible then continue;
     sz := FChildren[i].Measure(cv);
     if row then total := total + sz.X else total := total + sz.Y;
-    grows := grows + FChildren[i].FGrow;
+    grows := grows + EffGrow(FChildren[i]);
     Inc(n);
   end;
   if n > 0 then total := total + FGap * (n - 1);
@@ -1660,9 +1672,15 @@ begin
     if not FChildren[i].FVisible then continue;
     sz := FChildren[i].Measure(cv);
     if row then cmain := sz.X else cmain := sz.Y;
-    if (FChildren[i].FGrow > 0) and (grows > 0) then
-      cmain := cmain + extra * FChildren[i].FGrow div grows;
+    eff := EffGrow(FChildren[i]);
+    if (eff > 0) and (grows > 0) then
+      cmain := cmain + extra * eff div grows;
 
+    if FChildren[i].FAlignFill then begin
+      { fill the cross axis too, whatever the box's own alignment }
+      ccross := crossAvail;
+      crossPos := padCross;
+    end else
     case FAlign of
       baStretch: begin ccross := crossAvail; crossPos := padCross; end;
       baCenter:  begin
