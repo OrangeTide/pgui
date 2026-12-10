@@ -346,7 +346,7 @@ tested, and the host and theme only add compositing and hit targets on top.
 Decision to record in DESIGN: the native host never opts into any of this; only
 the embedded host manages its own windows, as with the rest of `pgwm`.
 
-- M17.1 Window states in the WM. `pgwm.TWindowManager` gains a per-frame state
+- M17.1 Window states in the WM (done). `pgwm.TWindowManager` gains a per-frame state
   (`wsNormal`, `wsCollapsed`, `wsMaximized`, `wsIconified`) and the moves between
   them. Collapse is the System 7 window-shade: roll the window up to its title bar
   and back. Maximize fills the workspace and remembers the normal bounds; the
@@ -358,19 +358,19 @@ the embedded host manages its own windows, as with the rest of `pgwm`.
   rolled-up height to the compositor; an iconified window drops out of the window
   paint and hit set (it shows only in the icon strip). Headless tested in
   `tests/wm.pas`.
-- M17.2 Focus distinct from z-top. The WM tracks a focused window separately from
+- M17.2 Focus distinct from z-top (done). The WM tracks a focused window separately from
   the topmost paint, so an always-on-top palette can sit above the focused window
   without stealing its active look. API: `Focus`/`SetFocus`, and the active or
   inactive chrome (`TWindowChrome.Active`, already present) follows focus, not the
   paint order. `CycleFocus(forward)` raises and focuses the next window, for the
   keyboard path in M17.4. The cycle list includes iconified windows: cycling to one
   restores it from its icon, so the keyboard reaches every window, hidden or not.
-- M17.3 Snap and tile on drag. During a move drag, a pointer that reaches a
+- M17.3 Snap and tile on drag (done). During a move drag, a pointer that reaches a
   surface edge snaps the window to a half (left or right edge), a quadrant
   (corner), or the full surface (top edge), with a snap-zone threshold and a
   restore when the drag pulls back out. Pure geometry in `pgwm`, so the snap
   targets and the hysteresis are headless tested with no compositor.
-- M17.4 Chrome and compositor. The title bar gains a collapse box and an iconify
+- M17.4 Chrome and compositor (done). The title bar gains a collapse box and an iconify
   box, with new hit kinds (`phCollapse`, `phIconify`) the hit test returns and
   both themes (`TSystem7Theme`, `TWinXpTheme`) draw. The embedded compositor
   (`pghostembed`) draws a focus ring on the focused window via the theme's
@@ -378,7 +378,7 @@ the embedded host manages its own windows, as with the rest of `pgwm`.
   surface edge that restores a window on click, routes the box clicks to the WM,
   and maps a window-cycle key (Ctrl+Tab, or Cmd+backtick where that reads better)
   to `CycleFocus`. A snap preview outline follows M17.3 during a drag.
-- M17.5 Example and tests. `examples/embedded.pas` grows into a small
+- M17.5 Example and tests (done). `examples/embedded.pas` grows into a small
   window-manager playground: several windows a visitor can collapse, maximize,
   iconify to the strip, cycle with the keyboard, and snap to the edges, under one
   SDL surface, with a `--shot`. `tests/wm.pas` and `tests/embed.pas` cover the new

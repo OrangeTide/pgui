@@ -77,14 +77,17 @@ parchment background).
 
 ## pgtheme
 
-- `TWindowFlag` = `(wfClose, wfZoom, wfGrow, wfDrag)`; `TWindowFlags` is a set of
-  them.
+- `TWindowFlag` = `(wfClose, wfZoom, wfGrow, wfDrag, wfCollapse, wfMinimize)`;
+  `TWindowFlags` is a set of them. The last two add a collapse (window-shade) box
+  and an iconify box to the title bar, for the embedded window manager.
 - `TIconGlyph` - a two-plane (ink and paper) small glyph. Build through `pgicons`.
 - `TTheme` - the abstract look. It reports metrics (`TitleBarHeight`,
   `BorderWidth`, `MenuBarHeight`, `ScrollbarSize`, and so on) and draws every
   chrome and control part (`DrawWindow`, `DrawButton`, `DrawField`,
   `DrawCheckBox`, `DrawMenuBar`, `DrawTile`, `DrawSlider`, and the rest). A custom
-  widget calls these so it matches the toolkit.
+  widget calls these so it matches the toolkit. Title-bar box geometry comes from
+  `CloseBoxRect`, `ZoomBoxRect`, `CollapseBoxRect`, and `IconifyBoxRect`, each
+  empty unless the window carries the matching flag.
 - `TSystem7Theme: TTheme` - the classic System 7 look. Create one and hand it to
   the app: `theme := TSystem7Theme.Create;`.
 - `TWinXpTheme: TTheme` - the Windows XP (Luna) look: a blue gradient title bar
@@ -100,7 +103,10 @@ parchment background).
 `pghost` is the native-window seam. `TWindowHost` is the abstract host: it opens
 and closes OS windows, hands out a `TCanvas` per window, presents frames, reports
 events through `PollEvent`, and runs hit testing for drag and resize. An app does
-not call it directly; `TApp` drives it.
+not call it directly; `TApp` drives it. A hit test returns a `TPgHitKind`: `phDrag`
+over the title, a `phResize*` over an edge or corner, `phCollapse` or `phIconify`
+over those boxes, else `phNormal`. `SetChromeMetrics(id, titleBarH)` tells a
+self-managing host a window's title-bar height; the native host ignores it.
 
 `pghostsdl.TSdlHost: TWindowHost` is the SDL3 implementation:
 
@@ -122,11 +128,21 @@ The embedded backend hosts many PGUI windows inside one surface a game owns.
   `CanvasOf` returns a `TSubCanvas` onto the surface, `PushEvent(ev)` feeds one raw
   surface event (surface pixels), `PollEvent` returns window-local events after the
   window manager has seen them, and `PaintOrder` gives the shell the back-to-front
-  order. `property Wm` exposes the manager.
+  order (iconified windows excluded). `property Wm` exposes the manager.
+  `DrawDecorations(theme)` composites the manager's decorations over the windows
+  after `PaintAll`: the focus ring, the icon strip of iconified windows along the
+  bottom (click a slot to restore), and the snap preview outline during a drag.
+  Ctrl+Tab (push a key event) cycles the focus. `property StripHeight` is the strip
+  height, to keep content clear of it.
 - `pgwm.TWindowManager` - the in-surface window manager, pure geometry: `AddWindow`,
   `RemoveWindow`, `SetBounds`/`GetBounds`, `SetHitTest`, `BringToFront`,
   `WindowAt`, `TopWindow`, `FrameByZ`, and the `MouseDown`/`MouseMove`/`MouseUp`
-  interaction that raises, moves, and resizes. It names no host or canvas.
+  interaction that raises, moves, and resizes. It names no host or canvas. For
+  window-manager comforts it also carries: `SetSurface(w, h)`; the window states
+  (`StateOf`, `Maximize`, `Collapse(h)`, `Iconify`, `Restore`, `Iconified`), a
+  toggle for maximize and collapse; a focus apart from the z-top (`Focus`,
+  `SetFocus`, `CycleFocus(forward)`); and snapping on a drag to an edge
+  (`SnapZoneAt`, `SnapRectFor`, `DragSnapZone`, `property SnapMargin`).
 - `pgsubcanvas.TSubCanvas: TCanvas` - an offset-and-clip decorator over a base
   canvas, so an embedded window draws in window-local coordinates. `SetOrigin`
   moves it when the manager drags a window.

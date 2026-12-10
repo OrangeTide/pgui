@@ -120,6 +120,22 @@ exists only for the embedded case, where there is no OS WM to delegate to.
 `PaintOrder` returns empty in the native host, which tells the shell the paint
 order does not matter, so the native path is unchanged.
 
+The window-manager comforts a desktop expects live on the same seam, and for the
+same reason: the native backend gets them from the OS, so they are embedded-only.
+`pgwm` carries a per-window state (normal, collapsed, maximized, iconified,
+snapped) with the toggles between them; a focus apart from the z-top, so an
+always-on-top window can sit above the focused one without taking its active
+look; a keyboard cycle through the windows by a stable id order, which restores an
+iconified window it reaches; and snapping on a drag to a surface edge (a half, a
+quadrant, or a full-surface maximize), with a pull-back-out that restores the
+floating size. All of it stays pure geometry, so it is checked headless. The
+chrome adds a collapse box and an iconify box (new `phCollapse`/`phIconify` hit
+kinds both themes draw), and the embedded host composites the decorations the OS
+would otherwise draw: the focus ring, an icon strip for iconified windows, and a
+snap preview. The one thing the manager cannot know on its own is the title-bar
+height to roll a window up to, since that is the theme's; `TApp` hands it over
+through the `SetChromeMetrics` host seam, which the native host ignores.
+
 In the native backend the OS WM owns geometry, so the meta-WM layer is thin. There
 it owns the application-wide set of windows, picks the menu-bar mode at startup,
 routes the menu bar to the active window, and runs the shared event pump across

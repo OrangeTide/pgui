@@ -85,3 +85,12 @@ tagged, these entries move under it with the date.
   `pgsubcanvas` offset-and-clip canvas; `pgfontembed` is the stb_truetype text
   backend, so a game links no FreeType. The `examples/embedded.pas` demo hosts
   three PGUI windows in one SDL window.
+- Window-manager friendliness for the embedded backend: per-window states
+  (collapse, maximize, iconify) with toggles, a focus tracked apart from the
+  z-top, keyboard window cycling with Ctrl+Tab, and snap-to-edge tiling on a drag
+  (halves, quadrants, and a top-edge maximize). The title bar gains collapse and
+  iconify boxes both themes draw; the embedded host composites the focus ring, an
+  icon strip for iconified windows, and a snap preview through
+  `TEmbeddedHost.DrawDecorations`. The `examples/embedded.pas` demo is now a small
+  window-manager playground. Also widened the keyboard focus ring on the checkbox
+  and radio group, which clipped their box and label.
