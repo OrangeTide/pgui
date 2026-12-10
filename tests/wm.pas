@@ -138,6 +138,31 @@ begin
   Check(mgr.StateOf(2) = wsMaximized, 'restore returns it to the maximized state');
   mgr.Maximize(2);     { back to normal for the removal check below }
 
+  { ---- focus distinct from the z-top (M17.2) ---- }
+  { a click focuses; focus can then be set apart from the raised window }
+  mgr.MouseDown(150, 120); mgr.MouseUp(150, 120);    { w2 clicked: top and focused }
+  Check((mgr.TopWindow = 2) and (mgr.Focus = 2), 'a click raises and focuses');
+  mgr.SetFocus(1);
+  Check((mgr.Focus = 1) and (mgr.TopWindow = 2),
+        'focus can sit on a window that is not the z-top');
+
+  { cycling steps by a stable id order, wrapping, and raises the target }
+  mgr.SetFocus(2);
+  mgr.CycleFocus(True);
+  Check((mgr.Focus = 1) and (mgr.TopWindow = 1), 'cycle focuses and raises the next window');
+  mgr.CycleFocus(True);
+  Check(mgr.Focus = 2, 'cycle wraps back to the first window');
+  mgr.CycleFocus(False);
+  Check(mgr.Focus = 1, 'cycle backward returns to the previous window');
+
+  { cycling reaches an iconified window and restores it }
+  mgr.SetFocus(1);
+  mgr.Iconify(2);
+  Check(mgr.StateOf(2) = wsIconified, 'the window is hidden before the cycle');
+  mgr.CycleFocus(True);
+  Check((mgr.Focus = 2) and (mgr.StateOf(2) = wsNormal),
+        'cycling to an iconified window restores and focuses it');
+
   { removing a window drops it from the stack }
   mgr.RemoveWindow(1);
   Check((mgr.Count = 1) and (mgr.TopWindow = 2), 'removing a window updates the stack');

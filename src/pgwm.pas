@@ -71,6 +71,7 @@ type
     FGrabX, FGrabY: LongInt;  { pointer offset inside the window at a move grab }
     FMinW, FMinH:   LongInt;
     FSurfW, FSurfH: LongInt;   { the workspace size, for maximize }
+    FFocus:         TPgWindowId;  { the focused window, apart from the z-top }
     function IndexOf(id: TPgWindowId): LongInt;
     function TopAt(x, y: LongInt): LongInt;    { z-index of the topmost window at a point, or -1 }
     procedure BringIndexToFront(idx: LongInt);
@@ -104,6 +105,15 @@ type
     {** the iconified windows, bottom-to-top, for the icon strip. Returns the
       count; ids is set to that length. }
     function Iconified(out ids: TPgWindowIdArray): LongInt;
+
+    {** the focused window, apart from the z-order, so an always-on-top window can
+      sit above the focused one without taking its active look. 0 for none. }
+    function Focus: TPgWindowId;
+    {** focus a window without changing the z-order. }
+    procedure SetFocus(id: TPgWindowId);
+    {** focus and raise the next window in a stable round-robin (by id), wrapping.
+      The cycle reaches iconified windows: cycling to one restores it. }
+    procedure CycleFocus(forward: Boolean);
 
     {** raise a window to the top of the z-order. }
     procedure BringToFront(id: TPgWindowId);
@@ -192,6 +202,7 @@ begin
   f.InUse := True;
   SetLength(FFrames, Length(FFrames) + 1);
   FFrames[High(FFrames)] := f;     { newest on top }
+  if FFocus = 0 then FFocus := id; { the first window takes focus }
   AddWindow := True;
 end;
 
@@ -205,6 +216,8 @@ begin
     FFrames[i] := FFrames[i + 1];
   SetLength(FFrames, Length(FFrames) - 1);
   if FDragId = id then begin FDrag := wdNone; FDragId := 0; end;
+  { focus falls to the new top window when the focused one is gone }
+  if FFocus = id then FFocus := TopWindow;
 end;
 
 procedure TWindowManager.SetBounds(id: TPgWindowId; const bounds: TRect);
@@ -351,6 +364,47 @@ begin
   Iconified := n;
 end;
 
+function TWindowManager.Focus: TPgWindowId;
+begin
+  Focus := FFocus;
+end;
+
+procedure TWindowManager.SetFocus(id: TPgWindowId);
+begin
+  if IndexOf(id) >= 0 then FFocus := id;
+end;
+
+procedure TWindowManager.CycleFocus(forward: Boolean);
+var
+  order: TPgWindowIdArray;
+  i, j, n, cur: LongInt;
+  tmp: TPgWindowId;
+  target: TPgWindowId;
+begin
+  { the stable cycle order is by id, so raising a window does not reshuffle it }
+  n := 0;
+  SetLength(order, Length(FFrames));
+  for i := 0 to High(FFrames) do
+    if FFrames[i].InUse then begin order[n] := FFrames[i].Id; Inc(n); end;
+  SetLength(order, n);
+  if n = 0 then exit;
+  for i := 1 to n - 1 do           { insertion sort, ascending by id }
+    for j := i downto 1 do
+      if order[j] < order[j - 1] then begin
+        tmp := order[j]; order[j] := order[j - 1]; order[j - 1] := tmp;
+      end else break;
+
+  cur := -1;
+  for i := 0 to n - 1 do if order[i] = FFocus then begin cur := i; break; end;
+  if forward then cur := (cur + 1) mod n
+  else cur := (cur - 1 + n) mod n;
+  target := order[cur];
+
+  if StateOf(target) = wsIconified then Restore(target);
+  BringToFront(target);
+  FFocus := target;
+end;
+
 procedure TWindowManager.BringToFront(id: TPgWindowId);
 begin
   BringIndexToFront(IndexOf(id));
@@ -427,9 +481,10 @@ begin
   idx := TopAt(x, y);
   if idx < 0 then begin MouseDown.Action := wmNone; exit; end;
 
-  { click-to-raise: every press on a window brings it to the front }
+  { click-to-raise: every press on a window brings it to the front and focuses it }
   BringIndexToFront(idx);
   idx := High(FFrames);                 { the window is now on top }
+  FFocus := FFrames[idx].Id;
   r := FFrames[idx].Bounds;
   MouseDown.Window := FFrames[idx].Id;
   MouseDown.LocalX := x - r.Left;
