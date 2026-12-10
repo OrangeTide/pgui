@@ -36,8 +36,9 @@ end;
 
 var
   mgr: TWindowManager;
-  r:  TWmResult;
-  b:  TRect;
+  r:   TWmResult;
+  b:   TRect;
+  ids: TPgWindowIdArray;
 begin
   mgr := TWindowManager.Create;
 
@@ -92,6 +93,50 @@ begin
   { a press on the bare surface lands on no window }
   r := mgr.MouseDown(500, 500);
   Check(r.Action = wmNone, 'a press on the bare surface is handled by none');
+
+  { ---- window states (M17.1) ---- }
+  mgr.SetSurface(640, 480);
+
+  { w2 is at (100,100,300,260); maximize fills the surface and remembers it }
+  mgr.Maximize(2);
+  Check(mgr.StateOf(2) = wsMaximized, 'maximize sets the maximized state');
+  mgr.GetBounds(2, b);
+  Check((b.Left = 0) and (b.Top = 0) and (b.Right = 640) and (b.Bottom = 480),
+        'maximize fills the workspace');
+  mgr.Maximize(2);     { the action again restores }
+  Check(mgr.StateOf(2) = wsNormal, 'maximize again restores the normal state');
+  mgr.GetBounds(2, b);
+  Check((b.Left = 100) and (b.Top = 100) and (b.Right = 300) and (b.Bottom = 260),
+        'restore returns the normal bounds');
+
+  { collapse rolls w2 up to a title-bar height, keeping top-left and width }
+  mgr.Collapse(2, TitleH);
+  Check(mgr.StateOf(2) = wsCollapsed, 'collapse sets the collapsed state');
+  mgr.GetBounds(2, b);
+  Check((b.Left = 100) and (b.Top = 100) and (b.Right = 300) and (RectH(b) = TitleH),
+        'collapse rolls the window up to the title bar');
+  mgr.Collapse(2, TitleH);
+  Check(mgr.StateOf(2) = wsNormal, 'collapse again unrolls the window');
+  mgr.GetBounds(2, b);
+  Check(RectH(b) = 160, 'the unrolled window has its full height back');
+
+  { iconify hides w2 from the workspace: it answers no hit and lists as an icon }
+  mgr.Iconify(2);
+  Check(mgr.StateOf(2) = wsIconified, 'iconify sets the iconified state');
+  Check(mgr.WindowAt(150, 120) = 0, 'an iconified window answers no hit');
+  Check(mgr.Iconified(ids) = 1, 'the iconified window lists for the strip');
+  Check((Length(ids) = 1) and (ids[0] = 2), 'the strip names the iconified window');
+  mgr.Restore(2);
+  Check(mgr.StateOf(2) = wsNormal, 'restore brings the iconified window back');
+  Check(mgr.WindowAt(150, 120) = 2, 'the restored window answers a hit again');
+
+  { iconify remembers a maximized window and restores it maximized }
+  mgr.Maximize(2);
+  mgr.Iconify(2);
+  Check(mgr.StateOf(2) = wsIconified, 'a maximized window iconifies');
+  mgr.Restore(2);
+  Check(mgr.StateOf(2) = wsMaximized, 'restore returns it to the maximized state');
+  mgr.Maximize(2);     { back to normal for the removal check below }
 
   { removing a window drops it from the stack }
   mgr.RemoveWindow(1);
