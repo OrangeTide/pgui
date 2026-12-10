@@ -214,7 +214,11 @@ Core, no SDL, no OS:
   closed changes the selection. `TTabBar` is a strip of folder tabs where a click
   or the Left and Right keys move the active tab; `TTabView` stacks it over a set
   of overlapping panes and shows only the active one, so switching costs nothing.
-  `AddPane` returns the pane, a column box the app fills.
+  `AddPane` returns the pane, a column box the app fills. `TSplit` holds two panes
+  with a draggable sash, side by side or stacked: the sash keeps its ratio across
+  a resize, dragging it moves the split, and a minimum size bounds each pane. The
+  sash is not a child widget; the split hit-tests the gap between the panes, so a
+  press there starts the drag through the window's capture.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the

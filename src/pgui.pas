@@ -98,6 +98,9 @@ type
   {** The axis a scrollbar runs along. }
   TScrollOrient = (soVert, soHoriz);
 
+  {** How a split divides its area: two panes side by side, or stacked. }
+  TSplitDir = (spLeftRight, spTopBottom);
+
   {** The base widget: ownership, bounds, hit testing, painting, and events. }
   TWidget = class
   protected
@@ -658,6 +661,37 @@ type
     procedure Arrange(const r: TRect; cv: TCanvas); override;
     procedure Draw(cv: TCanvas; theme: TTheme); override;
     property Selected: LongInt read FSelected write SetSelected;
+  end;
+
+  {** Two panes with a draggable sash between them, side by side or stacked. The
+    sash keeps its ratio across a resize; dragging it moves the split, bounded so
+    neither pane falls below MinSize. Fill PaneA and PaneB, each a column box. }
+  TSplit = class(TWidget)
+  private
+    FTheme:    TTheme;
+    FDir:      TSplitDir;
+    FPaneA:    TBox;
+    FPaneB:    TBox;
+    FRatio:    LongInt;      { first pane's share in thousandths, 0..1000 }
+    FSashW:    LongInt;
+    FMinSize:  LongInt;
+    FDragging: Boolean;
+    FSashRect: TRect;        { self-local, cached for hit testing }
+    procedure SetRatio(v: LongInt);
+  public
+    OnChange: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme; ADir: TSplitDir);
+    procedure Arrange(const r: TRect; cv: TCanvas); override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnMouseMove(var e: TUIEvent); override;
+    procedure OnMouseUp(var e: TUIEvent); override;
+    property PaneA: TBox read FPaneA;
+    property PaneB: TBox read FPaneB;
+    { the first pane's share, in thousandths (500 is an even split). }
+    property Ratio: LongInt read FRatio write SetRatio;
+    property SashSize: LongInt read FSashW write FSashW;
+    property MinSize:  LongInt read FMinSize write FMinSize;
   end;
 
   {** The top-level window: chrome plus a content tree, and its own event pump.
@@ -2790,6 +2824,96 @@ begin
   cr := Rect(r.Left, r.Top + TabH - 1, r.Right, r.Bottom);
   cv.FillRect(cr, clWhite);
   cv.FrameRect(cr, clBlack);
+end;
+
+{ ---- TSplit ---- }
+
+constructor TSplit.Create(AParent: TWidget; ATheme: TTheme; ADir: TSplitDir);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FDir := ADir;
+  FRatio := 500;
+  FSashW := 6;
+  FMinSize := 32;
+  FDragging := False;
+  FPaneA := TBox.Create(Self, bdColumn);
+  FPaneB := TBox.Create(Self, bdColumn);
+end;
+
+procedure TSplit.SetRatio(v: LongInt);
+begin
+  if v < 0 then v := 0;
+  if v > 1000 then v := 1000;
+  if v <> FRatio then begin
+    FRatio := v;
+    if Assigned(OnChange) then OnChange(Self);
+  end;
+end;
+
+procedure TSplit.Arrange(const r: TRect; cv: TCanvas);
+var
+  avail, a: LongInt;
+begin
+  FBounds := r;
+  if FDir = spLeftRight then begin
+    avail := RectW(r) - FSashW;
+    a := avail * FRatio div 1000;
+    if a < FMinSize then a := FMinSize;
+    if a > avail - FMinSize then a := avail - FMinSize;
+    if a < 0 then a := 0;
+    FPaneA.Arrange(Rect(0, 0, a, RectH(r)), cv);
+    FSashRect := Rect(a, 0, a + FSashW, RectH(r));
+    FPaneB.Arrange(Rect(a + FSashW, 0, RectW(r), RectH(r)), cv);
+  end else begin
+    avail := RectH(r) - FSashW;
+    a := avail * FRatio div 1000;
+    if a < FMinSize then a := FMinSize;
+    if a > avail - FMinSize then a := avail - FMinSize;
+    if a < 0 then a := 0;
+    FPaneA.Arrange(Rect(0, 0, RectW(r), a), cv);
+    FSashRect := Rect(0, a, RectW(r), a + FSashW);
+    FPaneB.Arrange(Rect(0, a + FSashW, RectW(r), RectH(r)), cv);
+  end;
+end;
+
+procedure TSplit.Draw(cv: TCanvas; theme: TTheme);
+var
+  r: TRect;
+begin
+  r := AbsRect;
+  theme.DrawSash(cv, Rect(r.Left + FSashRect.Left, r.Top + FSashRect.Top,
+                          r.Left + FSashRect.Right, r.Top + FSashRect.Bottom));
+end;
+
+procedure TSplit.OnMouseDown(var e: TUIEvent);
+var
+  r, sash: TRect;
+begin
+  r := AbsRect;
+  sash := Rect(r.Left + FSashRect.Left, r.Top + FSashRect.Top,
+               r.Left + FSashRect.Right, r.Top + FSashRect.Bottom);
+  if PtInRect(sash, e.Pos) then FDragging := True;
+end;
+
+procedure TSplit.OnMouseMove(var e: TUIEvent);
+var
+  avail, a: LongInt;
+begin
+  if not FDragging then exit;
+  if FDir = spLeftRight then begin
+    avail := RectW(AbsRect) - FSashW;
+    a := e.Pos.X - AbsRect.Left - FSashW div 2;
+  end else begin
+    avail := RectH(AbsRect) - FSashW;
+    a := e.Pos.Y - AbsRect.Top - FSashW div 2;
+  end;
+  if avail > 0 then SetRatio(a * 1000 div avail);
+end;
+
+procedure TSplit.OnMouseUp(var e: TUIEvent);
+begin
+  FDragging := False;
 end;
 
 { ---- TWindow ---- }

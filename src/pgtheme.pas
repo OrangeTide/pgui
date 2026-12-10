@@ -85,6 +85,8 @@ type
     procedure DrawStepper(cv: TCanvas; const r: TRect; upHot, dnHot: Boolean); virtual; abstract;
     { a combo's drop button: a box with a down arrow }
     procedure DrawDropArrow(cv: TCanvas; const r: TRect); virtual; abstract;
+    { the draggable sash between two split panes }
+    procedure DrawSash(cv: TCanvas; const r: TRect); virtual; abstract;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); virtual; abstract;
     { a slider: a groove along r with a knob at the value position }
     procedure DrawSlider(cv: TCanvas; const r, knob: TRect); virtual; abstract;
@@ -129,6 +131,7 @@ type
     procedure DrawRadio(cv: TCanvas; const r: TRect; selected: Boolean); override;
     procedure DrawStepper(cv: TCanvas; const r: TRect; upHot, dnHot: Boolean); override;
     procedure DrawDropArrow(cv: TCanvas; const r: TRect); override;
+    procedure DrawSash(cv: TCanvas; const r: TRect); override;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); override;
     procedure DrawSlider(cv: TCanvas; const r, knob: TRect); override;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); override;
@@ -452,6 +455,12 @@ begin
   cy := (r.Top + r.Bottom) div 2;
   for j := 0 to 3 do
     cv.HLine(cx - (3 - j), cx + (3 - j), cy - 2 + j, clBlack);   { a down arrow }
+end;
+
+procedure TSystem7Theme.DrawSash(cv: TCanvas; const r: TRect);
+begin
+  cv.FillRect(r, clLtGray);
+  cv.FrameRect(r, clGray);
 end;
 
 procedure TSystem7Theme.DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean);
