@@ -44,7 +44,7 @@ FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
 FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
-.PHONY: all check smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
+.PHONY: all check smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar \
         widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
 
 # Print the resolved version string (the bare number, or a -dev build).
@@ -89,7 +89,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples
+all: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -100,6 +100,9 @@ smoke: | $(BUILDDIR)
 
 config: | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/config.pas
+
+menumode: | $(BUILDDIR)
+	$(FPC) $(FPCFLAGS) tests/menumode.pas
 
 fontfind: | $(BUILDDIR)
 	$(FPC) $(FPCFLAGS) tests/fontfind.pas
@@ -242,8 +245,8 @@ WINGUIFLAGS  := $(WINFPCFLAGS) -Fl$(WINFTDIR)/lib -Fl$(MINGW_LIBDIR) -Fl$(MINGW_
 
 # Tests that need neither the FreeType glue nor a display: the logic tests (stub
 # canvas), the version and font-discovery checks, and the SDL3 binding.
-WINTESTS    := version config fontfind menukbd focus layout scrollbar slider \
-               textedit fs smoke
+WINTESTS    := version config menumode fontfind menukbd focus layout scrollbar \
+               slider textedit fs smoke
 # Tests that render through SDL3 and FreeType; run under Xvfb + Wine with the
 # software renderer, which reads back reliably where the D3D path does not.
 # finder and filedlg are left out: their filesystem model is Unix-shaped (one /
@@ -296,7 +299,7 @@ win-gui-build: $(WINBUILDDIR)/pgfont_ft.o | $(WINBUILDDIR)
 # Xvfb with the software renderer. Needs wine64, the win64 RTL, mingw, and Xvfb.
 wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 	WINEDEBUG=-all wine64 $(WINBUILDDIR)/version.exe $(PGUI_VERSION)
-	@for t in config fontfind menukbd focus layout scrollbar slider textedit fs smoke; do \
+	@for t in config menumode fontfind menukbd focus layout scrollbar slider textedit fs smoke; do \
 	  echo "== wine $$t =="; \
 	  WINEDEBUG=-all wine64 $(WINBUILDDIR)/$$t.exe || exit 1; \
 	done
@@ -309,10 +312,11 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples
+check: version smoke config menumode fontfind menukbd focus layout scrollbar slider textedit rendertext hostwin menubar widgets panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
+	$(BUILDDIR)/menumode
 	$(BUILDDIR)/fontfind
 	$(BUILDDIR)/menukbd
 	$(BUILDDIR)/focus

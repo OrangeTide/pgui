@@ -132,10 +132,82 @@ type
     property StripWidth: LongInt read FStripW write FStripW;
   end;
 
+{** The menu-bar mode a platform prefers when the setting is auto: top on macOS
+  and on a Linux desktop that advertises a global menu (the DBus app-menu
+  registrar), frame elsewhere, including Windows. This only picks the mode; the
+  macOS system-bar and the Linux global-menu export stay non-goals, so top still
+  draws PGUI's own bar. }
+function PgAutoMenuMode: TMenuMode;
+
+{** Resolve a menubar config value to a mode: frame and top map directly, and
+  auto, an empty string, or anything else go through PgAutoMenuMode. Read the
+  value with the per-app fallback through TPgConfig.GetApp, so a program sets the
+  mode in one line without reimplementing the auto rule:
+
+    app.MenuMode := PgMenuMode(cfg.GetApp(PgAppName, 'menubar', 'auto')); }
+function PgMenuMode(const setting: String): TMenuMode;
+
 implementation
 
 uses
-  SysUtils;
+  SysUtils{$IFDEF UNIX}, Unix{$ENDIF};
+
+{ ---- menu-bar mode resolution ---- }
+
+{$IF defined(UNIX) and not defined(DARWIN)}
+{ True when a Linux session bus has an owner for the DBus app-menu registrar, the
+  service a global-menu panel registers. Asked through gdbus, so no DBus binding is
+  needed; absent gdbus or no owner reads as no global menu. }
+function LinuxGlobalMenu: Boolean;
+var
+  f: Text;
+  line, cmd: String;
+begin
+  LinuxGlobalMenu := False;
+  cmd := 'gdbus call --session --dest org.freedesktop.DBus ' +
+         '--object-path /org/freedesktop/DBus ' +
+         '--method org.freedesktop.DBus.NameHasOwner ' +
+         'com.canonical.AppMenu.Registrar 2>/dev/null';
+  line := '';
+  { POpen forks; flush first so the child does not inherit and reprint our own
+    buffered stdout when it exits. }
+  Flush(Output);
+  try
+    POpen(f, cmd, 'r');
+    if not Eof(f) then ReadLn(f, line);
+    PClose(f);
+  except
+    Exit;
+  end;
+  LinuxGlobalMenu := Pos('true', LowerCase(line)) > 0;
+end;
+{$ENDIF}
+
+function PgAutoMenuMode: TMenuMode;
+begin
+{$IFDEF DARWIN}
+  PgAutoMenuMode := mmTop;      { the Mac menu bar sits at the top }
+{$ELSE}
+  {$IFDEF UNIX}
+  if LinuxGlobalMenu then PgAutoMenuMode := mmTop else PgAutoMenuMode := mmFrame;
+  {$ELSE}
+  PgAutoMenuMode := mmFrame;    { Windows and the rest }
+  {$ENDIF}
+{$ENDIF}
+end;
+
+function PgMenuMode(const setting: String): TMenuMode;
+var
+  s: String;
+begin
+  s := LowerCase(Trim(setting));
+  if s = 'frame' then
+    PgMenuMode := mmFrame
+  else if s = 'top' then
+    PgMenuMode := mmTop
+  else
+    PgMenuMode := PgAutoMenuMode;   { auto, empty, or unknown }
+end;
 
 { ---- the chrome hit test, from theme geometry ----
 

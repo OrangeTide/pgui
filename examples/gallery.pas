@@ -117,10 +117,11 @@ begin
     [pgui "gallery"] subsection overrides the general [pgui], via GetApp. }
   if modeStr = '' then begin
     cfg := TPgConfig.Create;
-    modeStr := LowerCase(cfg.GetApp(PgAppName, 'menubar', 'frame'));
+    { the shared resolver maps frame, top, or auto (the default) to a mode, so the
+      example does not reimplement the auto rule. GetApp lets [pgui "gallery"]
+      override the general [pgui]. }
+    topMode := PgMenuMode(cfg.GetApp(PgAppName, 'menubar', 'auto')) = mmTop;
     cfg.Free;
-    if modeStr = 'auto' then modeStr := 'frame';
-    topMode := modeStr = 'top';
   end;
 
   host := TSdlHost.Create(15);
