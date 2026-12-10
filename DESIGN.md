@@ -157,8 +157,11 @@ Core, no SDL, no OS:
   layout container: it arranges its children along a row or a column from their
   preferred sizes, insets by `Pad`, spaces by `Gap`, shares the leftover main-axis
   space among the children whose `Grow` is set, packs a non-growing group with
-  `Pack`, and sizes each child across the minor axis with `Align`. A box marked
-  `AlignFill` pins a layout to the window content area. `TWindow.Paint` runs the
+  `Pack`, and sizes each child across the minor axis with `Align`. Inside a box a
+  child marked `AlignFill` fills both axes: the box stretches it across the minor
+  axis whatever its `Align`, and hands it a share of the leftover main-axis space as
+  if it grew, so one `AlignFill` child fills the box and a composite need not also
+  set `Grow`. A box marked `AlignFill` pins a layout to the window content area. `TWindow.Paint` runs the
   layout each frame (and `PerformLayout` exposes it for a test), so a box settles
   without the app asking. This fixes the gap noted in `ROADMAP.md`: unlike the
   study toolkit, the tree has a measure pass, so a content-sized widget such as a
