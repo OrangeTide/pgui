@@ -39,6 +39,21 @@ type
     Active: Boolean;
   end;
 
+  {** A desktop icon as two 1-bit planes of the same W by H size. Paper fills the
+    icon's solid body, drawn in the light paper tone; Ink is the outline and the
+    interior detail, drawn in the dark ink tone. A selected icon swaps the tones,
+    so the body goes dark and the detail light, matching the System 7 look. An
+    empty Paper (zero length) draws the ink alone, for a line-only glyph.
+
+    RowBytes is the stride of each plane; bit 7 of a byte is the leftmost column.
+    Scale magnifies the glyph by an integer, so one 16 by 16 glyph serves a small
+    list row and a large desktop tile. }
+  TIconGlyph = record
+    W, H, RowBytes: LongInt;
+    Ink:   array of Byte;
+    Paper: array of Byte;
+  end;
+
   {** The abstract theme. The Draw methods paint; the Rect methods report where
     parts sit, for hit testing and layout. }
   TTheme = class
@@ -76,6 +91,16 @@ type
     {** a modal dialog frame: a light panel with a bold double border and a drop
       shadow, so it reads as floating over the dimmed content behind it. }
     procedure DrawDialog(cv: TCanvas; const r: TRect); virtual; abstract;
+    {** draw an icon glyph with its top-left at (x, y), magnified by scale. When
+      selected, the paper and ink tones swap so the body darkens. }
+    procedure DrawIcon(cv: TCanvas; x, y: LongInt; const g: TIconGlyph;
+                       scale: LongInt; selected: Boolean); virtual; abstract;
+    {** draw an icon-and-label tile in r: the glyph centred near the top and the
+      caption centred below it. A selected tile draws the icon selected and the
+      caption in inverted text on a dark highlight. }
+    procedure DrawTile(cv: TCanvas; const r: TRect; const caption: String;
+                       const g: TIconGlyph; scale: LongInt;
+                       selected: Boolean); virtual; abstract;
     { an etched frame with a caption set into the top edge }
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); virtual; abstract;
     { a text field's box: a white well with a frame, heavier when focused }
@@ -129,6 +154,11 @@ type
     procedure DrawFocusRing(cv: TCanvas; const r: TRect); override;
     procedure DrawPanel(cv: TCanvas; const r: TRect); override;
     procedure DrawDialog(cv: TCanvas; const r: TRect); override;
+    procedure DrawIcon(cv: TCanvas; x, y: LongInt; const g: TIconGlyph;
+                       scale: LongInt; selected: Boolean); override;
+    procedure DrawTile(cv: TCanvas; const r: TRect; const caption: String;
+                       const g: TIconGlyph; scale: LongInt;
+                       selected: Boolean); override;
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); override;
     procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); override;
     procedure DrawCheckBox(cv: TCanvas; const r: TRect; checked: Boolean); override;
@@ -375,6 +405,41 @@ begin
   cv.FillRect(r, clLtGray);
   cv.FrameRect(r, clBlack);
   cv.FrameRect(Inset(r, 2), clBlack);
+end;
+
+procedure TSystem7Theme.DrawIcon(cv: TCanvas; x, y: LongInt;
+  const g: TIconGlyph; scale: LongInt; selected: Boolean);
+var
+  paperTone, inkTone: TColor;
+begin
+  if selected then begin paperTone := clBlack; inkTone := clWhite; end
+  else begin paperTone := clWhite; inkTone := clBlack; end;
+  if Length(g.Paper) > 0 then
+    cv.DrawBitmap(x, y, g.W, g.H, g.RowBytes, g.Paper, 0, scale, paperTone);
+  if Length(g.Ink) > 0 then
+    cv.DrawBitmap(x, y, g.W, g.H, g.RowBytes, g.Ink, 0, scale, inkTone);
+end;
+
+procedure TSystem7Theme.DrawTile(cv: TCanvas; const r: TRect;
+  const caption: String; const g: TIconGlyph; scale: LongInt;
+  selected: Boolean);
+var
+  iw, ih, ix, iy, tw, th, tx, ty: LongInt;
+  tr: TRect;
+begin
+  iw := g.W * scale; ih := g.H * scale;
+  ix := r.Left + (RectW(r) - iw) div 2;
+  iy := r.Top + 4;
+  DrawIcon(cv, ix, iy, g, scale, selected);
+  tw := cv.TextWidth(caption); th := cv.TextHeight;
+  tx := r.Left + (RectW(r) - tw) div 2;
+  ty := iy + ih + 3;
+  tr := Rect(tx - 3, ty - 1, tx + tw + 3, ty + th + 1);
+  if selected then begin
+    cv.FillRect(tr, clBlack);
+    cv.DrawText(tx, ty, caption, clWhite);
+  end else
+    cv.DrawText(tx, ty, caption, clBlack);
 end;
 
 procedure TSystem7Theme.DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String);

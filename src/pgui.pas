@@ -695,6 +695,32 @@ type
     property MinSize:  LongInt read FMinSize write FMinSize;
   end;
 
+  {** An icon-and-label cell: a desktop tile with a glyph above a caption. A click
+    selects it and fires OnSelect; a click on the already-selected cell, or Return
+    or Space while focused, fires OnActivate (the open gesture). The theme draws it
+    through DrawTile, inverting the tones when selected. It is the reusable unit the
+    icon grid tiles; on its own it is one labelled icon, like a desktop shortcut.
+
+    Set Glyph to the icon to draw and Scale to magnify it. Measure sizes the cell
+    to the icon and caption, so a box or grid can lay a set of them out. }
+  TIconCell = class(TWidget)
+  private
+    FTheme: TTheme;
+  public
+    Caption:    String;
+    Glyph:      TIconGlyph;
+    Scale:      LongInt;
+    Selected:   Boolean;
+    OnSelect:   TNotifyProc;
+    OnActivate: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme; const ACaption: String);
+    function Measure(cv: TCanvas): TPoint; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    function AcceptsFocus: Boolean; override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+  end;
+
   {** The top-level window: chrome plus a content tree, and its own event pump.
 
     Build it at the host window's size, add widgets to Content, Paint it into the
@@ -3015,6 +3041,58 @@ end;
 procedure TSplit.OnMouseUp(var e: TUIEvent);
 begin
   FDragging := False;
+end;
+
+{ ---- TIconCell ---- }
+
+constructor TIconCell.Create(AParent: TWidget; ATheme: TTheme;
+  const ACaption: String);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  Caption := ACaption;
+  Scale := 2;
+  Selected := False;
+  OnSelect := nil;
+  OnActivate := nil;
+end;
+
+function TIconCell.Measure(cv: TCanvas): TPoint;
+var
+  iw, tw, w: LongInt;
+begin
+  iw := Glyph.W * Scale;
+  tw := cv.TextWidth(Caption);
+  if iw > tw then w := iw else w := tw;
+  Measure := Pt(w + 16, 4 + Glyph.H * Scale + 3 + cv.TextHeight + 5);
+end;
+
+procedure TIconCell.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawTile(cv, AbsRect, Caption, Glyph, Scale, Selected);
+end;
+
+function TIconCell.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+procedure TIconCell.OnMouseDown(var e: TUIEvent);
+var
+  was: Boolean;
+begin
+  was := Selected;
+  Selected := True;
+  if OnSelect <> nil then OnSelect(Self);
+  if was and (OnActivate <> nil) then OnActivate(Self);
+end;
+
+procedure TIconCell.OnKeyDown(var e: TUIEvent);
+begin
+  if (e.Key = UIKeyReturn) or (e.Key = UIKeySpace) then begin
+    if OnActivate <> nil then OnActivate(Self);
+    e.Handled := True;
+  end;
 end;
 
 { ---- TWindow ---- }

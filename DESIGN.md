@@ -238,6 +238,15 @@ Core, no SDL, no OS:
   alert: a dialog with a message and an OK button, optionally a Cancel, firing
   `OnOK` or `OnCancel` and closing either way.
 
+  `TIconCell` is a desktop tile: a glyph above a caption, selectable. A click
+  selects it and fires `OnSelect`; a click on the already-selected cell, or Return
+  or Space while focused, fires `OnActivate`, the open gesture. The theme draws it
+  through `DrawTile`. It is the reusable unit the icon grid in Arc 6 will tile; on
+  its own it is one labelled icon. The glyph is a `TIconGlyph`, two 1-bit planes:
+  Paper fills the body in the light tone, Ink draws the outline and detail in the
+  dark tone, and a selected cell swaps the tones so the body darkens, the System 7
+  look. `DrawIcon` paints a glyph alone; both scale a small glyph up by an integer.
+
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
   game GUI this toolkit grows out
