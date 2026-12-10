@@ -25,7 +25,7 @@ unit pgui;
 interface
 
 uses
-  SysUtils, pgcanvas, pgtheme, pgmenu, pgtextedit;
+  SysUtils, StrUtils, pgcanvas, pgtheme, pgmenu, pgtextedit;
 
 type
   TUIEventKind = (
@@ -798,6 +798,36 @@ type
   TInputLine = class(TTextField)
   public
     constructor Create(AParent: TWidget; ATheme: TTheme; l, t, w, h: LongInt);
+  end;
+
+  {** A find bar bound to an editor: a query field, Previous and Next buttons, and a
+    match count, laid out in a row.
+
+    Typing in the field searches live, selecting the first match at or after the
+    caret and wrapping to the top when none follow. Next and Previous step through
+    the matches, and the label shows how many there are. The search is
+    case-insensitive. It drives the editor through the text engine's caret and
+    selection, so a found match is selected and scrolled into view. }
+  TFindBar = class(TBox)
+  private
+    FEditor: TEditor;
+    FQuery:  TTextField;
+    FPrev:   TButton;
+    FNext:   TButton;
+    FStatus: TLabel;
+    function FindFrom(const needle: String; start: LongInt; forward: Boolean): LongInt;
+    procedure Select(a, b: LongInt);
+    procedure UpdateStatus;
+    procedure Step(forward: Boolean; fromCaret: Boolean);
+  public
+    constructor Create(AParent: TWidget; ATheme: TTheme; AEditor: TEditor);
+    {** re-run the live search from the caret, selecting the first match. }
+    procedure Live;
+    procedure FindNext;
+    procedure FindPrev;
+    {** how many times the current query occurs in the text. }
+    function MatchCount: LongInt;
+    property Query: TTextField read FQuery;
   end;
 
   {** A checkbox with a caption. A click or Space toggles it and fires OnChange. }
@@ -3711,6 +3741,161 @@ constructor TInputLine.Create(AParent: TWidget; ATheme: TTheme; l, t, w, h: Long
 begin
   inherited Create(AParent, ATheme, l, t, w, h);
   FInputLine := True;
+end;
+
+{ ---- TFindBar ---- }
+
+procedure FindQueryChanged(sender: TWidget);
+begin
+  TFindBar(TWidget(sender).Data).Live;
+end;
+
+procedure FindNextClicked(sender: TWidget);
+begin
+  TFindBar(TWidget(sender).Data).FindNext;
+end;
+
+procedure FindPrevClicked(sender: TWidget);
+begin
+  TFindBar(TWidget(sender).Data).FindPrev;
+end;
+
+constructor TFindBar.Create(AParent: TWidget; ATheme: TTheme; AEditor: TEditor);
+begin
+  inherited Create(AParent, bdRow);
+  FEditor := AEditor;
+  Gap := 6;
+  Align := baCenter;
+  TLabel.Create(Self, 'Find:', 0, 0);
+  FQuery := TTextField.Create(Self, ATheme, 0, 0, 140, 22);
+  FQuery.SetPreferred(140, 22);
+  FQuery.Grow := 1;
+  FQuery.Data := Self;
+  FQuery.OnChange := @FindQueryChanged;
+  FPrev := TButton.Create(Self, '<', 0, 0, 28, 22);
+  FPrev.SetPreferred(28, 22);
+  FPrev.Data := Self;
+  FPrev.OnClick := @FindPrevClicked;
+  FNext := TButton.Create(Self, '>', 0, 0, 28, 22);
+  FNext.SetPreferred(28, 22);
+  FNext.Data := Self;
+  FNext.OnClick := @FindNextClicked;
+  FStatus := TLabel.Create(Self, '', 0, 0);
+  FStatus.SetPreferred(78, 16);
+end;
+
+function TFindBar.FindFrom(const needle: String; start: LongInt; forward: Boolean): LongInt;
+var
+  hay, nee: String;
+  p, last: LongInt;
+begin
+  FindFrom := -1;
+  nee := LowerCase(needle);
+  if nee = '' then exit;
+  hay := LowerCase(FEditor.Edit.Text);
+  if forward then begin
+    { first match at or after start (0-based), wrapping to the top }
+    p := PosEx(nee, hay, start + 1);
+    if p = 0 then p := PosEx(nee, hay, 1);
+    if p > 0 then FindFrom := p - 1;
+  end else begin
+    { last match that begins before start }
+    last := 0;
+    p := PosEx(nee, hay, 1);
+    while (p > 0) and (p - 1 < start) do begin
+      last := p;
+      p := PosEx(nee, hay, p + 1);
+    end;
+    if last = 0 then begin
+      { none before: wrap to the last match in the text }
+      p := PosEx(nee, hay, 1);
+      while p > 0 do begin last := p; p := PosEx(nee, hay, p + 1); end;
+    end;
+    if last > 0 then FindFrom := last - 1;
+  end;
+end;
+
+procedure TFindBar.Select(a, b: LongInt);
+begin
+  FEditor.Edit.SetCaret(a, False);
+  FEditor.Edit.SetCaret(b, True);
+  FEditor.EnsureCaretVisibleV;
+end;
+
+function TFindBar.MatchCount: LongInt;
+var
+  hay, nee: String;
+  p, n: LongInt;
+begin
+  MatchCount := 0;
+  nee := LowerCase(FQuery.Text);
+  if nee = '' then exit;
+  hay := LowerCase(FEditor.Edit.Text);
+  n := 0;
+  p := PosEx(nee, hay, 1);
+  while p > 0 do begin
+    Inc(n);
+    p := PosEx(nee, hay, p + 1);
+  end;
+  MatchCount := n;
+end;
+
+procedure TFindBar.UpdateStatus;
+var
+  n: LongInt;
+begin
+  n := MatchCount;
+  if FQuery.Text = '' then FStatus.Caption := ''
+  else if n = 0 then FStatus.Caption := 'none'
+  else FStatus.Caption := IntToStr(n) + ' found';
+end;
+
+procedure TFindBar.Step(forward: Boolean; fromCaret: Boolean);
+var
+  needle: String;
+  startPos, a, b: LongInt;
+begin
+  needle := FQuery.Text;
+  if needle = '' then begin UpdateStatus; exit; end;
+  if fromCaret then begin
+    { a live search anchors on the current match's start, so typing more narrows
+      in place rather than jumping ahead }
+    if FEditor.Edit.HasSelection then begin
+      FEditor.Edit.SelectionRange(a, b);
+      startPos := a;
+    end else
+      startPos := FEditor.Edit.Caret;
+  end else if forward then
+    startPos := FEditor.Edit.Caret + 1
+  else begin
+    { search before the current match, so Previous does not re-find it }
+    if FEditor.Edit.HasSelection then begin
+      FEditor.Edit.SelectionRange(a, b);
+      startPos := a;
+    end else
+      startPos := FEditor.Edit.Caret;
+  end;
+  a := FindFrom(needle, startPos, forward);
+  if a >= 0 then begin
+    b := a + Length(needle);
+    Select(a, b);
+  end;
+  UpdateStatus;
+end;
+
+procedure TFindBar.Live;
+begin
+  Step(True, True);
+end;
+
+procedure TFindBar.FindNext;
+begin
+  Step(True, False);
+end;
+
+procedure TFindBar.FindPrev;
+begin
+  Step(False, False);
 end;
 
 { ---- TCheckBox ---- }

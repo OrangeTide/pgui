@@ -286,6 +286,12 @@ Core, no SDL, no OS:
   text draws coloured. The non-wrap mode is a flag on `TTextArea`, so the area and
   the editor share one engine and one renderer.
 
+  `TFindBar` is a search strip bound to an editor: a query field, Previous and Next
+  buttons, and a match count, in a row. Typing searches live, selecting the first
+  match at or after the current one and wrapping at the ends; Next and Previous step
+  through the matches. The search is case-insensitive and drives the editor through
+  the engine's caret and selection, so a match is selected and scrolled into view.
+
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
   game GUI this toolkit grows out
