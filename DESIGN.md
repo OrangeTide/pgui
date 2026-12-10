@@ -205,7 +205,10 @@ Core, no SDL, no OS:
   the form controls: a captioned box that toggles on a click or Space; a vertical
   set of radio buttons where a click or the arrow keys move the one selection; and
   a number box whose arrows and the Up and Down keys step a clamped value. Each
-  takes focus and fires `OnChange`.
+  takes focus and fires `OnChange`. `TList` is a scrolling list of selectable
+  rows, built on the scroll area: a click selects a row and fires `OnSelect`, a
+  click on the selected row or Return fires `OnActivate`, and the arrow keys move
+  the selection and keep it in view.
 
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the

@@ -425,6 +425,35 @@ type
     property Edit: TTextEdit read FEdit;
   end;
 
+  {** A scrolling list of selectable text rows. A click selects a row and fires
+    OnSelect; a click on the already-selected row, or Return, fires OnActivate;
+    the arrow keys move the selection and keep it in view. }
+  TList = class(TScrollArea)
+  private
+    FItems:    array of String;
+    FSelected: LongInt;
+    FRowH:     LongInt;
+    procedure Activate;
+    procedure EnsureSelectedVisible;
+  protected
+    function ContentExtent(cv: TCanvas): LongInt; override;
+    procedure PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect); override;
+  public
+    OnSelect:   TNotifyProc;
+    OnActivate: TNotifyProc;
+    constructor Create(AParent: TWidget; ATheme: TTheme);
+    procedure AddItem(const s: String);
+    procedure Clear;
+    function Count: LongInt;
+    function ItemText(i: LongInt): String;
+    procedure SetSelected(v: LongInt);
+    function AcceptsFocus: Boolean; override;
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    procedure OnMouseDown(var e: TUIEvent); override;
+    procedure OnKeyDown(var e: TUIEvent); override;
+    property Selected: LongInt read FSelected write SetSelected;
+  end;
+
   {** A push button. OnClick fires on a release inside the button. }
   TButton = class(TWidget)
   private
@@ -1781,6 +1810,125 @@ function TTextArea.VisLineText(i: LongInt): String;
 begin
   if (i < 0) or (i > High(FLines)) then exit('');
   VisLineText := System.Copy(FEdit.Text, FLines[i].Start + 1, FLines[i].Stop - FLines[i].Start);
+end;
+
+{ ---- TList ---- }
+
+const
+  ListPad = 2;   { inset of the rows inside the viewport }
+
+constructor TList.Create(AParent: TWidget; ATheme: TTheme);
+begin
+  inherited Create(AParent, ATheme);
+  FSelected := -1;
+  FRowH := 16;
+end;
+
+procedure TList.AddItem(const s: String);
+begin
+  SetLength(FItems, Length(FItems) + 1);
+  FItems[High(FItems)] := s;
+  if FSelected < 0 then FSelected := 0;
+end;
+
+procedure TList.Clear;
+begin
+  SetLength(FItems, 0);
+  FSelected := -1;
+end;
+
+function TList.Count: LongInt;
+begin
+  Count := Length(FItems);
+end;
+
+function TList.ItemText(i: LongInt): String;
+begin
+  if (i >= 0) and (i <= High(FItems)) then ItemText := FItems[i] else ItemText := '';
+end;
+
+function TList.AcceptsFocus: Boolean;
+begin
+  AcceptsFocus := True;
+end;
+
+function TList.ContentExtent(cv: TCanvas): LongInt;
+begin
+  FRowH := cv.TextHeight + 4;
+  if FRowH < 8 then FRowH := 16;
+  ContentExtent := Length(FItems) * FRowH + 2 * ListPad;
+end;
+
+procedure TList.EnsureSelectedVisible;
+var
+  rowTop, vpH: LongInt;
+begin
+  if FSelected < 0 then exit;
+  rowTop := ListPad + FSelected * FRowH;
+  vpH := RectH(AbsRect);
+  if rowTop < FScrollY then ScrollTo(rowTop)
+  else if rowTop + FRowH > FScrollY + vpH then ScrollTo(rowTop + FRowH - vpH);
+end;
+
+procedure TList.SetSelected(v: LongInt);
+begin
+  if v < 0 then v := 0;
+  if v > High(FItems) then v := High(FItems);
+  if v <> FSelected then begin
+    FSelected := v;
+    EnsureSelectedVisible;
+    if Assigned(OnSelect) then OnSelect(Self);
+  end;
+end;
+
+procedure TList.Activate;
+begin
+  if (FSelected >= 0) and Assigned(OnActivate) then OnActivate(Self);
+end;
+
+procedure TList.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawField(cv, AbsRect, FEnabled and IsFocused);
+end;
+
+procedure TList.PaintContent(cv: TCanvas; theme: TTheme; const vp: TRect);
+var
+  i, rowY, th, textLeft: LongInt;
+begin
+  th := cv.TextHeight;
+  if th <= 0 then th := 12;
+  textLeft := vp.Left + ListPad + 2;
+  for i := 0 to High(FItems) do begin
+    rowY := vp.Top + ListPad - FScrollY + i * FRowH;
+    if rowY + FRowH < vp.Top then continue;
+    if rowY > vp.Bottom then break;
+    if i = FSelected then begin
+      cv.FillRect(Rect(vp.Left, rowY, vp.Right, rowY + FRowH), clBlack);
+      cv.DrawText(textLeft, rowY + (FRowH - th) div 2, FItems[i], clWhite);
+    end else
+      cv.DrawText(textLeft, rowY + (FRowH - th) div 2, FItems[i], clBlack);
+  end;
+end;
+
+procedure TList.OnMouseDown(var e: TUIEvent);
+var
+  row: LongInt;
+begin
+  if not FEnabled then exit;
+  row := (e.Pos.Y - AbsRect.Top - ListPad + FScrollY) div FRowH;
+  if (row < 0) or (row > High(FItems)) then exit;
+  if row = FSelected then Activate
+  else SetSelected(row);
+end;
+
+procedure TList.OnKeyDown(var e: TUIEvent);
+begin
+  if not FEnabled then exit;
+  case e.Key of
+    UIKeyArrowUp:   begin SetSelected(FSelected - 1); e.Handled := True; end;
+    UIKeyArrowDown: begin SetSelected(FSelected + 1); e.Handled := True; end;
+    UIKeyReturn:    begin Activate; e.Handled := True; end;
+  end;
 end;
 
 { ---- TButton ---- }
