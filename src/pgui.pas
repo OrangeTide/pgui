@@ -458,6 +458,9 @@ type
     function Count: LongInt;
     function ItemText(i: LongInt): String;
     procedure SetSelected(v: LongInt);
+    {** clear the selection so no row is highlighted; the next click on any row is
+      a change and fires OnSelect. }
+    procedure Deselect;
     function AcceptsFocus: Boolean; override;
     procedure Draw(cv: TCanvas; theme: TTheme); override;
     procedure OnMouseDown(var e: TUIEvent); override;
@@ -2364,6 +2367,11 @@ begin
     EnsureSelectedVisible;
     if Assigned(OnSelect) then OnSelect(Self);
   end;
+end;
+
+procedure TList.Deselect;
+begin
+  FSelected := -1;
 end;
 
 procedure TList.Activate;

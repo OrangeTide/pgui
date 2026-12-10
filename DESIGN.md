@@ -319,6 +319,14 @@ Core, no SDL, no OS:
   body, a space is transparent) through `PgBuildGlyph`, which a caller can reuse for
   its own glyphs. `IconForEntry` maps a `pgfs` entry to a glyph, so a view asks for
   an icon by kind and name without a case statement of its own.
+- `pgfinder` -- the Finder window, the minimalist System 7 folder window, composed
+  from the widgets below it. `TFinderWindow` is a layout box the app drops into a
+  window's content: an Up button and a path label across the top, then a split with
+  a places sidebar (a `TList` of bookmarks) and an icon grid (`TIconView`). It reads
+  one `TFsModel`, so the directory, places, and navigation come from the shared
+  model, and a synthetic provider drives it with no disk. Double-clicking a folder
+  enters it, opening a file fires `OnOpenFile`, a places click navigates, and Up
+  goes to the parent. The menu bar is the window's own, set through the app shell.
 
 Window host seam:
 
