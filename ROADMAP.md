@@ -295,6 +295,44 @@ itself, and `TTextArea` wraps, so neither needs this.) Done.
 Built on the scroll area and the text engine (Arcs 1 and 2); independent of the
 other pending arcs.
 
+## Arc 16 - Abstract-data browser (generalize the Finder)
+
+The Finder is a file browser, but nothing about browsing, selecting, and entering
+a tree of named items is specific to files. The same widget should drive a list of
+contact entries, configured profiles, or a game's inventory. Today `TFinderWindow`
+is bound to `TFsModel` and reads `TFsEntry` directly (name, kind, and a
+file-specific icon), so the UI is welded to the filesystem. This arc lifts the
+Finder onto an abstract collection model, with the filesystem as one
+implementation, so an application can plug its own data in.
+
+The seam to design: a navigable collection of items, where an item has a display
+name, whether it is a container (enter it) or a leaf (select or open it), an icon
+glyph, an opaque id, and optional app-defined columns for a table view; the model
+navigates by entering a container and going up, offers places (shortcuts), and
+sorts and filters generically. Files become one provider behind this seam.
+
+- M16.1 The abstract browse model. A `TBrowseItem` (display name, container flag,
+  icon glyph, opaque id, optional column cells) and a `TBrowseModel` with
+  `Count`/`Item(i)`, enter and up navigation, a current-location label, places, and
+  a generic sort and filter, over a `TBrowseProvider` seam. Pure and UI-free, with
+  a synthetic provider for the test. Decide and record whether `pgfs` is refactored
+  to implement the model or an adapter wraps `TFsModel`, so the file behavior does
+  not regress.
+- M16.2 The Finder over the abstract model. `TFinderWindow` binds a `TBrowseModel`,
+  reading an item's name, container flag, and icon rather than a `TFsEntry`, and
+  navigates through the generic enter, up, and places. The filesystem case keeps its
+  look and its shot; the icon comes from the item, not a file-specific
+  `IconForEntry`.
+- M16.3 Generic columns for the table-based file dialog, optional: the table reads
+  app-defined column titles and per-item cells from the model, so a non-file
+  provider shows its own fields. Defer if M16.2 proves enough.
+- M16.4 A non-file example and headless test: a provider over application data (a
+  contact list or a small game inventory) shown in the Finder widget, with the test
+  entering a container and selecting a leaf, proving the widget is data-agnostic.
+
+Builds on the Finder (Arc 6) and the icon view (Arc 5); independent of the other
+arcs.
+
 ## Dependency spine
 
 Arc 1 unblocks all. Arc 2 is independent after M1.1. The Finder in Arc 6 needs
@@ -305,3 +343,4 @@ core and the shell (Arcs 1 through 8), since it hosts the finished windows insid
 a surface; its one genuinely new piece is the window manager in M9.1. Arcs 10
 through 15 are independent of each other and of Arc 9, and each needs only parts
 already built: the native backend, the shell, the scroll area, or the text engine.
+Arc 16 builds on the Finder (Arc 6) and generalizes it, so it needs Arcs 5 and 6.
