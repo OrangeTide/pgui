@@ -220,6 +220,24 @@ Core, no SDL, no OS:
   sash is not a child widget; the split hit-tests the gap between the panes, so a
   press there starts the drag through the window's capture.
 
+  `TModal` is a modal overlay: a self-contained widget tree a window centres over
+  its dimmed content and routes all input to while it is open. It owns its own
+  focus and mouse capture, kept apart from the window's, so the content behind it
+  keeps its focus for when the modal closes. A standalone tree (parent nil), so its
+  `AbsRect` is window-absolute, the same trick `TPopupMenu` uses; `IsFocused`
+  recognises a modal root as well as a window, so a control inside a modal shows a
+  focus ring. The window holds a stack (`PushModal`/`PopModal`/`TopModal`), dims
+  the content with a translucent fill, and in `Dispatch` hands every event to the
+  top modal before the chrome or content see it. A popup still wins over a modal,
+  so a combo inside a dialog drops its list. `TModal.Dispatch` sets capture and
+  focus on a click, walks the focusables on Tab, fires the default widget on
+  Return and the cancel widget on Escape. `TDialog` builds on it: a titled frame
+  (the new `TTheme.DrawDialog`, a light panel with a bold double border and a drop
+  shadow) around a caption, a content box the caller fills, and a right-aligned
+  button row. `AddButton` marks a button the default or the cancel. `TNotice` is an
+  alert: a dialog with a message and an OK button, optionally a Cancel, firing
+  `OnOK` or `OnCancel` and closing either way.
+
   The widgets still to add, grouped into arcs toward a rich-text area and a
   Finder-style file window, are planned in `ROADMAP.md`. The model comes from the
   game GUI this toolkit grows out

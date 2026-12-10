@@ -73,6 +73,9 @@ type
     { the keyboard-focus marker a focused control draws inside its rect }
     procedure DrawFocusRing(cv: TCanvas; const r: TRect); virtual; abstract;
     procedure DrawPanel(cv: TCanvas; const r: TRect); virtual; abstract;
+    {** a modal dialog frame: a light panel with a bold double border and a drop
+      shadow, so it reads as floating over the dimmed content behind it. }
+    procedure DrawDialog(cv: TCanvas; const r: TRect); virtual; abstract;
     { an etched frame with a caption set into the top edge }
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); virtual; abstract;
     { a text field's box: a white well with a frame, heavier when focused }
@@ -125,6 +128,7 @@ type
                          pressed, isDefault, enabled: Boolean); override;
     procedure DrawFocusRing(cv: TCanvas; const r: TRect); override;
     procedure DrawPanel(cv: TCanvas; const r: TRect); override;
+    procedure DrawDialog(cv: TCanvas; const r: TRect); override;
     procedure DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String); override;
     procedure DrawField(cv: TCanvas; const r: TRect; focused: Boolean); override;
     procedure DrawCheckBox(cv: TCanvas; const r: TRect; checked: Boolean); override;
@@ -360,6 +364,17 @@ procedure TSystem7Theme.DrawPanel(cv: TCanvas; const r: TRect);
 begin
   cv.FillRect(r, clLtGray);
   cv.FrameRect(r, clBlack);
+end;
+
+procedure TSystem7Theme.DrawDialog(cv: TCanvas; const r: TRect);
+begin
+  { a soft drop shadow two pixels down and right }
+  cv.FillRect(Rect(r.Left + 3, r.Bottom, r.Right + 3, r.Bottom + 3), clDkGray);
+  cv.FillRect(Rect(r.Right, r.Top + 3, r.Right + 3, r.Bottom + 3), clDkGray);
+  { the light body with a bold double black frame }
+  cv.FillRect(r, clLtGray);
+  cv.FrameRect(r, clBlack);
+  cv.FrameRect(Inset(r, 2), clBlack);
 end;
 
 procedure TSystem7Theme.DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String);

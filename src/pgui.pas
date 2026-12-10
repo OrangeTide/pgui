@@ -592,6 +592,7 @@ type
   end;
 
   TPopupMenu = class;
+  TModal = class;
 
   {** A combo box: a closed box showing the current item that drops a floating
     list when clicked. The list is a popup menu of the items; choosing one, or
@@ -711,6 +712,7 @@ type
     FFocus:     TWidget;
     FFocusVisible: Boolean;
     FPopup:     TPopupMenu;   { the open modal popup, or nil }
+    FModals:    array of TModal; { the modal stack, topmost last }
     FMenuInset: LongInt;
     FOnClose:   TNotifyProc;
     FOnZoom:    TNotifyProc;
@@ -718,6 +720,7 @@ type
     function Chrome: TWindowChrome;
     procedure UpdateContentBounds;
     procedure SetMenuInset(v: LongInt);
+    procedure PaintModals(cv: TCanvas; theme: TTheme);
   public
     constructor Create(ATheme: TTheme; const ATitle: String;
                        AFlags: TWindowFlags; w, h: LongInt);
@@ -732,6 +735,15 @@ type
     procedure SetPopup(p: TPopupMenu);
     {** the open modal popup, or nil. }
     property ActivePopup: TPopupMenu read FPopup;
+    {** push a modal onto the window's stack; the window dims the content and
+      routes all input to the topmost modal. A modal calls this from ShowModal. }
+    procedure PushModal(m: TModal);
+    {** pop a modal off the stack; a modal calls this from CloseModal. }
+    procedure PopModal(m: TModal);
+    {** the topmost open modal, or nil. }
+    function TopModal: TModal;
+    {** how many modals are on the stack. }
+    function ModalCount: LongInt;
     {** the host window resized: take the new pixel size. }
     procedure Resize(w, h: LongInt);
     procedure SetTitle(const s: String);
@@ -807,6 +819,91 @@ type
     function KeyPress(k: TMenuKey): Boolean;
     property Items: TMenu read FMenu;
     property OnCommand: TMenuCommandProc read FOnCommand write FOnCommand;
+  end;
+
+  {** The base for a modal overlay: a self-contained widget tree that a window
+    centres over its dimmed content and routes all input to while it is open.
+
+    A modal owns its own focus and mouse capture, independent of the window's, so
+    the content behind it keeps its focus for when the modal closes. ShowModal
+    pushes it onto the window's stack and gives focus to the default widget or the
+    first focusable one; CloseModal pops it. Dispatch routes a window event to the
+    widget tree: a click sets capture and focus, Tab walks the focusables, Return
+    fires the default widget, and Escape fires the cancel widget. A subclass builds
+    the content tree as children and names the default and cancel widgets. }
+  TModal = class(TWidget)
+  protected
+    FTheme:   TTheme;
+    FWin:     TWindow;
+    FCapture: TWidget;
+    FFocus:   TWidget;
+    procedure FocusStep(backward: Boolean);
+    {** the widget Return fires, or nil. The base returns nil; a dialog names its
+      default button. }
+    function DefaultWidget: TWidget; virtual;
+    {** the widget Escape fires, or nil. The base returns nil; a dialog names its
+      cancel button. }
+    function CancelWidget: TWidget; virtual;
+    procedure FireButton(w: TWidget);
+  public
+    constructor Create(ATheme: TTheme);
+    {** centre over the window, push onto its modal stack, and take focus. }
+    procedure ShowModal(win: TWindow);
+    {** pop off the window's stack and release it. }
+    procedure CloseModal;
+    function IsOpen: Boolean;
+    {** the window's preferred placement reads this; a subclass sizes its tree. }
+    function Measure(cv: TCanvas): TPoint; override;
+    procedure Arrange(const r: TRect; cv: TCanvas); override;
+    {** the window routes one event here while the modal is on top. }
+    procedure Dispatch(var e: TUIEvent); reintroduce;
+    { the modal's own keyboard focus, read by a widget's IsFocused. }
+    property Focus: TWidget read FFocus write FFocus;
+  end;
+
+  {** A titled modal dialog: a caption, a content box the caller fills, and a
+    right-aligned row of buttons. AddButton adds a button and can mark it the
+    default (fired by Return) or the cancel (fired by Escape). The caller wires
+    each button's OnClick, which typically reads the content and calls CloseModal.
+
+    Content is the box to add controls to; it stacks them in a column. The dialog
+    sizes itself to its content through the layout pass. }
+  TDialog = class(TModal)
+  private
+    FRoot:    TBox;        { column: title, content, buttons }
+    FContent: TBox;        { the caller's controls }
+    FButtons: TBox;        { the right-aligned button row }
+    FDefault: TButton;
+    FCancel:  TButton;
+    FTitle:   TLabel;
+  protected
+    function DefaultWidget: TWidget; override;
+    function CancelWidget: TWidget; override;
+  public
+    constructor Create(ATheme: TTheme; const ATitle: String);
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    {** add a button to the row; isDefault marks the Return target and isCancel
+      the Escape target. Returns the button so the caller wires OnClick. }
+    function AddButton(const caption: String; isDefault: Boolean = False;
+                       isCancel: Boolean = False): TButton;
+    {** the box the caller adds controls to. }
+    property Content: TBox read FContent;
+  end;
+
+  {** An alert: a dialog with a message and an OK button (and optionally Cancel).
+    OnOK fires when OK is pressed, OnCancel when Cancel or Escape dismisses it;
+    either way it closes. A caller shows it with ShowModal and reads the outcome
+    through the callbacks. }
+  TNotice = class(TDialog)
+  private
+    FMsg:    TLabel;
+    FOK:     TButton;
+    FCancelBtn: TButton;
+  public
+    OnOK:     TNotifyProc;
+    OnCancel: TNotifyProc;
+    constructor Create(ATheme: TTheme; const ATitle, AMessage: String;
+                       withCancel: Boolean = False);
   end;
 
 implementation
@@ -955,8 +1052,12 @@ var
   r: TWidget;
 begin
   r := Root;
-  IsFocused := (r is TWindow) and TWindow(r).FocusVisible and
-               (TWindow(r).Focus = Self);
+  if r is TWindow then
+    IsFocused := TWindow(r).FocusVisible and (TWindow(r).Focus = Self)
+  else if r is TModal then
+    IsFocused := TModal(r).Focus = Self
+  else
+    IsFocused := False;
 end;
 
 function TWidget.HitTest(const p: TPoint): TWidget;
@@ -2999,8 +3100,62 @@ begin
   cv.SetClip(cr);                 { keep content inside the frame }
   FContent.Paint(cv, theme);
   cv.ClearClip;
+  PaintModals(cv, theme);
   { the modal popup floats over everything, unclipped }
   if (FPopup <> nil) and FPopup.IsOpen then FPopup.Draw(cv, theme);
+end;
+
+procedure TWindow.PaintModals(cv: TCanvas; theme: TTheme);
+var
+  i: LongInt;
+  cr, mr: TRect;
+  sz: TPoint;
+  m: TModal;
+begin
+  if Length(FModals) = 0 then exit;
+  cr := ContentRect;
+  { dim the content so the top modal stands out }
+  cv.FillRect(cr, TColor($60000000));
+  for i := 0 to High(FModals) do begin
+    m := FModals[i];
+    sz := m.Measure(cv);
+    mr := Rect((RectW(cr) - sz.X) div 2 + cr.Left,
+               (RectH(cr) - sz.Y) div 2 + cr.Top,
+               (RectW(cr) - sz.X) div 2 + cr.Left + sz.X,
+               (RectH(cr) - sz.Y) div 2 + cr.Top + sz.Y);
+    m.Arrange(mr, cv);
+    m.Paint(cv, theme);
+  end;
+end;
+
+procedure TWindow.PushModal(m: TModal);
+begin
+  SetLength(FModals, Length(FModals) + 1);
+  FModals[High(FModals)] := m;
+end;
+
+procedure TWindow.PopModal(m: TModal);
+var
+  i, j: LongInt;
+begin
+  for i := 0 to High(FModals) do
+    if FModals[i] = m then begin
+      for j := i to High(FModals) - 1 do
+        FModals[j] := FModals[j + 1];
+      SetLength(FModals, Length(FModals) - 1);
+      exit;
+    end;
+end;
+
+function TWindow.TopModal: TModal;
+begin
+  if Length(FModals) > 0 then TopModal := FModals[High(FModals)]
+  else TopModal := nil;
+end;
+
+function TWindow.ModalCount: LongInt;
+begin
+  ModalCount := Length(FModals);
 end;
 
 procedure TWindow.SetPopup(p: TPopupMenu);
@@ -3066,6 +3221,12 @@ begin
           FPopup.KeyPress(mk);
         end;
     end;
+    e.Handled := True;
+    exit;
+  end;
+  { a modal overlay takes every event while it is on top }
+  if Length(FModals) > 0 then begin
+    FModals[High(FModals)].Dispatch(e);
     e.Handled := True;
     exit;
   end;
@@ -3312,6 +3473,242 @@ begin
     mkUp:     FHot := StepHot(FHot, -1);
     mkEnter:  Fire;
     mkEscape: Close;
+  end;
+end;
+
+{ ---- TModal ---- }
+
+constructor TModal.Create(ATheme: TTheme);
+begin
+  inherited Create(nil);     { standalone, so AbsRect is window-absolute }
+  FTheme := ATheme;
+  FWin := nil;
+  FCapture := nil;
+  FFocus := nil;
+  FVisible := True;
+end;
+
+function TModal.DefaultWidget: TWidget;
+begin
+  DefaultWidget := nil;
+end;
+
+function TModal.CancelWidget: TWidget;
+begin
+  CancelWidget := nil;
+end;
+
+procedure TModal.FireButton(w: TWidget);
+begin
+  if (w <> nil) and (w is TButton) and w.Enabled and
+     (TButton(w).OnClick <> nil) then
+    TButton(w).OnClick(w);
+end;
+
+procedure TModal.FocusStep(backward: Boolean);
+var
+  list: array of TWidget;
+  i, idx, n: LongInt;
+
+  procedure Collect(w: TWidget);
+  var
+    k: LongInt;
+  begin
+    if not w.Visible then exit;
+    if (w <> Self) and w.AcceptsFocus and w.Enabled then begin
+      SetLength(list, Length(list) + 1);
+      list[High(list)] := w;
+    end;
+    for k := 0 to w.ChildCount - 1 do Collect(w.Child[k]);
+  end;
+
+begin
+  SetLength(list, 0);
+  Collect(Self);
+  n := Length(list);
+  if n = 0 then begin FFocus := nil; exit; end;
+  idx := -1;
+  for i := 0 to n - 1 do
+    if list[i] = FFocus then begin idx := i; break; end;
+  if backward then begin
+    if idx <= 0 then idx := n - 1 else Dec(idx);
+  end else begin
+    if (idx < 0) or (idx >= n - 1) then idx := 0 else Inc(idx);
+  end;
+  FFocus := list[idx];
+end;
+
+procedure TModal.ShowModal(win: TWindow);
+begin
+  FWin := win;
+  if DefaultWidget <> nil then FFocus := DefaultWidget
+  else begin
+    FFocus := nil;
+    FocusStep(False);          { first focusable }
+  end;
+  win.PushModal(Self);
+end;
+
+procedure TModal.CloseModal;
+begin
+  if FWin <> nil then FWin.PopModal(Self);
+  FWin := nil;
+end;
+
+function TModal.IsOpen: Boolean;
+begin
+  IsOpen := FWin <> nil;
+end;
+
+function TModal.Measure(cv: TCanvas): TPoint;
+begin
+  if ChildCount > 0 then Measure := Child[0].Measure(cv)
+  else Measure := inherited Measure(cv);
+end;
+
+procedure TModal.Arrange(const r: TRect; cv: TCanvas);
+begin
+  FBounds := r;
+  if ChildCount > 0 then
+    Child[0].Arrange(Rect(0, 0, RectW(r), RectH(r)), cv);
+end;
+
+procedure TModal.Dispatch(var e: TUIEvent);
+var
+  hit: TWidget;
+begin
+  case e.Kind of
+    uiMouseDown:
+      begin
+        hit := HitTest(e.Pos);
+        if (hit <> nil) and (hit <> Self) then begin
+          FCapture := hit;
+          if hit.AcceptsFocus and hit.Enabled then FFocus := hit;
+          hit.OnMouseDown(e);
+        end;
+      end;
+    uiMouseMove:
+      if FCapture <> nil then FCapture.OnMouseMove(e);
+    uiMouseUp:
+      if FCapture <> nil then begin
+        FCapture.OnMouseUp(e);
+        FCapture := nil;
+      end;
+    uiMouseWheel:
+      begin
+        hit := HitTest(e.Pos);
+        while (hit <> nil) and (hit <> Self) do begin
+          hit.OnMouseWheel(e);
+          if e.Handled then break;
+          hit := hit.Parent;
+        end;
+      end;
+    uiKeyDown:
+      if e.Key = UIKeyTab then
+        FocusStep(e.Shift)
+      else if (e.Key = UIKeyReturn) and (DefaultWidget <> nil) then
+        FireButton(DefaultWidget)
+      else if (e.Key = UIKeyEscape) and (CancelWidget <> nil) then
+        FireButton(CancelWidget)
+      else if FFocus <> nil then
+        FFocus.OnKeyDown(e);
+    uiTextInput:
+      if FFocus <> nil then FFocus.OnTextInput(e);
+  end;
+end;
+
+{ ---- TDialog ---- }
+
+const
+  DialogPad = 16;   { inset from the dialog frame to its content }
+  DialogGap = 12;   { gap between the title, content, and button row }
+
+constructor TDialog.Create(ATheme: TTheme; const ATitle: String);
+begin
+  inherited Create(ATheme);
+  FRoot := TBox.Create(Self, bdColumn);
+  FRoot.Pad := DialogPad;
+  FRoot.Gap := DialogGap;
+  FRoot.Align := baStretch;
+  FDefault := nil;
+  FCancel := nil;
+  FTitle := nil;
+  if ATitle <> '' then begin
+    FTitle := TLabel.Create(FRoot, ATitle, 0, 0);
+  end;
+  FContent := TBox.Create(FRoot, bdColumn);
+  FContent.Gap := 8;
+  FContent.Align := baStretch;
+  FContent.Grow := 1;
+  FButtons := TBox.Create(FRoot, bdRow);
+  FButtons.Gap := 10;
+  FButtons.Pack := bpEnd;
+end;
+
+function TDialog.DefaultWidget: TWidget;
+begin
+  DefaultWidget := FDefault;
+end;
+
+function TDialog.CancelWidget: TWidget;
+begin
+  CancelWidget := FCancel;
+end;
+
+procedure TDialog.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawDialog(cv, AbsRect);
+end;
+
+function TDialog.AddButton(const caption: String; isDefault: Boolean;
+  isCancel: Boolean): TButton;
+var
+  b: TButton;
+begin
+  b := TButton.Create(FButtons, caption, 0, 0, 72, 22);
+  b.SetPreferred(72, 22);
+  b.IsDefault := isDefault;
+  if isDefault then FDefault := b;
+  if isCancel then FCancel := b;
+  AddButton := b;
+end;
+
+{ ---- TNotice ---- }
+
+procedure NoticeOK(sender: TWidget);
+var
+  n: TNotice;
+begin
+  n := TNotice(sender.Data);
+  if n.OnOK <> nil then n.OnOK(n);
+  n.CloseModal;
+end;
+
+procedure NoticeCancel(sender: TWidget);
+var
+  n: TNotice;
+begin
+  n := TNotice(sender.Data);
+  if n.OnCancel <> nil then n.OnCancel(n);
+  n.CloseModal;
+end;
+
+constructor TNotice.Create(ATheme: TTheme; const ATitle, AMessage: String;
+  withCancel: Boolean);
+begin
+  inherited Create(ATheme, ATitle);
+  OnOK := nil;
+  OnCancel := nil;
+  FMsg := TLabel.Create(Content, AMessage, 0, 0);
+  FCancelBtn := nil;
+  if withCancel then
+    FCancelBtn := AddButton('Cancel', False, True);
+  FOK := AddButton('OK', True, False);
+  FOK.Data := Self;
+  FOK.OnClick := @NoticeOK;
+  if FCancelBtn <> nil then begin
+    FCancelBtn.Data := Self;
+    FCancelBtn.OnClick := @NoticeCancel;
   end;
 end;
 
