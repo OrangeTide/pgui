@@ -19,6 +19,10 @@ project `Makefile` from the repository root.
   `menubar` in the config file. Set `theme = winxp` under `[pgui "gallery"]` (or
   `[pgui]`) in the config to draw it in the Windows XP (Luna) theme instead of
   System 7.
+- `inventory.pas` - the Finder over abstract data, not files: a game inventory
+  (categories of items) in the same `TFinderWindow` the file browser uses, through a
+  `pgbrowse` model. Enter a category, select an item, or jump with a place. Pass
+  `--shot` to render one frame to `build/inventory.bmp`.
 - `embedded.pas` - the embedded backend: one SDL window hosting three PGUI windows
   on one surface, which PGUI's own window manager stacks, raises, drags, and
   resizes. It links the stb_truetype text backend, not FreeType. Drag a title bar
@@ -46,6 +50,7 @@ make run-form
 make run-browser
 make run-gallery
 make run-embedded
+make run-inventory
 ```
 
 `make run-%` passes no arguments. To run with arguments (a menu mode, say), build

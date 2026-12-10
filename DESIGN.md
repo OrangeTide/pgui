@@ -394,14 +394,25 @@ Core, no SDL, no OS:
   body, a space is transparent) through `PgBuildGlyph`, which a caller can reuse for
   its own glyphs. `IconForEntry` maps a `pgfs` entry to a glyph, so a view asks for
   an icon by kind and name without a case statement of its own.
+- `pgbrowse` -- the abstract browse model, so the Finder is not welded to files.
+  `TBrowseModel` is a navigable collection: an item has a display name, a container
+  flag (enter) or leaf (open), and an icon glyph, and the model navigates by
+  `EnterItem`/`Up`, a `LocationLabel`, and places. An application supplies one to
+  show contacts, profiles, or a game inventory in the Finder. The filesystem is one
+  model, through the `TFsBrowser` adapter that wraps a `TFsModel`. The decision was
+  an adapter rather than refactoring `pgfs`: `pgfs` stays UI-free (no theme or icon
+  dependency), and the icon mapping (from `pgicons`) lives in the adapter.
 - `pgfinder` -- the Finder window, the minimalist System 7 folder window, composed
   from the widgets below it. `TFinderWindow` is a layout box the app drops into a
-  window's content: an Up button and a path label across the top, then a split with
-  a places sidebar (a `TList` of bookmarks) and an icon grid (`TIconView`). It reads
-  one `TFsModel`, so the directory, places, and navigation come from the shared
-  model, and a synthetic provider drives it with no disk. Double-clicking a folder
-  enters it, opening a file fires `OnOpenFile`, a places click navigates, and Up
-  goes to the parent. The menu bar is the window's own, set through the app shell.
+  window's content: an Up button and a location label across the top, then a split
+  with a places sidebar (a `TList` of bookmarks) and an icon grid (`TIconView`). It
+  reads a `pgbrowse.TBrowseModel`, so the items, places, and navigation come from the
+  shared model, and a synthetic model drives it with no disk. A convenience
+  constructor takes a `TFsModel` and wraps it in a `TFsBrowser`, so the file browser
+  is unchanged; another takes any browse model for application data. Double-clicking
+  a container enters it, opening a leaf fires `OnOpenFile`, a places click navigates,
+  and Up goes to the parent. The menu bar is the window's own, set through the app
+  shell.
 - `pgfiledlg` -- the open and save dialog, the integration test for the widget
   stack. `TFileDialog` is a modal (`TDialog`) composed from a places list, a
   sortable `TTable` of entries, a `TTextField` for the name, a `TCombo` filter, the

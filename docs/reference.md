@@ -40,6 +40,7 @@ Conventions used below:
 | `pgclip` | clipboard get and set |
 | `pgversion` | `PGUIVersion`, the build's version string |
 | `pgfs` | `TFsModel`, the filesystem model, and its provider seam |
+| `pgbrowse` | `TBrowseModel` and `TFsBrowser`, the abstract browse model behind the Finder |
 | `pgfinder` | `TFinderWindow`, the Finder composite |
 | `pgfiledlg` | `TFileDialog`, the open/save composite |
 
@@ -415,12 +416,25 @@ The filesystem model behind the Finder and the file dialog.
   `GoToPath` accepts it and `Up` from a drive root lands on it), unused on Unix.
 - `FsExt(name): String` - a file's extension.
 
+## pgbrowse
+
+The abstract browse model, so the Finder drives any data, not only files.
+
+- `TBrowseModel` - a navigable collection. `Count`, `ItemName(i)`,
+  `ItemIsContainer(i)`, `ItemIcon(i)`, `EnterItem(i)` (True if it navigated into a
+  container, False for a leaf to open), `Up`, `LocationLabel`,
+  `PlaceCount`/`PlaceName(i)`/`GoToPlace(i)`. Subclass it for application data.
+- `TFsBrowser: TBrowseModel` - adapts a `pgfs.TFsModel` to the model, supplying the
+  file icons. `Create(fs, ownFs = False)`; `Fs` is the wrapped model.
+
 ## pgfinder
 
-- `TFinderWindow: TBox` - the Finder composite (an Up button, a path label, a
-  places sidebar, and an icon grid over one `TFsModel`).
-  `Create(parent, theme, model)`, `Reload`, `Navigate(path)`, `UpDir`,
-  `SelectedName`, `Model`, `View`, `Places`, `OnOpenFile`.
+- `TFinderWindow: TBox` - the Finder composite (an Up button, a location label, a
+  places sidebar, and an icon grid over a `TBrowseModel`).
+  `Create(parent, theme, model: TFsModel)` wraps a filesystem model;
+  `Create(parent, theme, browse: TBrowseModel)` drives application data.
+  `Reload`, `Navigate(path)` (filesystem only), `UpDir`, `SelectedName`, `Browse`,
+  `Model` (the filesystem model, or nil), `View`, `Places`, `OnOpenFile`.
 
 ## pgfiledlg
 
