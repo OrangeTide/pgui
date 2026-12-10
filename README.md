@@ -66,6 +66,19 @@ the surface, calls `TApp.PaintAll`, and `host.DrawDecorations(theme)` to composi
 the focus ring, the icon strip, and the snap preview. The widget code is the same
 as the native build. See [examples/embedded.pas](examples/embedded.pas).
 
+The embedded path is engine-agnostic: it needs no SDL. A game can drive PGUI from
+its own renderer and input. `pgcanvasmem.TMemCanvas` renders the GUI into an RGBA
+buffer the game uploads as a texture (or you subclass `pgfontcanvas.TFontCanvas`
+to draw straight through your own 2D layer), `pginput` maps an engine's keys and
+pointer to PGUI events, and `pgembed.TEmbeddedUI` makes one frame a Feed, Pump,
+Paint. [examples/enginedemo.pas](examples/enginedemo.pas) does exactly this with
+no SDL, compositing the GUI over a scene:
+
+![PGUI rendered into a buffer over a game scene](docs/images/enginedemo.png)
+
+The full recipe, including the draw-through-GL approach, is in
+[docs/embedding.md](docs/embedding.md).
+
 ## Theming
 
 A theme is the look: it draws every window frame, button face, and control from a

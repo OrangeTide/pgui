@@ -453,7 +453,7 @@ Built on the icon view and Finder (Arcs 5, 6) and the canvas seam (Arc 1); the n
 C glue mirrors the font pipeline (Arc 9, M9.3). It touches the canvas, so both
 backends gain the one new primitive.
 
-## Arc 19 - Engine-agnostic embedding API (planned)
+## Arc 19 - Engine-agnostic embedding API (done)
 
 The embedded backend (Arc 9) lets a game host PGUI windows inside one surface, but
 as shipped the only concrete canvas is `TSdlCanvas`, which owns an SDL3 renderer,
@@ -473,32 +473,32 @@ baseline), so a game implementing its own canvas would have to reimplement text.
 Second, there is no portable canvas to copy from or render into, and no written
 contract for what a canvas and an input feed must provide.
 
-- M19.1 Factor the text layer out of the canvas. Move glyph rasterizing, the glyph
+- M19.1 (done) Factor the text layer out of the canvas. Move glyph rasterizing, the glyph
   cache, and the `DrawText`/`TextWidth`/`TextHeight` layout (advance, kerning,
   baseline) and `DrawBitmap` into a reusable base, `TFontCanvas`, implemented over a
   small set of abstract primitives: fill a rect, fill a polygon, and blit an
   alpha-coverage sprite (a glyph or a 1-bit bitmap). `TSdlCanvas` becomes a thin
   subclass that implements only those primitives through SDL. After this a game
   implements a handful of renderer calls, not a text engine.
-- M19.2 A portable buffer canvas with no SDL. `pgcanvasmem.TMemCanvas` renders into
+- M19.2 (done) A portable buffer canvas with no SDL. `pgcanvasmem.TMemCanvas` renders into
   a 32-bit RGBA pixel buffer: the reference implementation of the seam, engine-
   agnostic (a game uploads the buffer as a texture each frame), and the thing that
   lets rendered tests run with no SDL and no display. It subclasses `TFontCanvas`,
   so it needs only the fill and coverage primitives.
-- M19.3 Input and integration helpers. A mapping from common engine keysyms to the
+- M19.3 (done) Input and integration helpers. A mapping from common engine keysyms to the
   `PgKey` HID usage codes the seam promises (so a game on GLFW, raylib, or its own
   input can feed events), with the event-feeding, text-input, and clipboard
   contracts written down. A thin embedding facade so one engine frame is a few clear
   calls (feed events, pump, paint into the canvas, draw decorations), without the
   caller reaching into `TApp` and host internals.
-- M19.4 An engine-style example and the embedding guide. An example that drives PGUI
+- M19.4 (done) An engine-style example and the embedding guide. An example that drives PGUI
   the way an engine would: render the GUI into a `TMemCanvas` buffer and composite it
   over a scene (standing in for the engine's 2D layer), feeding synthetic input, with
   a `--shot`. A docs page, "Embedding PGUI in a game engine," covering the canvas
   contract, the input feed, the text story, and the per-frame flow, with both the
   buffer-upload and the draw-through-GL approaches. Update DESIGN, the reference, and
   the README so the engine path is first-class, not a footnote.
-- M19.5 (stretch) A real GL example. If GL or raylib bindings are available, an
+- M19.5 (done, as a recipe) A real GL example. If GL or raylib bindings are available, an
   example that draws PGUI through an actual GL 2D layer over a 3D view, to prove the
   path end to end rather than only describe it. Otherwise this stays a written recipe
   in the guide.

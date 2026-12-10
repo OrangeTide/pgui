@@ -21,10 +21,14 @@ Conventions used below:
 | Unit | What it holds |
 |---|---|
 | `pgcanvas` | geometry (`TPoint`, `TRect`), colours, the `TCanvas` drawing surface |
+| `pgfontcanvas` | `TFontCanvas`, the reusable text layer a backend subclasses |
+| `pgcanvasmem` | `TMemCanvas`, the portable software canvas into an RGBA buffer |
 | `pgtheme` | `TTheme`, `TSystem7Theme`, `TWinXpTheme`, `PgMakeTheme`, window flags, icon glyph record |
 | `pghost` | `TWindowHost`, the window-host seam, and its event records |
 | `pghostsdl` | `TSdlHost`, the native SDL3 host |
 | `pghostembed` | `TEmbeddedHost`, the embedded host over one caller surface |
+| `pginput` | engine key mapping (`PgKeyFromChar`, `PgKeyFromGlfw`) and event constructors |
+| `pgembed` | `TEmbeddedUI`, the embedding facade (Feed, Pump, Paint) |
 | `pgwm` | `TWindowManager`, the in-surface window manager for the embedded host |
 | `pgsubcanvas` | `TSubCanvas`, the offset-and-clip canvas each embedded window draws through |
 | `pgfontnative` | the FreeType text backend (linked, no public API) |
@@ -75,6 +79,30 @@ parchment background).
 | `TextHeight: LongInt` | the line height |
 | `SetClip(r)` / `ClearClip` | push and pop a clip rectangle |
 | `DrawBitmap(...)` | blit a byte bitmap |
+
+## pgfontcanvas and pgcanvasmem
+
+`TCanvas` is the bare seam. A backend rarely implements it from scratch:
+`pgfontcanvas.TFontCanvas` is a subclass that already carries the whole text
+layer (glyph rasterizing, the glyph cache, and the `DrawText`/`TextWidth`/
+`TextHeight` layout), and draws `FrameRect`, `HLine`, and `VLine` through
+`FillRect`. A backend subclasses it and supplies only a few primitives:
+
+- `FillRect(r, c)` - fill a rectangle.
+- `DoApplyClip(r)` / `DoDisableClip` - set or clear the hard clip.
+- `DrawSprite(dstX, dstY, s, ink)` - composite an 8-bit coverage sprite tinted to
+  `ink`. `s^.Backend` is a scratch slot the backend may fill with a cached handle
+  (a GPU texture) and release from `DoFreeGlyph`; a software backend reads
+  `s^.Cov`.
+
+`pgcanvasmem.TMemCanvas: TFontCanvas` is the portable reference backend, into a
+32-bit RGBA buffer with no SDL and no display:
+
+- `constructor Create(face: TFontFace; w, h)` - a buffer canvas of that size.
+- `Clear(c)` - fill the whole buffer with one colour.
+- `Pixels: Pointer` - the buffer base: `w*h` LongWords, row-major, each
+  `$AARRGGBB`. `Pitch: LongInt` is the row stride in bytes. A game uploads this as
+  a texture each frame. `Width` and `Height` report the size.
 
 ## pgtheme
 
@@ -153,6 +181,33 @@ The embedded backend hosts many PGUI windows inside one surface a game owns.
 A program picks the backend by the units it names: `pghostsdl` with `pgfontnative`
 for the native build, or `pghostembed` with `pgfontembed` for an embedded one. See
 `examples/embedded.pas`.
+
+## pginput and pgembed
+
+For driving the embedded host from a game engine (its own renderer, no SDL). See
+`docs/embedding.md` for the full flow and `examples/enginedemo.pas`.
+
+`pginput` turns an engine's input into the events the host feeds on:
+
+- `PgKeyFromChar(c): LongInt` - an ASCII character to the USB HID usage id the seam
+  names (`pghost` promises a few: `PgKeyReturn`, `PgKeyEscape`, `PgKeyTab`, the
+  arrows; `pginput` names more: `PgKeySpace`, `PgKeyBackspace`, `PgKeyDelete`,
+  `PgKeyHome`, `PgKeyEnd`, `PgKeyPageUp`, `PgKeyPageDown`, `PgKeyF1`..`PgKeyF12`).
+- `PgKeyFromGlfw(key): LongInt` - a GLFW key code to that id. raylib shares GLFW's
+  numbering, so the one mapper covers both. Returns 0 when nothing fits.
+- Event constructors: `PgMouseDownEv`, `PgMouseUpEv`, `PgMoveEv`, `PgWheelEv`,
+  `PgKeyDownEv`, `PgKeyUpEv`, `PgTextEv`, `PgQuitEv`. A typed character is a
+  `PgKeyDownEv` (for shortcuts and editing keys) plus a `PgTextEv` (the character).
+
+`pgembed.TEmbeddedUI` wraps the host and the shell so a frame is a few calls:
+
+- `constructor Create(surface: TCanvas; theme; surfW, surfH)` - builds the host and
+  the app over the surface; frees them, but not the surface or theme.
+- `Feed(ev)` - push one surface event. `Pump` - drain them into the widgets.
+- `Paint(backdrop)` - clear to a colour, paint the windows, then the decorations.
+  `PaintOver` - the same without clearing, for a GUI over a scene already drawn.
+- `Alive: Boolean` - false once the last window closes. `property App`, `property
+  Host` - the shell and host, for building windows and reading state.
 
 ## pgfontfind
 

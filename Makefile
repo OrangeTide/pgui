@@ -269,7 +269,7 @@ menuapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 # Hand-run examples. Add a name here and drop examples/<name>.pas in to get it.
 # `make examples` builds them all; `make run-<name>` builds and launches one on
 # the caller's DISPLAY (use your own X server, e.g. Xephyr; never screen :0).
-EXAMPLES := hello counter form browser gallery embedded inventory vecicons
+EXAMPLES := hello counter form browser gallery embedded enginedemo inventory vecicons
 
 examples: $(EXAMPLES:%=example-%)
 
@@ -284,6 +284,11 @@ example-%: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 # glue object this rule links; there is no single global define to flip.
 example-embedded: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) examples/embedded.pas
+
+# The engine demo links no SDL at all: the embedded backend's stb glue over the
+# portable TMemCanvas. It renders the GUI into a buffer and writes an image.
+example-enginedemo: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) examples/enginedemo.pas
 
 # The vector-icon demo links the native font glue and the icon art object.
 example-vecicons: $(BUILDDIR)/pgfont_ft.o $(BUILDDIR)/pgvec_art.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
@@ -474,6 +479,7 @@ check: version smoke config menumode fontfind menukbd focus layout scrollbar sli
 	xvfb-run -a $(BUILDDIR)/gallery frame --shot
 	xvfb-run -a $(BUILDDIR)/gallery top --shot
 	xvfb-run -a $(BUILDDIR)/embedded --shot
+	@$(BUILDDIR)/enginedemo --shot; s=$$?; if [ $$s -eq 77 ]; then echo "enginedemo: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	xvfb-run -a $(BUILDDIR)/inventory --shot
 	xvfb-run -a $(BUILDDIR)/vecicons --shot
 

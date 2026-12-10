@@ -28,6 +28,14 @@ tagged, these entries move under it with the date.
   floating `TPopupMenu`.
 - Icon views: a glyph (`TIconGlyph`), the built-in glyph set (`pgicons`),
   `TIconCell`, and the `TIconView` grid with rubber-band select and inline rename.
+- An engine-agnostic embedding path, so a game can drive PGUI from its own
+  renderer with no SDL. `pgfontcanvas.TFontCanvas` factors the text layer (glyph
+  rasterizing, the cache, layout) out of the canvas, so a backend implements only
+  `FillRect`, the clip hooks, and a coverage-sprite blit. `pgcanvasmem.TMemCanvas`
+  is the portable reference backend into an RGBA buffer (no SDL, no display).
+  `pginput` maps GLFW/raylib and ASCII keys to the seam's HID ids and builds the
+  events, and `pgembed.TEmbeddedUI` makes one frame a Feed, Pump, Paint. The
+  `enginedemo` example and `docs/embedding.md` show the whole path.
 - Native vector icons (`pgvec`): a monochrome stroke-vector format (`.xvh`) cooked
   from CC0 SVGs by the host tool `svg2xvh` and compiled in, rendered through a new
   canvas `FillPoly` primitive so icons stay crisp at any size. The built-in desktop

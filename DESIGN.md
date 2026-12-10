@@ -92,6 +92,17 @@ and returns window-local events, so the shell above sees the same stream it sees
 natively. Because the host names only the `TCanvas` seam, the base can be any
 backend, and a stub canvas drives the whole path headless.
 
+The embedded path is engine-agnostic by design: nothing on it names SDL. A game
+drives it from its own renderer in one of two ways. The portable one paints the
+GUI into `pgcanvasmem.TMemCanvas`, an RGBA buffer the game uploads as a texture
+each frame. The direct one subclasses `pgfontcanvas.TFontCanvas` over the engine's
+own 2D layer, implementing only `FillRect`, the clip hooks, and a coverage-sprite
+blit, since `TFontCanvas` already carries the text layer. Input arrives through
+`pginput`, which maps GLFW/raylib and ASCII keys to the HID ids the seam names,
+and `pgembed.TEmbeddedUI` wraps the host and shell so a frame is Feed, Pump, Paint.
+The native SDL path is untouched; the two share the widgets, the shell, and the
+themes. See `docs/embedding.md`.
+
 The API a caller writes against is nearly identical across the two. Opening a
 window, adding widgets, and reading events look the same. The backend a program
 gets is settled by the units it names, `pghostembed` with `pgfontembed` for the

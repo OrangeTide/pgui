@@ -10,6 +10,9 @@ Start here:
   multiple windows, the composites, and custom and composite widgets.
 - [API reference](reference.md) - the units, classes, methods, and events, unit by
   unit.
+- [Embedding guide](embedding.md) - driving PGUI from a game engine: the canvas
+  contract, buffer-upload and draw-through-GL, the input feed, and the per-frame
+  flow, with no SDL on that path.
 - [Man page](pgui.3) - `pgui(3)`, installed with the library. Read it with
   `man 3 pgui` after `make install`, or `man ./docs/pgui.3` from the tree.
 
