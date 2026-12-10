@@ -83,3 +83,25 @@ jobs:
           export LD_LIBRARY_PATH="$HOME/sdl3-install/lib"
           pkg-config --modversion sdl3
           make check
+
+  # The Windows port: FPC cross-compiles to Win64 and the logic tests plus the
+  # SDL3 binding run under Wine, so no Windows host is needed. The win64 RTL comes
+  # from fp-units-win-rtl; SDL3.dll is fetched by the Makefile. The FreeType glue
+  # is not cross-built yet, so the GUI render tests are not covered here.
+  wine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install the cross toolchain and Wine
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y fpc fp-units-win-rtl wine64 unzip curl
+
+      - name: Cross-build and test under Wine
+        run: |
+          export WINEDEBUG=-all
+          wine64 wineboot --init || true
+          make wine-check
