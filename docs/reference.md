@@ -1,0 +1,376 @@
+# PGUI API reference
+
+This reference lists the units a program uses, the public classes in each, and
+their methods, properties, and events. It is a map, not a full specification: the
+source carries a documentation comment on every public type, and the signatures
+there are authoritative. For a walk-through, see the [tutorial](tutorial.md); for
+the design, [DESIGN.md](../DESIGN.md).
+
+Conventions used below:
+
+- A widget constructor takes its parent first (`AParent: TWidget`); a widget with
+  no parent (`nil`) is a free root you free yourself.
+- Controls that draw through the theme take a `theme: TTheme` argument.
+- An event is a procedure `procedure(sender: TWidget)` assigned to a field such as
+  `OnClick`. The sender is the widget that fired. Reach the owning object through
+  the widget's `Data` field.
+- Sizes and points are `LongInt` window pixels.
+
+## Units at a glance
+
+| Unit | What it holds |
+|---|---|
+| `pgcanvas` | geometry (`TPoint`, `TRect`), colours, the `TCanvas` drawing surface |
+| `pgtheme` | `TTheme` and `TSystem7Theme`, window flags, icon glyph record |
+| `pghost` | `TWindowHost`, the native-window seam, and its event records |
+| `pghostsdl` | `TSdlHost`, the SDL3 host |
+| `pgfontnative` | the FreeType text backend (linked, no public API) |
+| `pgfontfind` | `PgFindFont`, the default-font discovery |
+| `pgui` | the widget set, windows, dialogs, layout box |
+| `pgapp` | `TApp`, the shell, and the one event loop |
+| `pgmenu` | the menu model (`TMenuBar`, `TMenu`, `TMenuItem`) and menu view |
+| `pgconfig` | `TPgConfig`, the git-style config reader |
+| `pgtextedit` | `TTextEdit`, the text buffer behind the editing widgets |
+| `pgsyntax` | `TSyntax`, a pluggable highlighter |
+| `pgicons` | built-in icon glyphs and a glyph builder |
+| `pgclip` | clipboard get and set |
+| `pgfs` | `TFsModel`, the filesystem model, and its provider seam |
+| `pgfinder` | `TFinderWindow`, the Finder composite |
+| `pgfiledlg` | `TFileDialog`, the open/save composite |
+
+## pgcanvas
+
+Geometry and the drawing surface. A widget draws by calling methods on the
+`TCanvas` it is given.
+
+Types:
+
+- `TPoint` = `record X, Y: LongInt end`. Build with `Pt(x, y)`.
+- `TRect` = `record Left, Top, Right, Bottom: LongInt end`. Build with
+  `Rect(l, t, r, b)`. Right and Bottom are exclusive.
+- `TColor` = `LongWord`, packed `$AARRGGBB`.
+
+Rect helpers: `RectW(r)`, `RectH(r)` (width, height), `PtInRect(r, p)`,
+`Inset(r, d)`, `IntersectRect(a, b)`.
+
+Colours: `clBlack`, `clWhite`, `clLtGray`, `clGray`, `clDkGray`, `clParch` (the
+parchment background).
+
+`TCanvas` methods (all in window pixels):
+
+| Method | Does |
+|---|---|
+| `FillRect(r, c)` | fill a rectangle |
+| `FrameRect(r, c)` | outline a rectangle |
+| `HLine(x1, x2, y, c)` / `VLine(x, y1, y2, c)` | a horizontal or vertical line |
+| `DrawText(x, y, s, c)` | draw a string with its top-left at (x, y) |
+| `TextWidth(s): LongInt` | the pixel width of a string |
+| `TextHeight: LongInt` | the line height |
+| `SetClip(r)` / `ClearClip` | push and pop a clip rectangle |
+| `DrawBitmap(...)` | blit a byte bitmap |
+
+## pgtheme
+
+- `TWindowFlag` = `(wfClose, wfZoom, wfGrow, wfDrag)`; `TWindowFlags` is a set of
+  them.
+- `TIconGlyph` - a two-plane (ink and paper) small glyph. Build through `pgicons`.
+- `TTheme` - the abstract look. It reports metrics (`TitleBarHeight`,
+  `BorderWidth`, `MenuBarHeight`, `ScrollbarSize`, and so on) and draws every
+  chrome and control part (`DrawWindow`, `DrawButton`, `DrawField`,
+  `DrawCheckBox`, `DrawMenuBar`, `DrawTile`, `DrawSlider`, and the rest). A custom
+  widget calls these so it matches the toolkit.
+- `TSystem7Theme: TTheme` - the classic System 7 look. Create one and hand it to
+  the app: `theme := TSystem7Theme.Create;`.
+
+## pghost and pghostsdl
+
+`pghost` is the native-window seam. `TWindowHost` is the abstract host: it opens
+and closes OS windows, hands out a `TCanvas` per window, presents frames, reports
+events through `PollEvent`, and runs hit testing for drag and resize. An app does
+not call it directly; `TApp` drives it.
+
+`pghostsdl.TSdlHost: TWindowHost` is the SDL3 implementation:
+
+- `constructor Create(fontSize: LongInt)` - the default-font host. It finds a
+  system font through `PgFindFont`.
+- `constructor Create(const fontPath: String; fontSize: LongInt)` - a host with
+  an explicit font file.
+- `property Ready: Boolean` - false when SDL or the font failed to start. Check it
+  before using the host.
+- `function SaveShot(id, path): Boolean` - write a window's pixels to a BMP, used
+  by the headless screenshot tests.
+
+## pgfontfind
+
+- `function PgFindFont(const prefer: String = ''): String` - a readable TTF path,
+  or `''`. It tries `PGUI_FONT`, then fontconfig (`fc-match`), then an asset beside
+  the executable, then common system paths.
+
+## pgui
+
+The widget set. The base and the layout container come first, then the controls,
+then windows and dialogs.
+
+### Events and keys
+
+- `TNotifyProc = procedure(sender: TWidget)` - the shape of every widget event.
+- `TMenuCommandProc = procedure(sender: TWidget; command: LongInt)` - a window's
+  menu-command handler.
+- `TUIEvent` - one input event: `Kind`, `Pos`, `Button` (0 left, 1 middle, 2
+  right), `Key` (a USB HID scancode), `Wheel`, `Text`, `Shift`, `Ctrl`, and
+  `Handled`. A custom widget sets `Handled := True` to consume a key or wheel.
+- Key constants: `UIKeyTab`, `UIKeyReturn`, `UIKeyEscape`, `UIKeySpace`,
+  `UIKeyBackspace`, `UIKeyHome`, `UIKeyEnd`, the arrows, and the letter codes for
+  the Ctrl shortcuts (`UIKeyA`, `UIKeyC`, `UIKeyV`, `UIKeyX`, `UIKeyY`, `UIKeyZ`).
+
+### TWidget
+
+The base class: ownership, bounds, hit testing, painting, and events.
+
+- `constructor Create(AParent: TWidget)` - registers with the parent, which then
+  owns and frees it.
+- Tree: `AddChild(w)`, `RemoveChild(w)` (detach without freeing), `ChildCount`,
+  `Child[i]`, `Parent`, `Root`.
+- Geometry: `AbsRect` (window-pixel rect), `SetBounds(l, t, r, b)`, `Bounds`,
+  `HitTest(p)`.
+- Layout: `Measure(cv): TPoint` (preferred size), `Arrange(r, cv)` (place self and
+  children), `SetPreferred(w, h)`, `MinW`, `MinH`, `Grow`, `AlignFill`. Override
+  `Measure` for a non-default size, `Arrange` only for a container.
+- Paint: `Paint(cv, theme)` (self then children), `Draw(cv, theme)` (self only,
+  the one to override). Drawing uses `AbsRect`.
+- Focus: `AcceptsFocus: Boolean` (override, return True to join the Tab order),
+  `IsFocused`.
+- Input (all overridable, all `var e: TUIEvent`): `OnMouseDown`, `OnMouseUp`,
+  `OnMouseMove`, `OnMouseWheel`, `OnKeyDown`, `OnTextInput`.
+- `Data: Pointer`, `Visible`, `Enabled`.
+
+### TBox
+
+A layout container. Lays children along one axis.
+
+- `constructor Create(AParent: TWidget; ADir: TBoxDir)` - `bdRow` or `bdColumn`.
+- `Pad` (all four insets), `PadLeft`/`PadTop`/`PadRight`/`PadBottom`, `Gap`,
+  `Pack` (`bpStart`/`bpCenter`/`bpEnd`), `Align` (`baStart`/`baCenter`/`baEnd`/
+  `baStretch`), `Dir`.
+- A child fills with its own `Grow` (a main-axis weight) and `AlignFill` (fill
+  both axes).
+
+### Containers and panels
+
+- `TPanel: TBox` - a box that draws a themed background and frame. `Transparent`
+  drops the drawing and uses it only to group.
+- `TGroupBox: TBox` - a captioned, etched frame. `Caption`. Children stack below
+  the caption band.
+- `TScrollView: TScrollArea` - a scroll area whose content is a widget tree. Add
+  widgets to `Content` (a `TBox`).
+- `TTabView` - a tab strip over panes. `AddPane(caption): TBox` returns the pane to
+  fill; `Count`, `Selected`, `OnChange`.
+- `TSplit` - two panes with a draggable sash. `Create(parent, theme, dir)` with
+  `spLeftRight` or `spTopBottom`; `PaneA`, `PaneB` (each a `TBox`), `Ratio` (in
+  thousandths), `SashSize`, `MinSize`, `OnChange`.
+
+### Simple controls
+
+- `TLabel` - static text. `Create(parent, caption, l, t)`; `Caption`, `TextColor`.
+- `TButton` - `Create(parent, caption, l, t, w, h)`; `Caption`, `IsDefault`,
+  `Tag`, `OnClick`, `Pressed`.
+- `TCheckBox` - `Create(parent, theme, caption, l, t)`; `Checked`, `OnChange`.
+- `TRadioGroup` - `Create(parent, theme, l, t)`; `AddItem(s)`, `Count`,
+  `ItemText(i)`, `Selected`, `OnChange`.
+- `TSpinner` - a number box. `Create(parent, theme, l, t, w, h)`;
+  `SetRange(min, max)`, `Value`, `Step`, `Min`, `Max`, `OnChange`.
+- `TSlider` - `Create(parent, orient, theme)` with `soVert`/`soHoriz`;
+  `SetRange(min, max)`, `Value`, `Step`, `OnChange`.
+- `TCombo` - a drop-down. `Create(parent, theme, l, t, w, h)`; `AddItem(s)`,
+  `Count`, `ItemText(i)`, `Selected`, `OnChange`.
+- `TTabBar` - a bare tab strip. `AddTab(s)`, `Selected`, `OnChange` (use `TTabView`
+  for tabs plus panes).
+
+### Text input
+
+- `TTextField` - a single editable line. `Create(parent, theme, l, t, w, h)`;
+  `Text`, `SetText(s)`, `MaxLen`, `IsInputLine`, `ForceFocus`, `Edit` (the
+  `TTextEdit`), `OnChange`, `OnAccept` (Return).
+- `TInputLine: TTextField` - a command line whose Return fires `OnAccept` then
+  clears.
+- `TTextArea: TScrollArea` - a wrapping multi-line box. `Text`, `SetText(s)`,
+  `VisLineCount`, `VisLineText(i)`, `Edit`, `OnChange`.
+- `TEditor: TTextArea` - a non-wrapping code editor with a row API: `LineCount`,
+  `LineText(i)`, `CaretLine`, `CaretCol`, `GotoLineCol(line, col)`,
+  `ApplyStyles(runs)` (syntax colours from `pgsyntax`), `ClearStyles`.
+- `TFindBar: TBox` - a find bar bound to an editor. `Create(parent, theme, editor)`;
+  `Live`, `FindNext`, `FindPrev`, `MatchCount`, `Query`.
+
+### Lists and grids
+
+- `TList: TScrollArea` - a scrolling list of text rows. `AddItem(s)`, `Clear`,
+  `Count`, `ItemText(i)`, `Selected`, `SetSelected(v)`, `Deselect`, `OnSelect`,
+  `OnActivate` (double click or Return).
+- `TTable: TScrollArea` - a sortable, column table.
+  `AddColumn(title, width, grow, align, numeric): LongInt`,
+  `AddRow(cells): LongInt` (returns a stable Id), `Clear`, `RowCount`,
+  `ColumnCount`, `CellAt(row, col)`, `RowId(row)`, `SetRowTag`/`RowTag`,
+  `SortBy(col)`, `SelectId(id)`, `Selected`, `SortColumn`, `SortAscending`,
+  `OnSelect`, `OnActivate`. Selection follows a row's Id across a sort.
+- `TTree: TScrollArea` - an outline. Build under `Root` (a hidden node);
+  `TTreeNode.AddChild(caption)` returns a child, with `Caption`, `Tag`, `Expanded`,
+  `ChildCount`, `Child(i)`. The tree has `Clear`, `Refresh`, `VisibleCount`,
+  `SelectNode(n)`, `Selected`, `OnSelect`, `OnActivate`.
+- `TIconView: TScrollArea` - a grid of labelled icon tiles.
+  `AddItem(name, glyph, tag): LongInt`, `Clear`, `Count`, `ItemName(i)`,
+  `ItemTag(i)`, `IsSelected(i)`, `SelectedIndex`, `SelectIndex(i)`,
+  `BeginRename(i)` (inline edit), `Renaming`, `OnSelect`, `OnActivate`, `OnRename`.
+- `TIconCell` - one labelled icon tile (a desktop shortcut).
+  `Create(parent, theme, caption)`; `Caption`, `Glyph`, `Scale`, `Selected`,
+  `OnSelect`, `OnActivate`.
+
+### Inventory widgets
+
+- `TItemSlot` - one engraved slot. `SetItem(glyph, name, count, tag)`,
+  `ClearItem`, `Item`, `OnActivate`.
+- `TItemGrid` - a grid of slots. `Create(parent, theme, count)`,
+  `SetSlot(i, glyph, name, tag)`, `ClearSlot(i)`, `SlotCount`, `Item(i)`,
+  `OnChange`.
+- `TActionBar` - a numbered hot-bar. `SetSlot(...)`, `ClearSlot(i)`, `SlotCount`,
+  `Item(i)`, `LastUsed`, `OnUse` (a click or a number key).
+
+### Scrolling
+
+- `TScrollBar` - `Create(parent, orient, theme)`; `SetRange(total, page)`,
+  `Position`, `MaxPos`, `Total`, `Page`, `LineStep`, `OnScroll`.
+- `TScrollArea` - the base behind the lists, tree, table, icon view, and text
+  area. A subclass overrides `ContentExtent`, `LayoutContent`, `PaintContent`, and
+  optionally `HeaderExtent`/`PaintHeader`. `ScrollTo(y)`, `ScrollY`.
+
+### TWindow
+
+The top-level widget. One maps to one OS window.
+
+- `constructor Create(theme, title, flags, w, h)` - usually built for you by
+  `TApp.NewWindow`.
+- `Content` - add widgets here.
+- `Dispatch(e)` - route one event (the app calls it).
+- `FocusNext(backward)` - Tab moves focus.
+- Modals: `PushModal(m)`, `PopModal(m)`, `TopModal`, `ModalCount`. A modal calls
+  these itself.
+- `Resize(w, h)`, `SetTitle(s)`, `PerformLayout(cv)`, `ContentRect`,
+  `MenuBarRect`.
+- `Title`, `Flags`, `Active`, `Focus`, `OnClose`, `OnZoom`, `OnCommand`.
+
+### Modals and dialogs
+
+- `TPopupMenu` - a floating context menu. `Create(theme)`;
+  `AddItem(caption, command, enabled): TMenuItem`, `AddSeparator`,
+  `ShowAt(win, x, y)`, `Close`, `IsOpen`, `OnCommand`.
+- `TModal` - the base modal overlay. A subclass builds a child tree and names the
+  default and cancel widgets. `ShowModal(win)`, `CloseModal`, `IsOpen`.
+- `TDialog: TModal` - a titled dialog. `Create(theme, title)`; add controls to
+  `Content`; `AddButton(caption, isDefault, isCancel): TButton` (wire its
+  `OnClick`, then call `CloseModal`).
+- `TNotice: TDialog` - an alert. `Create(theme, title, message, withCancel)`;
+  `OnOK`, `OnCancel`. `ShowModal(win)` to show.
+
+## pgapp
+
+- `TMenuMode` = `(mmFrame, mmTop)` - the menu bar below each title bar, or one
+  shared strip on top.
+- `TApp` - the shell and the single event loop.
+  - `constructor Create(host: TWindowHost; theme: TTheme)`.
+  - `NewWindow(title, flags, w, h): TWindow`.
+  - `SetMenu(w, bar)` - give a window a menu bar (the app takes ownership).
+  - `CloseWindow(w)`, `Invalidate(w)`, `WindowCount`.
+  - `Run` - the event loop; returns when the last window closes.
+  - `Pump` - one loop iteration, for a host-embedded caller.
+  - `Quit` - end the loop.
+  - `Theme`, `MenuMode`, `IdleMs`.
+
+## pgmenu
+
+The menu model, shared by the menu bar and popup menus.
+
+- `TMenuItem` - `Caption`, a `Command`, an `Enabled` flag.
+- `TMenu` - `AddItem(caption, command, enabled): TMenuItem`, `AddSeparator`,
+  `Items[i]`, `Count`.
+- `TMenuBar` - `AddMenu(title): TMenu`, `Menus[i]`, `Count`.
+- `TMenuView` - the drawing and hit-testing of a bar; the shell drives it. Most
+  programs use `TMenuBar` through `TApp.SetMenu` and never touch the view.
+
+## pgconfig
+
+A reader for the git-style config file (`PgConfigFile`), used for the menu mode
+and other settings.
+
+- `TPgConfig` - `Create`, `CreateFromFile(path)`, `LoadFile(path)`,
+  `Get(section, subsection, key, default)`, `GetFallback(...)`,
+  `GetValues(...)`, `Subsections(section)`, `GetPath(...)`, `ConfigDir`, `Loaded`.
+- `PgExpandPath(p)`, `PgConfigDir`, `PgConfigFile`.
+
+## pgtextedit
+
+- `TTextEdit` - the text buffer behind the editing widgets: caret, selection,
+  edit operations, undo and redo, and style runs. `SetText(s)`, `Text`, `Caret`,
+  `Anchor`, `HasSelection`, `SelectionRange(out a, b)`, `SelectedText`,
+  `Insert(s)`, `DeleteBack`, `DeleteForward`, the `Move*` navigators, `SelectAll`,
+  `Cut`/`Copy`/`Paste`, `Undo`/`Redo`/`CanUndo`/`CanRedo`, `AddStyle`,
+  `ClearStyles`, `StyleAt`, `MaxLen`.
+- `TStyleRun`, `TRichStyle` - a coloured span and its attributes.
+  `DefaultRichStyle`.
+
+A program usually drives this through `TTextField`, `TTextArea`, or `TEditor`
+rather than directly.
+
+## pgsyntax
+
+- `TSyntax` - a pluggable highlighter. `Create`, `SetPalette(p)`,
+  `AddKeyword(kw)`, `SetKeywords(kws)`, `Highlight(text): TStyleRunArray`,
+  `Palette`.
+- `PascalSyntax: TSyntax` - a ready Pascal highlighter.
+- `DefaultSyntaxPalette: TSyntaxPalette`.
+
+Feed the output to `TEditor.ApplyStyles`.
+
+## pgicons
+
+Built-in glyphs and a builder.
+
+- `PgBuildGlyph(rows): TIconGlyph` - build a glyph from an array of pixel-row
+  strings.
+- `IconFolder`, `IconFolderOpen`, `IconDocument`, `IconApp`, `IconDisk`,
+  `IconUp` - the stock glyphs.
+- `IconForEntry(kind, name): TIconGlyph` - the right glyph for a filesystem entry.
+
+## pgclip
+
+- `ClipGet: String` - the clipboard text.
+- `ClipSet(s)` - set the clipboard text.
+
+## pgfs
+
+The filesystem model behind the Finder and the file dialog.
+
+- `TFsKind` = `(fkFolder, fkFile)`; `TFsEntry` - a directory entry (`Name`,
+  `Kind`, size, mtime).
+- `TFsSortKey` = `(fsName, fsSize, fsKind, fsMTime)`.
+- `TFsProvider` - the disk seam: `ReadDir`, `MakeDir`, `DirExists`.
+  `TRealFsProvider` walks the real disk; a synthetic subclass drives a test.
+- `TFsModel` - the model. `Create(provider = nil)` (nil uses the real disk),
+  `GoToPath(path)`, `Up`, `Refresh`, `SetSort(key, asc)`,
+  `SetFilter(exts)`/`ClearFilter`, `MakeFolder(name)`, `AddPlace(name, path)`,
+  `AddDefaultPlaces`, `PlaceCount`/`Place(i)`, `RecentCount`/`Recent(i)`,
+  `Count`/`Entry(i)`, `Path`, `SortKey`, `ShowHidden`, `MaxRecent`.
+- `FsExt(name): String` - a file's extension.
+
+## pgfinder
+
+- `TFinderWindow: TBox` - the Finder composite (an Up button, a path label, a
+  places sidebar, and an icon grid over one `TFsModel`).
+  `Create(parent, theme, model)`, `Reload`, `Navigate(path)`, `UpDir`,
+  `SelectedName`, `Model`, `View`, `Places`, `OnOpenFile`.
+
+## pgfiledlg
+
+- `TFileMode` = `(fmOpen, fmSave)`.
+- `TFileDialog: TDialog` - the open/save composite.
+  `Create(theme, model, mode)`, `AddFilter(caption, exts)`, `Navigate(path)`,
+  `Mode`, `Model`, `ResultPath`, `Table`, `Places`, `PathField`, `Filter`,
+  `OnAccept` (fires with `ResultPath`). Show it with `ShowModal(win)`.

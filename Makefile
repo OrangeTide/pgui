@@ -18,6 +18,7 @@ DESTDIR ?=
 DATADIR  := $(PREFIX)/share/pgui
 LIBDIR   := $(PREFIX)/lib/pgui
 BINDIR   := $(PREFIX)/bin
+MANDIR   := $(PREFIX)/share/man
 INSTALL  ?= install
 
 # Locate SDL3 and FreeType through pkg-config, so no machine path is baked in.
@@ -242,11 +243,13 @@ $(BUILDDIR):
 # for it. See "Consuming PGUI" in DESIGN.md.
 install: $(BUILDDIR)/pgfont_ft.o
 	$(INSTALL) -d $(DESTDIR)$(DATADIR)/src $(DESTDIR)$(DATADIR)/csrc \
-	    $(DESTDIR)$(DATADIR)/assets/fonts $(DESTDIR)$(LIBDIR) $(DESTDIR)$(BINDIR)
+	    $(DESTDIR)$(DATADIR)/assets/fonts $(DESTDIR)$(LIBDIR) $(DESTDIR)$(BINDIR) \
+	    $(DESTDIR)$(MANDIR)/man3
 	$(INSTALL) -m 644 $(SRCDIR)/*.pas $(DESTDIR)$(DATADIR)/src/
 	$(INSTALL) -m 644 $(CSRCDIR)/* $(DESTDIR)$(DATADIR)/csrc/
 	$(INSTALL) -m 644 assets/fonts/* $(DESTDIR)$(DATADIR)/assets/fonts/
 	$(INSTALL) -m 644 $(BUILDDIR)/pgfont_ft.o $(DESTDIR)$(LIBDIR)/
+	$(INSTALL) -m 644 docs/pgui.3 $(DESTDIR)$(MANDIR)/man3/
 	@printf '%s\n' \
 	    '#!/bin/sh' \
 	    '# Print the FPC flags to build a program against installed PGUI.' \
@@ -264,6 +267,7 @@ install: $(BUILDDIR)/pgfont_ft.o
 uninstall:
 	rm -rf $(DESTDIR)$(DATADIR) $(DESTDIR)$(LIBDIR)
 	rm -f $(DESTDIR)$(BINDIR)/pgui-flags
+	rm -f $(DESTDIR)$(MANDIR)/man3/pgui.3
 
 clean:
 	rm -rf $(BUILDDIR)

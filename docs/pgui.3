@@ -1,0 +1,143 @@
+.TH PGUI 3 "2026" "PGUI" "PGUI Library Manual"
+.SH NAME
+pgui \- retained-mode GUI toolkit for Free Pascal
+.SH SYNOPSIS
+.nf
+.B uses
+pgtheme, pghostsdl, pgfontnative, pgui, pgapp;
+.sp
+.B fpc $(pgui-flags)
+.I app.pas
+.fi
+.SH DESCRIPTION
+PGUI is a native retained-mode GUI toolkit for Free Pascal in a classic
+Macintosh System 7 style. A program builds a tree of widget objects, hands it to
+a window, and runs one event loop that draws the tree and routes input to it. The
+toolkit draws its own chrome and controls through a theme, so the look does not
+depend on a platform widget set.
+.PP
+The backend is split behind seams. The window host (unit
+.BR pghost )
+opens OS windows and pumps their events; the SDL3 host
+.RB ( pghostsdl )
+is the one implementation. Text comes through a FreeType rasterizer
+.RB ( pgfontnative ).
+The look comes through a theme
+.RB ( pgtheme ),
+with
+.B TSystem7Theme
+the one supplied. A program depends on the seams, not the backend.
+.SH GETTING STARTED
+A program creates three objects, opens a window, fills its content, and runs:
+.PP
+.nf
+.RS
+host  := TSdlHost.Create(15);
+theme := TSystem7Theme.Create;
+app   := TApp.Create(host, theme);
+win   := app.NewWindow('Hello', [wfClose, wfDrag], 320, 160);
+TLabel.Create(win.Content, 'Hello.', 16, 16);
+app.Run;
+.RE
+.fi
+.PP
+.B TSdlHost.Create(15)
+takes only a text size; it finds a system font through
+.BR PgFindFont (3)
+(unit
+.BR pgfontfind ).
+Set the environment variable
+.B PGUI_FONT
+to a TrueType file to force one. Check
+.B host.Ready
+before use; it is false when SDL or the font failed to start.
+.SH UNITS
+.TP
+.B pgcanvas
+Geometry
+.RB ( TPoint ,
+.BR TRect ),
+colours, and the
+.B TCanvas
+drawing surface.
+.TP
+.B pgtheme
+.B TTheme
+and
+.BR TSystem7Theme ,
+window flags, the icon glyph record.
+.TP
+.B pgui
+The widget set:
+.BR TWidget ,
+the layout box
+.BR TBox ,
+the controls, lists, the text widgets, windows, dialogs, and modals.
+.TP
+.B pgapp
+.BR TApp ,
+the shell that ties a window to the host and runs the single event loop.
+.TP
+.B pgmenu
+The menu model
+.RB ( TMenuBar ,
+.BR TMenu ,
+.BR TMenuItem ).
+.TP
+.B pgtextedit
+.BR TTextEdit ,
+the buffer behind the text widgets.
+.TP
+.B pgsyntax
+.BR TSyntax ,
+a pluggable syntax highlighter.
+.TP
+.B pgfs, pgfinder, pgfiledlg
+The filesystem model and the Finder and open/save composites built on it.
+.PP
+See
+.I reference.md
+in the documentation for the full class and method listing, and
+.I tutorial.md
+for a walk-through.
+.SH BUILDING AND CONSUMING
+PGUI installs as source units, since a Free Pascal
+.B .ppu
+is tied to one compiler version. After
+.B make install
+a consumer builds against the installed tree with the flags the helper prints:
+.PP
+.RS
+fpc $(pgui-flags) app.pas
+.RE
+.PP
+.B pgui-flags
+prints the unit search path, the prebuilt C glue object, and the SDL3 library
+path and rpath, resolving the SDL path through
+.BR pkg-config (1)
+at run time. The C glue links FreeType itself, so no flag is needed for it.
+.SH ENVIRONMENT
+.TP
+.B PGUI_FONT
+A TrueType font file to use instead of the discovered system font.
+.SH FILES
+.TP
+.I PREFIX/share/pgui/src
+The installed source units.
+.TP
+.I PREFIX/lib/pgui/pgfont_ft.o
+The prebuilt FreeType glue object.
+.TP
+.I PREFIX/bin/pgui-flags
+The helper that prints a consumer's FPC flags.
+.TP
+.I ~/.config/pgui/config
+The optional config file (menu-bar mode and other settings).
+.SH SEE ALSO
+.BR fpc (1),
+.BR pkg-config (1)
+.PP
+The project documentation: README.md, DESIGN.md, docs/tutorial.md, and
+docs/reference.md.
+.SH NOTES
+PGUI is a work in progress. The API is not yet stable across releases.
