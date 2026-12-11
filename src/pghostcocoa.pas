@@ -30,15 +30,55 @@ uses
 
 {$IFDEF DARWIN}
 type
+  { The content view: an NSImageView that both shows the frame (Present sets its
+    image) and captures input. Each carries the id of the PGUI window it backs, so
+    an event it enqueues names the right window. }
+  TPgContentView = objcclass(NSImageView)
+  public
+    winId: NSInteger;
+    function acceptsFirstResponder: ObjCBOOL; override;
+    procedure mouseDown(e: NSEvent); override;
+    procedure mouseUp(e: NSEvent); override;
+    procedure mouseDragged(e: NSEvent); override;
+    procedure mouseMoved(e: NSEvent); override;
+    procedure rightMouseDown(e: NSEvent); override;
+    procedure rightMouseUp(e: NSEvent); override;
+    procedure rightMouseDragged(e: NSEvent); override;
+    procedure otherMouseDown(e: NSEvent); override;
+    procedure otherMouseUp(e: NSEvent); override;
+    procedure otherMouseDragged(e: NSEvent); override;
+    procedure scrollWheel(e: NSEvent); override;
+    procedure keyDown(e: NSEvent); override;
+    procedure keyUp(e: NSEvent); override;
+  end;
+
+  { The window delegate: reports close, resize, and focus changes. It is cast to
+    NSWindowDelegateProtocol at setDelegate; the methods match the protocol's
+    optional selectors, which is what AppKit dispatches on. }
+  TPgWinDelegate = objcclass(NSObject)
+  public
+    winId: NSInteger;
+    function windowShouldClose(sender: id): ObjCBOOL; message 'windowShouldClose:';
+    procedure windowDidResize(n: NSNotification); message 'windowDidResize:';
+    procedure windowDidBecomeKey(n: NSNotification); message 'windowDidBecomeKey:';
+    procedure windowDidResignKey(n: NSNotification); message 'windowDidResignKey:';
+  end;
+
   TCocoaWindowRec = record
-    Id:      TPgWindowId;
-    Win:     NSWindow;
-    View:    NSImageView;
-    Canvas:  TMemCanvas;
-    W, H:    LongInt;
-    HitProc: TPgHitTest;
-    HitUser: Pointer;
-    InUse:   Boolean;
+    Id:       TPgWindowId;
+    Win:      NSWindow;
+    { View is really a TPgContentView and Delegate a TPgWinDelegate. They are held
+      as their framework base types because FPC 3.2.2 hits an internal error
+      (2009092303) when a record field is an objcclass declared in this same unit
+      and the record is assigned into a dynamic array. The base types sidestep it;
+      the code casts back where it needs the subclass. }
+    View:     NSImageView;
+    Delegate: NSObject;
+    Canvas:   TMemCanvas;
+    W, H:     LongInt;
+    HitProc:  TPgHitTest;
+    HitUser:  Pointer;
+    InUse:    Boolean;
   end;
 {$ENDIF}
 
@@ -56,6 +96,7 @@ type
     function Add(const rec: TCocoaWindowRec): LongInt;
     function MakeImage(i: LongInt): NSImage;
     procedure Pump;
+    procedure OnResized(aWinId: NSInteger; w, h: LongInt);
     {$ENDIF}
   public
     {** start the shared NSApplication as a background (accessory) app, so no Dock
@@ -99,6 +140,239 @@ begin
   NsStr := NSString.stringWithUTF8String(PAnsiChar(s));
 end;
 
+{ ---- the event FIFO ----
+
+  One host at a time, on the main thread, so a plain unit-global queue serves. The
+  content view and the window delegate append through EnqEvent; PollEvent drains
+  from the front. gHost lets the delegate reach the host to update a window's size
+  and canvas on a resize. }
+
+var
+  gHost:   TCocoaHost = nil;
+  gEvents: array of TPgEvent;
+
+procedure EnqEvent(const ev: TPgEvent);
+begin
+  SetLength(gEvents, Length(gEvents) + 1);
+  gEvents[High(gEvents)] := ev;
+end;
+
+{ Map a macOS virtual key code to the HID usage id the seam promises. These are
+  the stable kVK_ codes; 0 means "not one of the promised keys". }
+function MapMacKey(vk: NSInteger): LongInt;
+begin
+  case vk of
+    36, 76: MapMacKey := PgKeyReturn;   { Return, keypad Enter }
+    53:     MapMacKey := PgKeyEscape;
+    48:     MapMacKey := PgKeyTab;
+    109:    MapMacKey := PgKeyF10;
+    124:    MapMacKey := PgKeyRight;
+    123:    MapMacKey := PgKeyLeft;
+    125:    MapMacKey := PgKeyDown;
+    126:    MapMacKey := PgKeyUp;
+  else
+    MapMacKey := 0;
+  end;
+end;
+
+{ Enqueue a mouse event, converting the window-base point to window pixels with a
+  top-left origin, which is what the seam and the widget layout use. }
+procedure EnqMouse(aWinId: NSInteger; kind: TPgEventKind; e: NSEvent;
+  view: NSView; button: LongInt);
+var
+  ev: TPgEvent;
+  lp: NSPoint;
+  h: Double;
+begin
+  FillChar(ev, SizeOf(ev), 0);
+  ev.Text := '';
+  ev.Kind := kind;
+  ev.Window := TPgWindowId(aWinId);
+  lp := view.convertPoint_fromView(e.locationInWindow, nil);
+  h := view.bounds.size.height;
+  ev.X := Round(lp.x);
+  ev.Y := Round(h - lp.y);
+  ev.Button := button;
+  EnqEvent(ev);
+end;
+
+{ ---- the content view ---- }
+
+function TPgContentView.acceptsFirstResponder: ObjCBOOL;
+begin
+  Result := ObjCBOOL(1);
+end;
+
+procedure TPgContentView.mouseDown(e: NSEvent);
+begin
+  EnqMouse(winId, peMouseDown, e, self, 0);
+end;
+
+procedure TPgContentView.mouseUp(e: NSEvent);
+begin
+  EnqMouse(winId, peMouseUp, e, self, 0);
+end;
+
+procedure TPgContentView.mouseDragged(e: NSEvent);
+begin
+  EnqMouse(winId, peMouseMove, e, self, 0);
+end;
+
+procedure TPgContentView.mouseMoved(e: NSEvent);
+begin
+  EnqMouse(winId, peMouseMove, e, self, 0);
+end;
+
+procedure TPgContentView.rightMouseDown(e: NSEvent);
+begin
+  EnqMouse(winId, peMouseDown, e, self, 2);
+end;
+
+procedure TPgContentView.rightMouseUp(e: NSEvent);
+begin
+  EnqMouse(winId, peMouseUp, e, self, 2);
+end;
+
+procedure TPgContentView.rightMouseDragged(e: NSEvent);
+begin
+  EnqMouse(winId, peMouseMove, e, self, 2);
+end;
+
+procedure TPgContentView.otherMouseDown(e: NSEvent);
+begin
+  EnqMouse(winId, peMouseDown, e, self, 1);
+end;
+
+procedure TPgContentView.otherMouseUp(e: NSEvent);
+begin
+  EnqMouse(winId, peMouseUp, e, self, 1);
+end;
+
+procedure TPgContentView.otherMouseDragged(e: NSEvent);
+begin
+  EnqMouse(winId, peMouseMove, e, self, 1);
+end;
+
+procedure TPgContentView.scrollWheel(e: NSEvent);
+var
+  ev: TPgEvent;
+  lp: NSPoint;
+  h: Double;
+begin
+  FillChar(ev, SizeOf(ev), 0);
+  ev.Text := '';
+  ev.Kind := peMouseWheel;
+  ev.Window := TPgWindowId(winId);
+  lp := self.convertPoint_fromView(e.locationInWindow, nil);
+  h := self.bounds.size.height;
+  ev.X := Round(lp.x);
+  ev.Y := Round(h - lp.y);
+  ev.Wheel := Round(e.deltaY);   { positive is up, as the seam expects }
+  EnqEvent(ev);
+end;
+
+procedure TPgContentView.keyDown(e: NSEvent);
+var
+  ev: TPgEvent;
+  mapped: LongInt;
+  flags: NSUInteger;
+  s: String;
+begin
+  mapped := MapMacKey(e.keyCode);
+  flags := e.modifierFlags;
+  FillChar(ev, SizeOf(ev), 0);
+  ev.Text := '';
+  ev.Window := TPgWindowId(winId);
+  ev.Shift := (flags and NSShiftKeyMask) <> 0;
+  ev.Ctrl := (flags and (NSControlKeyMask or NSCommandKeyMask)) <> 0;
+  if mapped <> 0 then begin
+    { a promised navigation key: report it as a scancode. }
+    ev.Kind := peKeyDown;
+    ev.Key := mapped;
+    EnqEvent(ev);
+    exit;
+  end;
+  { any other key is text, unless a command/control shortcut is held (which the
+    menu bar and later milestones handle, not the text path). }
+  if (flags and (NSControlKeyMask or NSCommandKeyMask)) <> 0 then exit;
+  if e.characters <> nil then begin
+    s := String(e.characters.UTF8String);
+    if (Length(s) > 0) and (Ord(s[1]) >= 32) then begin
+      ev.Kind := peTextInput;
+      ev.Text := s;
+      EnqEvent(ev);
+    end;
+  end;
+end;
+
+procedure TPgContentView.keyUp(e: NSEvent);
+var
+  ev: TPgEvent;
+  mapped: LongInt;
+  flags: NSUInteger;
+begin
+  mapped := MapMacKey(e.keyCode);
+  if mapped = 0 then exit;
+  flags := e.modifierFlags;
+  FillChar(ev, SizeOf(ev), 0);
+  ev.Text := '';
+  ev.Kind := peKeyUp;
+  ev.Window := TPgWindowId(winId);
+  ev.Key := mapped;
+  ev.Shift := (flags and NSShiftKeyMask) <> 0;
+  ev.Ctrl := (flags and (NSControlKeyMask or NSCommandKeyMask)) <> 0;
+  EnqEvent(ev);
+end;
+
+{ ---- the window delegate ---- }
+
+function TPgWinDelegate.windowShouldClose(sender: id): ObjCBOOL;
+var
+  ev: TPgEvent;
+begin
+  { report the request and let the app close the window through CloseWindow, so
+    the host's bookkeeping stays in step; do not let AppKit close it here. }
+  FillChar(ev, SizeOf(ev), 0);
+  ev.Text := '';
+  ev.Kind := peWindowClose;
+  ev.Window := TPgWindowId(winId);
+  EnqEvent(ev);
+  Result := ObjCBOOL(0);
+end;
+
+procedure TPgWinDelegate.windowDidResize(n: NSNotification);
+var
+  w: NSWindow;
+  sz: NSSize;
+begin
+  if gHost = nil then exit;
+  w := NSWindow(n.object_);
+  sz := w.contentView.frame.size;
+  gHost.OnResized(winId, Round(sz.width), Round(sz.height));
+end;
+
+procedure TPgWinDelegate.windowDidBecomeKey(n: NSNotification);
+var
+  ev: TPgEvent;
+begin
+  FillChar(ev, SizeOf(ev), 0);
+  ev.Text := '';
+  ev.Kind := peWindowFocus;
+  ev.Window := TPgWindowId(winId);
+  EnqEvent(ev);
+end;
+
+procedure TPgWinDelegate.windowDidResignKey(n: NSNotification);
+var
+  ev: TPgEvent;
+begin
+  FillChar(ev, SizeOf(ev), 0);
+  ev.Text := '';
+  ev.Kind := peWindowBlur;
+  ev.Window := TPgWindowId(winId);
+  EnqEvent(ev);
+end;
+
 { ---- lifetime ---- }
 
 constructor TCocoaHost.Create(const fontPath: String; fontSize: LongInt);
@@ -113,6 +387,7 @@ begin
   FFace := TFontFace.CreateFromFile(fontPath, fontSize);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open font: ' + fontPath;
+  gHost := Self;
 end;
 
 constructor TCocoaHost.Create(fontSize: LongInt);
@@ -136,10 +411,13 @@ begin
   for i := 0 to High(FWindows) do
     if FWindows[i].InUse then begin
       FWindows[i].Canvas.Free;
+      FWindows[i].Win.setDelegate(nil);
+      if FWindows[i].Delegate <> nil then FWindows[i].Delegate.release;
       FWindows[i].Win.close;
       FWindows[i].InUse := False;
     end;
   FFace.Free;
+  if gHost = Self then gHost := nil;
   inherited Destroy;
 end;
 
@@ -192,6 +470,8 @@ var
   rec: TCocoaWindowRec;
   r: NSRect;
   idx: LongInt;
+  v: TPgContentView;
+  d: TPgWinDelegate;
 begin
   OpenWindow := 0;
   if not FReady then exit;
@@ -206,20 +486,30 @@ begin
   end;
   rec.Win.setReleasedWhenClosed(False);
   rec.Win.setTitle(NsStr(title));
+  rec.Win.setAcceptsMouseMovedEvents(True);
 
-  rec.View := NSImageView.alloc.initWithFrame(r);
-  rec.View.setImageScaling(NSImageScaleAxesIndependently);
-  rec.Win.setContentView(rec.View);
-
-  rec.Canvas := TMemCanvas.Create(FFace, w, h);
   rec.Id := FNextId;
   Inc(FNextId);
+
+  v := TPgContentView.alloc.initWithFrame(r);
+  v.winId := NSInteger(rec.Id);
+  v.setImageScaling(NSImageScaleAxesIndependently);
+  rec.Win.setContentView(v);
+  rec.View := v;
+
+  d := TPgWinDelegate.alloc.init;
+  d.winId := NSInteger(rec.Id);
+  rec.Win.setDelegate(NSWindowDelegateProtocol(d));
+  rec.Delegate := d;
+
+  rec.Canvas := TMemCanvas.Create(FFace, w, h);
   rec.W := w;
   rec.H := h;
   rec.InUse := True;
   idx := Add(rec);
 
   FWindows[idx].Win.makeKeyAndOrderFront(nil);
+  FWindows[idx].Win.makeFirstResponder(FWindows[idx].View);
   OpenWindow := rec.Id;
 end;
 
@@ -230,10 +520,13 @@ begin
   i := IndexById(id);
   if i < 0 then exit;
   FWindows[i].Canvas.Free;
+  FWindows[i].Win.setDelegate(nil);
+  if FWindows[i].Delegate <> nil then FWindows[i].Delegate.release;
   FWindows[i].Win.close;
   FWindows[i].InUse := False;
   FWindows[i].Win := nil;
   FWindows[i].View := nil;
+  FWindows[i].Delegate := nil;
   FWindows[i].Canvas := nil;
 end;
 
@@ -270,19 +563,38 @@ end;
 procedure TCocoaHost.SetWindowSize(id: TPgWindowId; w, h: LongInt);
 var
   i: LongInt;
-  r: NSRect;
 begin
   i := IndexById(id);
   if i < 0 then exit;
-  if (w = FWindows[i].W) and (h = FWindows[i].H) then exit;
   FWindows[i].Win.setContentSize(NSMakeSize(w, h));
-  r := NSMakeRect(0, 0, w, h);
-  FWindows[i].View.setFrame(r);
-  { the software buffer is a fixed size, so a resize makes a new one. }
+  { the window delegate's windowDidResize may also fire for this; OnResized is a
+    no-op when the size has not actually changed, so there is no double work. }
+  OnResized(NSInteger(id), w, h);
+end;
+
+{ Apply a new content size: resize the view, rebuild the fixed-size software
+  buffer, and report a resize event. Shared by SetWindowSize and the delegate. }
+procedure TCocoaHost.OnResized(aWinId: NSInteger; w, h: LongInt);
+var
+  i: LongInt;
+  ev: TPgEvent;
+begin
+  i := IndexById(TPgWindowId(aWinId));
+  if i < 0 then exit;
+  if (w = FWindows[i].W) and (h = FWindows[i].H) then exit;
+  if (w <= 0) or (h <= 0) then exit;
+  FWindows[i].View.setFrame(NSMakeRect(0, 0, w, h));
   FWindows[i].Canvas.Free;
   FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h);
   FWindows[i].W := w;
   FWindows[i].H := h;
+  FillChar(ev, SizeOf(ev), 0);
+  ev.Text := '';
+  ev.Kind := peWindowResized;
+  ev.Window := TPgWindowId(aWinId);
+  ev.W := w;
+  ev.H := h;
+  EnqEvent(ev);
 end;
 
 procedure TCocoaHost.SetWindowPosition(id: TPgWindowId; x, y: LongInt);
@@ -375,13 +687,22 @@ begin
 end;
 
 function TCocoaHost.PollEvent(out ev: TPgEvent): Boolean;
+var
+  i: LongInt;
 begin
-  { event translation is milestone M25.2; drain the native queue so the window
-    maps and redraws, but report nothing yet. }
   FillChar(ev, SizeOf(ev), 0);
   ev.Text := '';
+  { dispatch the pending native events first; the view and delegate enqueue the
+    translated PGUI events as they are sent. }
   Pump;
-  PollEvent := False;
+  if Length(gEvents) = 0 then begin
+    PollEvent := False;
+    exit;
+  end;
+  ev := gEvents[0];
+  for i := 1 to High(gEvents) do gEvents[i - 1] := gEvents[i];
+  SetLength(gEvents, Length(gEvents) - 1);
+  PollEvent := True;
 end;
 
 function TCocoaHost.SaveShot(id: TPgWindowId; const path: String): Boolean;

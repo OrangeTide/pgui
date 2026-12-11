@@ -671,11 +671,21 @@ in `DESIGN.md` for why the native push model is left on the shelf.
   through `CGImageCreate` (CoreGraphics, via `MacOSAll`) and `initWithCGImage`.
   Verified on the arm64 Mac: the shot shows the System 7 chrome and text, and the
   full suite stays green.
-- M25.2 Input. Translate mouse (down, up, move, wheel) and keys, mapping NSEvent
-  key codes to the HID scancodes the seam promises (Return, Escape, Tab, F10, the
-  arrows) with the rest arriving as `peTextInput`; and the window events (close,
-  resize, focus, blur, expose). `PollEvent` drains a FIFO the view and window
-  delegate fill, pumping pending NSEvents through `sendEvent:` first.
+- M25.2 Input. Done. A `TPgContentView` (an `NSImageView` subclass) overrides the
+  mouse, wheel, and key methods, and a `TPgWinDelegate` reports close, resize,
+  focus, and blur; both enqueue translated `TPgEvent`s into a FIFO that `PollEvent`
+  drains after pumping the native queue. Keys map through the virtual key code:
+  Return, Escape, Tab, F10, and the arrows become the promised scancodes, and
+  anything else arrives as `peTextInput` (a command or control shortcut suppresses
+  the text, for the menu bar and later work). Mouse points convert to top-left
+  window pixels. The `cocoa` test checks the translation by feeding synthesized
+  NSEvents to the view, since the OS routing of real device events cannot be driven
+  headless (the Arc 21 limit). Two deviations from the plan: `peWindowExpose` is
+  not emitted (no loop-free Cocoa hook; the app repaints on open and when dirty),
+  and letter scancodes for editor shortcuts wait for a later milestone. An FPC
+  3.2.2 codegen bug (internal error 2009092303) forbids a same-unit objcclass as a
+  record field assigned into a dynamic array, so the window record holds the view
+  and delegate as their framework base types and casts back.
 - M25.3 Borderless chrome. The chrome hit test drives drag-move
   (`performWindowDragWithEvent:`) and a manual edge and corner resize with the
   min-size clamp, plus `SetTitle`, `GetWindowSize`, `SetWindowSize`,
