@@ -192,7 +192,12 @@ Core, no SDL, no OS:
   `DoDisableClip`.
 - `pgui` -- widget core. `TWidget` is the base: component ownership (an owner
   frees what it owns), a parent-relative bounds, Paint and Draw, and mouse and
-  key handlers. `TWindow` is the top-level widget: it draws the chrome through
+  key handlers. An app writes its own widget by subclassing `TWidget` and
+  overriding `Measure` and `Draw`: the new widget joins the tree, lays out, and
+  paints like a built-in. A built-in draws through `TTheme` so it matches the
+  chrome, but a custom widget is free to draw straight to the `TCanvas` instead,
+  which is how a game gives a control its own look; `examples/gamebars.pas` does
+  this for an animated life and mana bar. `TWindow` is the top-level widget: it draws the chrome through
   `TTheme`, lays a content tree inside the frame, and runs the window's own event
   dispatch with a capture model, handling the close and zoom boxes while the host
   owns drag-move and resize. A window also tracks keyboard focus: `Tab` and
@@ -246,7 +251,10 @@ Core, no SDL, no OS:
   an integer value in a range: a press or a drag moves the knob to the pointer,
   the arrow keys nudge it by `Step`, it takes keyboard focus and draws a focus
   ring, and it fires `OnChange`. A horizontal slider rises to the right and a
-  vertical one upward. `TTextField` is a single-line editor over the `pgtextedit`
+  vertical one upward. `TProgressBar` is the output counterpart: a determinate
+  horizontal bar that shows a value in a range as a left-anchored fill, with no
+  focus, mouse, or keyboard. Its look comes from the theme (`DrawProgress`), a
+  System 7 thermometer or a segmented Luna bar. `TTextField` is a single-line editor over the `pgtextedit`
   engine: it draws a white well with the text, a caret, and an inverted
   selection, scrolls to keep the caret in view, and handles typing, the
   navigation keys (Shift extends, Ctrl steps by word), Backspace and Delete, and
@@ -502,7 +510,9 @@ Shell:
   `TWindow` to a host window: it opens the host window, registers the chrome hit
   test so the OS performs drag-move and resize, translates host events into widget
   events and routes them to the right window, and repaints a window when it
-  changes. A window close is deferred to the end of the event drain, so a widget
+  changes. By default a window repaints only when something marks it dirty, so an
+  idle app does no work; a window with `Animated` set is re-dirtied every frame,
+  which is how a time-based widget keeps moving with no events. A window close is deferred to the end of the event drain, so a widget
   can close its own window from a callback without a use-after-free. `SetMenu`
   gives a window a `pgmenu` bar, honoring `MenuMode`. In `frame` mode the shell
   reserves a strip below the title bar (`TWindow.MenuInset`), draws the bar there,

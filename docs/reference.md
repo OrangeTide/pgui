@@ -117,7 +117,8 @@ layer (glyph rasterizing, the glyph cache, and the `DrawText`/`TextWidth`/
 - `TTheme` - the abstract look. It reports metrics (`TitleBarHeight`,
   `BorderWidth`, `MenuBarHeight`, `ScrollbarSize`, and so on) and draws every
   chrome and control part (`DrawWindow`, `DrawButton`, `DrawField`,
-  `DrawCheckBox`, `DrawMenuBar`, `DrawTile`, `DrawSlider`, and the rest). A custom
+  `DrawCheckBox`, `DrawMenuBar`, `DrawTile`, `DrawSlider`, `DrawProgress`, and the
+  rest). A custom
   widget calls these so it matches the toolkit. Title-bar box geometry comes from
   `CloseBoxRect`, `ZoomBoxRect`, and `IconifyBoxRect`, each empty unless the
   window carries the matching flag.
@@ -312,6 +313,10 @@ own numbers.
   `SetRange(min, max)`, `Value`, `Step`, `Min`, `Max`, `OnChange`.
 - `TSlider` - `Create(parent, orient, theme)` with `soVert`/`soHoriz`;
   `SetRange(min, max)`, `Value`, `Step`, `OnChange`.
+- `TProgressBar` - a determinate, horizontal value display, output only (no focus,
+  no mouse). `Create(parent, theme)`; `SetRange(min, max)`, `Value`. The look comes
+  from the theme (`DrawProgress`). For a different shape, color, or motion, write
+  your own widget instead; see `examples/gamebars.pas`.
 - `TCombo` - a drop-down. `Create(parent, theme, l, t, w, h)`; `AddItem(s)`,
   `Count`, `ItemText(i)`, `Selected`, `OnChange`.
 - `TTabBar` - a bare tab strip. `AddTab(s)`, `Selected`, `OnChange` (use `TTabView`
@@ -393,6 +398,11 @@ The top-level widget. One maps to one OS window.
   content's preferred size, keeping the chrome inset, so the outer padding holds.
   See "Layout spacing and fitting a window" above.
 - `Title`, `Flags`, `Active`, `Focus`, `OnClose`, `OnZoom`, `OnCommand`.
+- `Animated` - set True to opt into continuous repaint: `TApp.Run` marks the
+  window dirty every frame, so a time-based widget animates with no events. Off by
+  default; it paints a frame every `IdleMs` while set, so turn it on only while
+  something moves. A widget reads the clock itself (`SysUtils.Now`); the toolkit
+  keeps no timer. See `examples/gamebars.pas`.
 
 ### Modals and dialogs
 

@@ -213,6 +213,7 @@ make run-browser   # a file browser on the real filesystem, with a menu
 make run-hello     # the minimal template
 make run-gallery   # chrome, buttons, and a menu bar in both modes
 make run-inventory # the Finder over abstract data (a game inventory)
+make run-gamebars  # a custom animated widget: game life and mana bars
 make run-embedded  # many PGUI windows managed inside one game surface
 ```
 
@@ -220,6 +221,14 @@ make run-embedded  # many PGUI windows managed inside one game surface
 |---|---|---|
 | ![counter](docs/images/ex-counter.png) | ![form](docs/images/ex-form.png) | ![browser](docs/images/ex-browser.png) |
 | `counter` | `form` | `browser` |
+
+An app is not limited to the built-in widgets. Subclass `TWidget`, override
+`Measure` and `Draw`, and draw straight to the canvas to give a control its own
+look. [examples/gamebars.pas](examples/gamebars.pas) does this for a game HUD:
+leaning life and mana bars that ease toward their value and sweep a highlight,
+beside the stock `TProgressBar` for contrast.
+
+![Custom game HUD bars beside the stock progress bar](docs/images/gamebars.png)
 
 `make run-<name>` launches on your current `DISPLAY`. Run PGUI on your own X server,
 not your desktop screen `:0`; a throwaway one works:
