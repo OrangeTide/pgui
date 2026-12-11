@@ -660,11 +660,17 @@ software canvas and does not drive Cocoa's own text or vector drawing. That is
 option (a) of the drawing model, the settled choice; see the Drawing Model section
 in `DESIGN.md` for why the native push model is left on the shelf.
 
-- M25.1 Pixels on screen. Bootstrap `NSApplication` (activation policy,
-  finishLaunching, activate), open one borderless `NSWindow` with a layer-backed
-  view, and implement `OpenWindow`, `CloseWindow`, `CanvasOf`, and `Present` as a
-  buffer blit. SaveShot dumps the TMemCanvas buffer, so a shot needs no visible
-  window.
+- M25.1 Pixels on screen. Done, as `pghostcocoa` and the `cocoa` shot test.
+  Bootstrap `NSApplication` (accessory activation policy so no Dock icon,
+  finishLaunching), open one borderless `NSWindow` whose content view is an
+  `NSImageView`, and implement `OpenWindow`, `CloseWindow`, `CanvasOf`, and
+  `Present`. Present builds an NSImage from the `TMemCanvas` RGBA buffer through a
+  CGImage and sets it on the view. SaveShot writes the same image as a PNG, so a
+  shot needs no visible window. Note: FPC's Cocoa binding has no
+  `initWithBitmapDataPlanes` for `NSBitmapImageRep`, so the buffer reaches AppKit
+  through `CGImageCreate` (CoreGraphics, via `MacOSAll`) and `initWithCGImage`.
+  Verified on the arm64 Mac: the shot shows the System 7 chrome and text, and the
+  full suite stays green.
 - M25.2 Input. Translate mouse (down, up, move, wheel) and keys, mapping NSEvent
   key codes to the HID scancodes the seam promises (Return, Escape, Tab, F10, the
   arrows) with the rest arriving as `peTextInput`; and the window events (close,
