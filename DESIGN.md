@@ -111,11 +111,14 @@ on top.
 - **Win32.** `TWindowHost` over the Win32 API, drawing with `TMemCanvas` into a
   DIB and `BitBlt`. GL optional. No extra dependency beyond the OS.
 - **Cocoa (macOS).** `TWindowHost` over `NSApplication` and `NSWindow`, reusing
-  the menu bridge for the system bar. Metal is worth investigating only as an
-  accelerated present; the hard part is the borderless window with client-side
-  chrome (drag and a manual resize, since AppKit has no hit-test for resize) and
-  the event translation, not the pixels. Scoped with milestones as ROADMAP
-  Arc 25; it goes first and is the template for X11 and Win32.
+  the menu bridge for the system bar. Native window and input only: it draws
+  through the software canvas and does not drive Cocoa's own text or vector
+  drawing. That is option (a) of the drawing model, the settled choice (see the
+  Drawing Model section). Metal is worth investigating only as an accelerated
+  present; the hard part is the borderless window with client-side chrome (drag
+  and a manual resize, since AppKit has no hit-test for resize) and the event
+  translation, not the pixels. Scoped with milestones as ROADMAP Arc 25; it goes
+  first and is the template for X11 and Win32.
 
 ### The macOS menu bar
 
