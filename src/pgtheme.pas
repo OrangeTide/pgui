@@ -586,10 +586,38 @@ begin
   end;
 end;
 
+{ the sort-direction indicator, drawn from the CC0 filter-asc / filter-desc
+  vector icons (shorter-to-longer bars for ascending, the reverse for
+  descending). The icon pointers are into the static pgvec table, so they are
+  looked up once and cached. Shared by both themes' header cells. }
+var
+  gSortAsc: PPgVecIcon = nil;
+  gSortDesc: PPgVecIcon = nil;
+
+procedure DrawSortGlyph(cv: TCanvas; const r: TRect; asc: Boolean; ink: TColor);
+var
+  ic: PPgVecIcon;
+  sz, top: LongInt;
+begin
+  if asc then begin
+    if gSortAsc = nil then gSortAsc := PgVecFind('filter-asc');
+    ic := gSortAsc;
+  end else begin
+    if gSortDesc = nil then gSortDesc := PgVecFind('filter-desc');
+    ic := gSortDesc;
+  end;
+  if ic = nil then exit;
+  sz := RectH(r) - 8;
+  if sz > 14 then sz := 14;
+  if sz < 8 then sz := 8;
+  top := r.Top + (RectH(r) - sz) div 2;
+  PgDrawIcon(cv, ic, Rect(r.Right - sz - 4, top, r.Right - 4, top + sz), ink);
+end;
+
 procedure TSystem7Theme.DrawHeaderCell(cv: TCanvas; const r: TRect;
   const caption: String; sorted, asc: Boolean);
 var
-  th, ty, i, cx, cy: LongInt;
+  th, ty: LongInt;
 begin
   cv.FillRect(r, clLtGray);
   { a light top-left, dark bottom-right, so the cell reads as slightly raised }
@@ -600,14 +628,7 @@ begin
   if th <= 0 then th := 12;
   ty := r.Top + (RectH(r) - th) div 2;
   cv.DrawText(r.Left + 4, ty, caption, clBlack);
-  if sorted then begin
-    { a small 5-wide triangle at the right, pointing up for ascending }
-    cx := r.Right - 11;
-    cy := r.Top + (RectH(r) - 3) div 2;
-    for i := 0 to 2 do
-      if asc then cv.HLine(cx + i, cx + 5 - i, cy + i, clBlack)
-      else cv.HLine(cx + i, cx + 5 - i, cy + 2 - i, clBlack);
-  end;
+  if sorted then DrawSortGlyph(cv, r, asc, clBlack);
 end;
 
 procedure TSystem7Theme.DrawTwisty(cv: TCanvas; const r: TRect; expanded: Boolean;
@@ -1101,7 +1122,7 @@ end;
 procedure TWinXpTheme.DrawHeaderCell(cv: TCanvas; const r: TRect;
   const caption: String; sorted, asc: Boolean);
 var
-  th, ty, i, cx, cy: LongInt;
+  th, ty: LongInt;
 begin
   VGrad(cv, r, clXpFaceTop, clXpFaceBot);
   cv.VLine(r.Right - 1, r.Top, r.Bottom - 1, clXpGroove);
@@ -1110,13 +1131,7 @@ begin
   if th <= 0 then th := 12;
   ty := r.Top + (RectH(r) - th) div 2;
   cv.DrawText(r.Left + 4, ty, caption, clXpText);
-  if sorted then begin
-    cx := r.Right - 11;
-    cy := r.Top + (RectH(r) - 3) div 2;
-    for i := 0 to 2 do
-      if asc then cv.HLine(cx + i, cx + 5 - i, cy + i, clXpBorder)
-      else cv.HLine(cx + i, cx + 5 - i, cy + 2 - i, clXpBorder);
-  end;
+  if sorted then DrawSortGlyph(cv, r, asc, clXpBorder);
 end;
 
 procedure TWinXpTheme.DrawTwisty(cv: TCanvas; const r: TRect; expanded: Boolean;
