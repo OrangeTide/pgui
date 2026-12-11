@@ -53,7 +53,7 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config menumode fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -368,14 +368,18 @@ WINFTDIR     := $(WINBUILDDIR)/ft
 # command in wine-check uses it.
 export WINEPREFIX := $(abspath $(WINBUILDDIR)/wineprefix)
 
-# The mingw runtime the FreeType static lib pulls in, located through the cross gcc.
-MINGW_LIBDIR := $(shell dirname `$(MINGW_CC) -print-file-name=libmingwex.a` 2>/dev/null)
-MINGW_GCCDIR := $(shell dirname `$(MINGW_CC) -print-libgcc-file-name` 2>/dev/null)
+# The mingw runtime the FreeType static lib pulls in, located through the cross
+# gcc. These are deferred (`=`, not `:=`) and used only by the win build, so a
+# plain `make` on a host without the cross toolchain never runs the cross gcc.
+# The sed takes the dirname and keeps the cross gcc's own stderr out of the log.
+MINGW_LIBDIR = $(shell $(MINGW_CC) -print-file-name=libmingwex.a 2>/dev/null | sed 's,/[^/]*$$,,')
+MINGW_GCCDIR = $(shell $(MINGW_CC) -print-libgcc-file-name 2>/dev/null | sed 's,/[^/]*$$,,')
 
 WINFPCFLAGS  := -Twin64 -Px86_64 -Mobjfpc -Sh -O2 -Fu$(SRCDIR) \
                 -FU$(WINBUILDDIR) -FE$(WINBUILDDIR) -Fo$(WINBUILDDIR)
-# The GUI tests also link FreeType and the mingw runtime it needs.
-WINGUIFLAGS  := $(WINFPCFLAGS) -Fl$(WINFTDIR)/lib -Fl$(MINGW_LIBDIR) -Fl$(MINGW_GCCDIR)
+# The GUI tests also link FreeType and the mingw runtime it needs. Deferred too,
+# so the cross gcc runs only when a win-gui target is actually built.
+WINGUIFLAGS  = $(WINFPCFLAGS) -Fl$(WINFTDIR)/lib -Fl$(MINGW_LIBDIR) -Fl$(MINGW_GCCDIR)
 
 # Tests that need neither the FreeType glue nor a display: the logic tests (stub
 # canvas), the version and font-discovery checks, and the SDL3 binding.
@@ -577,9 +581,46 @@ install: $(BUILDDIR)/pgfont_ft.o $(BUILDDIR)/pgfont_stb.o $(SRCDIR)/pgversion.in
 	@echo "installed PGUI to $(DESTDIR)$(PREFIX); build with: fpc \$$(pgui-flags) app.pas"
 
 uninstall:
-	rm -rf $(DESTDIR)$(DATADIR) $(DESTDIR)$(LIBDIR)
+	@test -n "$(DATADIR)" && test -n "$(LIBDIR)" || \
+	    { echo "uninstall: DATADIR or LIBDIR is empty, refusing" >&2; exit 1; }
+	rm -f $(DESTDIR)$(DATADIR)/src/*.pas $(DESTDIR)$(DATADIR)/src/pgversion.inc
+	rm -f $(DESTDIR)$(DATADIR)/csrc/*
+	rm -f $(DESTDIR)$(DATADIR)/assets/fonts/*
+	rm -f $(DESTDIR)$(LIBDIR)/pgfont_ft.o $(DESTDIR)$(LIBDIR)/pgfont_stb.o
 	rm -f $(DESTDIR)$(BINDIR)/pgui-flags
 	rm -f $(DESTDIR)$(MANDIR)/man3/pgui.3
+	-rmdir $(DESTDIR)$(DATADIR)/src $(DESTDIR)$(DATADIR)/csrc \
+	       $(DESTDIR)$(DATADIR)/assets/fonts $(DESTDIR)$(DATADIR)/assets \
+	       $(DESTDIR)$(DATADIR) $(DESTDIR)$(LIBDIR) 2>/dev/null; true
 
-clean:
-	rm -rf $(BUILDDIR)
+# The executables carry no extension, so list them from the sources that build
+# them rather than globbing a bare directory; everything else goes by extension.
+CLEAN_BINS    := $(patsubst tests/%.pas,$(BUILDDIR)/%,$(wildcard tests/*.pas)) \
+                 $(EXAMPLES:%=$(BUILDDIR)/%) $(BUILDDIR)/svg2xvh
+# Scratch files the config and menumode tests write at run time.
+CLEAN_SCRATCH := $(BUILDDIR)/test-config $(BUILDDIR)/test-menumode
+
+# clean removes only what the build creates, file by file, and rmdir's the
+# directories, rather than a recursive delete that an empty variable could aim at
+# the wrong place. The leading guard refuses to run if BUILDDIR expanded to
+# nothing. The final rmdir is best-effort: a leftover stray file keeps the
+# directory, which surfaces it instead of deleting it blindly.
+clean: win-clean
+	@test -n "$(BUILDDIR)" || \
+	    { echo "clean: BUILDDIR is empty, refusing" >&2; exit 1; }
+	rm -f $(CLEAN_BINS) $(CLEAN_SCRATCH)
+	rm -f $(BUILDDIR)/*.o $(BUILDDIR)/*.ppu $(BUILDDIR)/*.res
+	rm -f $(BUILDDIR)/*.bmp $(BUILDDIR)/*.ppm
+	rm -f $(BUILDDIR)/gbframes/*.png
+	-rmdir $(BUILDDIR)/gbframes 2>/dev/null; true
+	-rmdir $(BUILDDIR) 2>/dev/null; true
+
+# win-clean drops the Windows cross-build tree: the downloaded SDL3 and FreeType,
+# the build-local wine prefix, and the compiled .exe/.o. Those are deep external
+# trees, so it deletes the files then prunes the emptied directories bottom-up,
+# again without a recursive rm. It is a no-op when the tree was never built.
+win-clean:
+	@test -n "$(WINBUILDDIR)" || exit 0; \
+	[ -d "$(WINBUILDDIR)" ] || exit 0; \
+	find $(WINBUILDDIR) -type f -delete; \
+	find $(WINBUILDDIR) -depth -type d -empty -delete
