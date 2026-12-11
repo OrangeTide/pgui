@@ -169,6 +169,14 @@ tagged, these entries move under it with the date.
   `TEmbeddedHost.DrawDecorations`. The `examples/embedded.pas` demo is now a small
   window-manager playground. Also widened the keyboard focus ring on the checkbox
   and radio group, which clipped their box and label.
+- An embedded fallback font, so a program renders text even with no system font
+  and no asset file anywhere (a bare machine, a single-file deploy). DejaVu Sans is
+  subset to the UI glyph set (ASCII, Latin-1, common punctuation; about 34 KB) and
+  baked into a committed C header the font glue links, mirroring the `.xvh` icon
+  table. `pgfont.PgOpenFace` falls back to it after the disk search fails, and
+  `PgFallbackFace` opens it directly. A new host tool `bin2c` bakes the header and
+  `make font-cook` recooks it; the `fallbackfont` test renders from it with no file
+  on disk.
 
 ### Fixed
 

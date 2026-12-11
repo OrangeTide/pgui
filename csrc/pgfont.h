@@ -49,4 +49,13 @@ const unsigned char *pgfont_render(pgfont *f, int codepoint, int *w, int *h,
                                    int *pitch, int *left, int *top,
                                    int *advance);
 
+/** The compiled-in fallback font: a subset TrueType baked into the glue object.
+ *
+ * Sets *len to the byte length (0 when no font is baked in) and returns a
+ * pointer to the bytes, valid for the life of the program. It is the last
+ * resort, opened with pgfont_open_mem when no font file is found on disk, so a
+ * program renders text even on a bare machine or a single-file deploy.
+ */
+const unsigned char *pgfont_fallback_data(int *len);
+
 #endif /* PGFONT_H */

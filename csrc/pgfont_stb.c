@@ -16,6 +16,17 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
 
+/* The baked fallback font, committed and found through the Makefile's include
+ * path (-Iassets/fonts). Shared with the FreeType glue; only one glue links. */
+#include "pgfont_fallback.h"
+
+const unsigned char *
+pgfont_fallback_data(int *len)
+{
+    if (len) *len = (int) pgfont_fallback_ttf_len;
+    return pgfont_fallback_ttf;
+}
+
 struct pgfont {
     stbtt_fontinfo info;
     unsigned char *data;     /* owned copy; stb reads it for the face's life */

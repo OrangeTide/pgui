@@ -14,6 +14,17 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
+/* The baked fallback font, committed and found through the Makefile's include
+ * path (-Iassets/fonts). Shared with the stb glue; only one glue links. */
+#include "pgfont_fallback.h"
+
+const unsigned char *
+pgfont_fallback_data(int *len)
+{
+    if (len) *len = (int) pgfont_fallback_ttf_len;
+    return pgfont_fallback_ttf;
+}
+
 struct pgfont {
     FT_Face face;
     unsigned char *data;    /* owned copy; FreeType reads it lazily */

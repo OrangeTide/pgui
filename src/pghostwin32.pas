@@ -215,17 +215,10 @@ begin
 end;
 
 constructor TWin32Host.Create(fontSize: LongInt);
-var
-  path: String;
 begin
-  path := PgFindFont('');
-  if path = '' then begin
-    inherited Create;
-    FReady := False;
-    FLastError := 'no usable font found';
-    exit;
-  end;
-  Create(path, fontSize);
+  { PgFindFont returns '' when no font file is on disk; the explicit ctor then
+    falls back through PgOpenFace to the compiled-in font, so text still shows. }
+  Create(PgFindFont(''), fontSize);
 end;
 
 destructor TWin32Host.Destroy;

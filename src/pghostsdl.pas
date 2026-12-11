@@ -166,18 +166,10 @@ begin
 end;
 
 constructor TSdlHost.Create(fontSize: LongInt);
-var
-  path: String;
 begin
-  path := PgFindFont('');
-  if path = '' then begin
-    { no font found: construct but leave Ready False, as a bad path would. }
-    inherited Create;
-    FReady := False;
-    FLastError := 'no usable font found';
-    Exit;
-  end;
-  Create(path, fontSize);
+  { PgFindFont returns '' when no font file is on disk; the explicit ctor then
+    falls back through PgOpenFace to the compiled-in font, so text still shows. }
+  Create(PgFindFont(''), fontSize);
 end;
 
 destructor TSdlHost.Destroy;

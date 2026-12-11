@@ -58,15 +58,37 @@ type
   end;
 
 {** open path at pixelSize; if it will not open (missing or unreadable), fall
-  back to a font PgFindFont locates, so a wrong or stale explicit path still
-  yields text whenever any system or vendored font exists. The returned face can
-  still be invalid when neither opens, so the caller checks IsValid. }
+  back to a font PgFindFont locates, and if that fails too, to the compiled-in
+  fallback font, so a program renders text even with no font file anywhere. The
+  returned face can still be invalid when nothing opens, so the caller checks
+  IsValid. }
 function PgOpenFace(const path: String; pixelSize: LongInt): TFontFace;
+
+{** open the fallback font compiled into the backend's glue object, bypassing any
+  disk search. The face is invalid when no font was baked in. }
+function PgFallbackFace(pixelSize: LongInt): TFontFace;
 
 implementation
 
 uses
   Classes, SysUtils, pgfontfind;
+
+{ the compiled-in fallback font, defined in the backend's glue object }
+function pgfont_fallback_data(len: pcint): Pointer; cdecl; external;
+
+function PgFallbackFace(pixelSize: LongInt): TFontFace;
+var
+  data: PByte;
+  len: cint;
+begin
+  len := 0;
+  data := pgfont_fallback_data(@len);
+  if (data = nil) or (len <= 0) then
+    { nothing baked in: hand back an invalid face without dereferencing nil }
+    PgFallbackFace := TFontFace.CreateFromFile('', pixelSize)
+  else
+    PgFallbackFace := TFontFace.CreateFromMemory(data^, len, pixelSize);
+end;
 
 function PgOpenFace(const path: String; pixelSize: LongInt): TFontFace;
 var
@@ -78,7 +100,11 @@ begin
   if (alt <> '') and (alt <> path) then begin
     PgOpenFace.Free;
     PgOpenFace := TFontFace.CreateFromFile(alt, pixelSize);
+    if PgOpenFace.IsValid then Exit;
   end;
+  { last resort: the font baked into the glue, so a bare machine still has text }
+  PgOpenFace.Free;
+  PgOpenFace := PgFallbackFace(pixelSize);
 end;
 
 { ---- the flat C rasterizer, resolved from the backend's glue object ---- }

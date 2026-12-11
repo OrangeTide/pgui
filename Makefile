@@ -90,7 +90,7 @@ NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
                    -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
 
-.PHONY: all check smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
+.PHONY: all check smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
         widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
@@ -135,17 +135,23 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+
+# The committed fallback font, baked into a C header and compiled into each glue
+# object through -Iassets/fonts, so every font glue carries a last-resort font.
+FALLBACK_TTF := assets/fonts/pgui-fallback.ttf
+FALLBACK_HDR := assets/fonts/pgfont_fallback.h
 
 # The FreeType glue object, the native backend's font rasterizer.
-$(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
-	$(CC) -c -O2 -Wall $(DARWIN_CC) -I$(CSRCDIR) $(FT_CFLAGS) -o $@ $<
+$(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h \
+                         $(FALLBACK_HDR) | $(BUILDDIR)
+	$(CC) -c -O2 -Wall $(DARWIN_CC) -I$(CSRCDIR) -Iassets/fonts $(FT_CFLAGS) -o $@ $<
 
 # The embedded backend's font glue: stb_truetype, a single vendored public-domain
 # header compiled in, so a game links no FreeType. No pkg-config dependency.
 $(BUILDDIR)/pgfont_stb.o: $(CSRCDIR)/pgfont_stb.c $(CSRCDIR)/pgfont.h \
-                          $(CSRCDIR)/stb_truetype.h | $(BUILDDIR)
-	$(CC) -c -O2 -Wall $(DARWIN_CC) -I$(CSRCDIR) -o $@ $<
+                          $(CSRCDIR)/stb_truetype.h $(FALLBACK_HDR) | $(BUILDDIR)
+	$(CC) -c -O2 -Wall $(DARWIN_CC) -I$(CSRCDIR) -Iassets/fonts -o $@ $<
 
 # svg2xvh: a host build tool that cooks an SVG into an .xvh stroke-vector header,
 # using the vendored nanosvg parser. The cooked .xvh art is committed, so this is
@@ -160,6 +166,25 @@ icons-cook: $(BUILDDIR)/svg2xvh
 	    n=$$(basename $$s .svg | tr '-' '_'); \
 	    $(BUILDDIR)/svg2xvh $$s $$n assets/icons/$$n.xvh; \
 	done
+
+# bin2c: a host tool that bakes a binary file into a C byte-array header. Used
+# to cook the fallback font; the baked header is committed, so this runs only
+# to recook, not every build.
+$(BUILDDIR)/bin2c: $(CSRCDIR)/bin2c.c | $(BUILDDIR)
+	$(CC) -O2 -Wall -o $@ $(CSRCDIR)/bin2c.c
+
+# Recook the embedded fallback font: subset the vendored DejaVu Sans to the UI
+# glyph set (ASCII, Latin-1, a few common punctuation marks), then bake it to the
+# committed header. Needs pyftsubset (fontTools); both outputs are committed, so
+# a normal build never runs this. The subset keeps the font small (about 34 KB)
+# while covering the text a UI shows.
+FALLBACK_SRC     := assets/fonts/DejaVuSans.ttf
+FALLBACK_UNICODES := U+0020-007E,U+00A0-00FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026
+font-cook: $(BUILDDIR)/bin2c
+	pyftsubset $(FALLBACK_SRC) --unicodes="$(FALLBACK_UNICODES)" \
+	    --layout-features='' --no-glyph-names --notdef-outline --name-IDs='' \
+	    --output-file=$(FALLBACK_TTF)
+	$(BUILDDIR)/bin2c $(FALLBACK_TTF) pgfont_fallback_ttf $(FALLBACK_HDR)
 
 # The vector-icon glue object: the committed .xvh art compiled into one table, the
 # counterpart of the font glue. It finds the .xvh headers through -Iassets/icons.
@@ -217,6 +242,9 @@ win32app: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 
 fontfind: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fontfind.pas
+
+fallbackfont: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) tests/fallbackfont.pas
 
 menukbd: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/menukbd.pas
@@ -473,7 +501,7 @@ WINTESTS    := version config menumode fontfind menukbd focus layout scrollbar \
 # win32 is the OS-native Win32 host test (Arc 22, W1): it renders through
 # StretchDIBits and FreeType, no SDL, so it belongs with the GUI tests under Wine.
 WINGUITESTS := hostwin widgets winxp controls panels dialog table tree list scroll \
-               iconview editor finder filedlg win32 win32app
+               iconview editor finder filedlg win32 win32app fallbackfont
 
 $(WINBUILDDIR):
 	mkdir -p $(WINBUILDDIR)
@@ -500,8 +528,10 @@ $(WINFTDIR)/lib/libfreetype.a: | $(WINBUILDDIR)
 
 # The FreeType glue compiled for Win64, the Windows counterpart of pgfont_ft.o.
 $(WINBUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h \
+                            $(FALLBACK_HDR) \
                             $(WINFTDIR)/lib/libfreetype.a | $(WINBUILDDIR)
-	$(MINGW_CC) -c -O2 -Wall -I$(CSRCDIR) -I$(WINFTDIR)/include/freetype2 -o $@ $<
+	$(MINGW_CC) -c -O2 -Wall -I$(CSRCDIR) -Iassets/fonts \
+	    -I$(WINFTDIR)/include/freetype2 -o $@ $<
 
 # The vector-icon glue compiled for Win64, the Windows counterpart of pgvec_art.o.
 # Every GUI unit now pulls in pgvec (through pgtheme), so both the logic and the
@@ -548,7 +578,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
@@ -561,6 +591,7 @@ check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win
 	@$(BUILDDIR)/win32 --shot; s=$$?; if [ $$s -eq 77 ]; then echo "win32: skipped (run under wine-check)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@$(BUILDDIR)/win32app --shot; s=$$?; if [ $$s -eq 77 ]; then echo "win32app: skipped (run under wine-check)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(BUILDDIR)/fontfind
+	$(BUILDDIR)/fallbackfont
 	$(BUILDDIR)/menukbd
 	$(BUILDDIR)/focus
 	$(BUILDDIR)/layout

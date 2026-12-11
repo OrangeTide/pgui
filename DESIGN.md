@@ -915,7 +915,12 @@ own build. `make install` lays them out under `PREFIX`:
   of the OS, not `ParamStr(0)`), so an installed or in-tree binary finds the font
   from any working directory. A host handed an explicit path it cannot open falls
   back to the same discovery through `pgfont.PgOpenFace`, rather than running with
-  an invalid face.
+  an invalid face. When no font file is found at all, `PgOpenFace` falls back to a
+  font compiled into the toolkit: a subset of DejaVu Sans (ASCII, Latin-1, common
+  punctuation; about 34 KB) baked by the `bin2c` host tool into a committed C
+  header the font glue links (`pgfont_fallback_data`), so a program renders text on
+  a bare machine or a single-file deploy with no font anywhere. `make font-cook`
+  recooks it; `pgfont.PgFallbackFace` opens it directly.
 - `bin/pgui-flags` -- a script that prints the FPC flags to build against the
   install: the unit path (`-Fu`), the glue object path (`-Fo`), and the SDL
   library path and rpath, resolved from `pkg-config` each time it runs. The glue

@@ -736,24 +736,34 @@ Hardened:
 Needed only the font discovery and the host (Arcs 1, 10); was independent of the
 others.
 
-## Arc 24 - Embedded fallback font (planned)
+## Arc 24 - Embedded fallback font (built)
 
-Compile a small, stripped-down font into the toolkit as a last resort, so a
+A small, stripped-down font is compiled into the toolkit as a last resort, so a
 program always renders text even with no system font and no asset file present (a
-fresh machine, a single-file deploy, a bare or new OS). `TFontFace` already opens
-a face from memory (`pgfont_open_mem`), and the `.xvh` icon pipeline is the
-precedent for compiling a cooked asset into an object, so the shape is known:
+fresh machine, a single-file deploy, a bare or new OS). `TFontFace` already opened
+a face from memory (`pgfont_open_mem`), and the `.xvh` icon pipeline was the
+precedent for compiling a cooked asset into an object, so the shape was known:
 subset a license-clean font, bake it to a compiled-in byte table, and fall back to
 it when the search finds nothing.
 
-- Research the subsetting and baking technique (there is prior tooling to draw on)
-  and choose a license-clean source font.
-- Add the cook step and the compiled-in table, mirroring `pgvec_art.o`.
-- Wire it as the final fallback in `PgFindFont` or the host, behind the
-  environment variable, the platform search, and the vendored file.
+- Done. The source font is the vendored DejaVu Sans (Bitstream Vera license, so
+  no new license to vet). It is subset to the UI glyph set (ASCII, Latin-1, and a
+  few common punctuation marks) with `pyftsubset`, which shrinks 760 KB to about
+  34 KB. The subset `.ttf` is committed.
+- Done. A new host tool `bin2c` (C, like `svg2xvh`) bakes the subset `.ttf` into a
+  committed C header (`assets/fonts/pgfont_fallback.h`), a `static const` byte
+  array the font glue compiles in, mirroring `pgvec_art.o`. The cook step is the
+  `font-cook` make target; both outputs are committed, so a normal build never
+  runs `pyftsubset`.
+- Done. Both glues (`pgfont_ft.c`, `pgfont_stb.c`) expose `pgfont_fallback_data`.
+  The final fallback is wired in `pgfont.PgOpenFace`, after the explicit path and
+  `PgFindFont` (so after the environment variable, the platform search, and the
+  vendored file), and the font-finding host constructors route through it. A new
+  `PgFallbackFace` opens the embedded font directly, and the `fallbackfont` test
+  checks it renders with no file on disk.
 
-Needs the font layer (Arc 1, M9.3) and the asset-cooking pattern (Arc 18);
-independent of the others.
+Needed the font layer (Arc 1, M9.3) and the asset-cooking pattern (Arc 18);
+was independent of the others.
 
 ## Arc 25 - macOS native backend, Cocoa (built; HiDPI deferred)
 
@@ -893,7 +903,7 @@ only that backend and the build. Arc 21 adds a macOS menu bar through a Cocoa
 bridge, on top of Arc 20 and the menu model (Arc 1). Arc 22 opens the way to
 OS-native backends, which stand on the software canvas from Arc 19 and the widget
 core (Arcs 1 through 8) and are independent of each other. Arc 23 hardened the font
-lookup against the working directory, and Arc 24 adds a compiled-in fallback font;
+lookup against the working directory, and Arc 24 added a compiled-in fallback font;
 both touch only the font discovery and the build (Arcs 1, 10, 18) and are
 independent of each other and of the backends. Arc 25 scopes the first OS-native
 backend, Cocoa on macOS, standing on the software canvas (Arc 19), the SDL3 macOS
