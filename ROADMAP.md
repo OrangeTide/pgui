@@ -655,7 +655,10 @@ hit-test-for-resize, so drag-move uses `performWindowDragWithEvent:` and resize 
 a tracking loop); the frame reaches the screen as a `CGImage` over the TMemCanvas
 buffer assigned to a layer-backed `NSView` (Metal stays a later accelerated
 present, never required); text and the canvas are the existing software stack,
-unchanged.
+unchanged. This backend is native window and input only: it draws through the
+software canvas and does not drive Cocoa's own text or vector drawing. That is
+option (a) of the drawing model, the settled choice; see the Drawing Model section
+in `DESIGN.md` for why the native push model is left on the shelf.
 
 - M25.1 Pixels on screen. Bootstrap `NSApplication` (activation policy,
   finishLaunching, activate), open one borderless `NSWindow` with a layer-backed
