@@ -142,6 +142,126 @@ slow. Under this vocabulary `pgfontnative` is a slight misnomer
 (it is the FreeType wiring for the desktop build, not an OS-native thing) and is a
 candidate for a later rename.
 
+## Drawing Model
+
+This section records an open design question, not a settled decision. The shared
+drawing core described first is real and in the code. The native-drawing extension
+after it is a proposal under consideration, and it may be more than the toolkit
+needs. The software canvas earns its place either way.
+
+### What every backend shares today
+
+The widget tree and `pgtheme` draw only through `TCanvas` (`pgcanvas`). That
+interface is the shared vocabulary, and it is where sharing belongs: the
+composition logic, how a button, a bevel, a scrollbar is assembled from
+primitives, is written once against the seam and runs on any backend.
+
+Underneath, there is one shared drawing routine, `TFontCanvas` (`pgfontcanvas`).
+It is a software text-and-coverage engine. It rasterizes glyphs through a
+`TFontFace`, caches them, lays a string out (advance, kerning, baseline), and
+reduces a backend to three calls: `FillRect`, `DrawSprite` (composite an 8-bit
+coverage mask tinted to one ink), and the clip hooks. Vector icons take the same
+path: `FillPoly` and `DrawCoverage` turn a shape into coverage and the backend
+blits it. `TMemCanvas` and `TSdlCanvas` both subclass it.
+
+So the one common drawing routine today is CPU rasterization. The backend only
+composites finished masks. This is deliberate and worth keeping: it is the
+portable fallback, it runs headless, and for a System 7 UI of rectangles, lines,
+and glyph sprites it is fast enough that no backend needs a GPU for correctness.
+
+### Why the shared routine forecloses native quality
+
+By the time drawing reaches a backend it is an 8-bit coverage bitmap PGUI already
+hinted and anti-aliased itself. The OS never sees the string, the font, or the
+path. That blocks two things.
+
+- Native vector. `FillPoly` is integer points, even-odd, scanline, with no
+  anti-aliased edges, no float coordinates, no curves, no stroke width, and no
+  transform. A native path on Quartz or Direct2D is float, curved, and
+  gamma-correct for free.
+- Native subpixel text. Subpixel rendering needs the glyph composited against a
+  known opaque surface with the display's known subpixel geometry. A
+  pre-rasterized grayscale mask cannot carry that. Subpixel only happens if the
+  backend draws the string itself onto the window surface.
+
+So the native backends cannot reach native quality by extending `TFontCanvas`. It
+stays one implementation, the fallback. A native path has to sit beside it, at a
+higher altitude.
+
+### The two seam models
+
+- Pull, today. `TFontCanvas` pulls glyph coverage from `TFontFace` and composites
+  it. Portable, works on the framebuffer, grayscale only, no OS text features.
+  This is the model for the SDL software path and any future framebuffer backend.
+- Push, native. `DrawText(x, y, s, color)` goes straight to the backend, which
+  calls CoreText, DirectWrite, or Pango with Cairo. The backend owns layout,
+  hinting, subpixel, and the system font. A path primitive goes to the native
+  vector API the same way.
+
+The widgets and the theme already call `DrawText`, `TextWidth`, and `FillPoly`.
+The interface barely changes. What changes is who implements each call underneath.
+
+### The costs, which are the decisions
+
+1. Measurement couples to the device. If the OS lays text out, then `TextWidth`
+   and `TextHeight` must come from the same place that draws, or layout and pixels
+   disagree. Today those answer from a bare `TFontFace` with no canvas. Native
+   forces every measurement through a live backend font. The native measure calls
+   are synchronous (`CTLineGetTypographicBounds`, DirectWrite `GetMetrics`), so it
+   works, but any layout code that measures without a canvas in hand has to be
+   found and rerouted.
+2. Units and DPI. To exploit native vector you want float logical coordinates and
+   a scale factor. PGUI is integer and pixel-exact end to end. A native backend
+   can still draw at integer device pixels and simply give better anti-aliasing
+   and text, so this can be deferred. Real resolution independence is a larger,
+   separate change.
+3. Capability negotiation. Either the vocabulary stays the intersection of every
+   target, which is safe but limited, or `TCanvas` advertises capabilities and
+   `pgtheme` degrades where one is missing. The plan that fits the current code:
+   keep the integer pixel-exact primitives as the contract every backend must
+   meet, and add an optional native-text and native-path capability. Where it is
+   present the calls route to the OS; where it is absent they fall back to the
+   coverage engine. Theme code does not branch; it gets better output where the
+   backend can give it.
+
+### Subpixel, in practice
+
+Subpixel is the weakest part of the motivation, because the platforms disagree.
+
+- macOS removed subpixel anti-aliasing in Mojave (2018). CoreText is grayscale
+  everywhere now, which is right on a Retina panel. The macOS gain is gamma-aware
+  grayscale, proper hinting, and the real system font, not subpixel.
+- Windows DirectWrite and GDI still do ClearType subpixel, a real gain on a 1x
+  monitor.
+- Linux with Cairo, Pango, and fontconfig does subpixel when the user configured
+  it, and fontconfig owns the LCD filter and the cell order. Delegating to it gets
+  the user's setting without PGUI knowing the panel layout, which was the point.
+
+And a hard constraint ties it together. Subpixel is only safe when the backend
+draws text directly onto the opaque window surface at integer pixel positions. It
+is incompatible with a GPU glyph atlas and with translucent or transformed
+surfaces. So native subpixel and the shared coverage-sprite cache are mutually
+exclusive by construction, another reason the native path has to be a separate
+seam.
+
+### The open decision
+
+The native backends (X11, Win32, Cocoa) can be built two ways.
+
+- (a) Native window and input, PGUI's software canvas for pixels. This is how
+  Arc 25 scopes the Cocoa backend today. Simpler, and the result looks like the
+  software canvas everywhere, which is a little rough on text.
+- (b) Native drawing as well, the push model above, for native-quality
+  anti-aliasing and text per platform.
+
+(b) is not decided, and it may be over-tuned for a System 7 toolkit whose look is
+deliberately flat and rectangular. If it is wanted, the canvas seam needs the
+push-model vocabulary (backend `DrawText`, backend text measurement, float path
+fill and stroke) before the per-OS backends land, so each backend implements one
+agreed interface. That would be its own arc ahead of the native backends in the
+dependency order. Until then the backends follow (a), and the software canvas
+carries the drawing on every platform.
+
 ## Internal Architecture
 
 ### Three seams
