@@ -228,7 +228,7 @@ look. [examples/gamebars.pas](examples/gamebars.pas) does this for a game HUD:
 leaning life and mana bars that ease toward their value and sweep a highlight,
 beside the stock `TProgressBar` for contrast.
 
-![Custom game HUD bars beside the stock progress bar](docs/images/gamebars.png)
+![Custom game HUD bars animating beside the stock progress bar](docs/images/gamebars.gif)
 
 `make run-<name>` launches on your current `DISPLAY`. Run PGUI on your own X server,
 not your desktop screen `:0`; a throwaway one works:

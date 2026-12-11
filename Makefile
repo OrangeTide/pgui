@@ -53,7 +53,7 @@ FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 
 .PHONY: all check smoke config menumode fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas input browse findbar items popup app menuapp examples run-themes icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -319,6 +319,37 @@ run-themes: example-gallery | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	    convert $(BUILDDIR)/gallery-$$t.bmp docs/images/theme-$$t.png; \
 	    echo "wrote docs/images/theme-$$t.png"; \
 	done
+
+# gamebars-gif: capture the gamebars example animation to an animated GIF for the
+# README. It runs the example under Xvfb, drives it with xdotool (the highlight
+# sweep plays on its own; the clicks trigger the eased fill), grabs frames with
+# ImageMagick's import, and assembles them with convert. Needs xvfb-run, xdotool,
+# and ImageMagick. The sweep rides the wall clock, so the frames vary a little run
+# to run; that is fine for a demo GIF, unlike the pixel-checked --shot PNGs. The
+# button row sits near y=202 (title bar 24, column pad 16) in the 380x240 window.
+gamebars-gif: example-gamebars | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(XVFB) sh -ec '\
+	  rm -rf $(BUILDDIR)/gbframes; mkdir -p $(BUILDDIR)/gbframes; \
+	  $(BUILDDIR)/gamebars & app=$$!; \
+	  wid=""; \
+	  for t in $$(seq 1 50); do \
+	    wid=$$(xdotool search --name "Game Bars" 2>/dev/null | head -1); \
+	    [ -n "$$wid" ] && break; sleep 0.1; \
+	  done; \
+	  [ -n "$$wid" ] || { echo "gamebars window did not appear" >&2; kill $$app; exit 1; }; \
+	  n=0; \
+	  shoot() { import -window $$wid $(BUILDDIR)/gbframes/f$$(printf %02d $$n).png; n=$$((n+1)); }; \
+	  click() { xdotool mousemove --window $$wid $$1 $$2 click 1; }; \
+	  for i in 1 2 3 4; do shoot; sleep 0.11; done; \
+	  click 55 202; click 55 202; \
+	  for i in 1 2 3 4 5; do shoot; sleep 0.11; done; \
+	  click 227 202; \
+	  for i in 1 2 3 4; do shoot; sleep 0.11; done; \
+	  click 141 202; click 141 202; \
+	  for i in 1 2 3 4 5; do shoot; sleep 0.11; done; \
+	  convert -delay 11 -loop 0 $(BUILDDIR)/gbframes/f*.png -layers Optimize docs/images/gamebars.gif; \
+	  kill $$app 2>/dev/null || true; \
+	  echo "wrote docs/images/gamebars.gif"'
 
 # ---- Windows cross-build and Wine test ----
 #
