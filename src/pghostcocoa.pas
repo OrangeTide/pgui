@@ -156,12 +156,32 @@ implementation
 {$IFDEF DARWIN}
 
 uses
-  pgfontfind;
+  pgfontfind, pgclip, SysUtils;
 
 { A Pascal string to an autoreleased NSString (UTF-8). }
 function NsStr(const s: String): NSString;
 begin
   NsStr := NSString.stringWithUTF8String(PAnsiChar(s));
+end;
+
+{ ---- clipboard, wired into the pgclip seam at start-up ---- }
+
+function CocoaClipGet: String;
+var
+  s: NSString;
+begin
+  CocoaClipGet := '';
+  s := NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString);
+  if s <> nil then CocoaClipGet := String(s.UTF8String);
+end;
+
+procedure CocoaClipSet(const str: String);
+var
+  pb: NSPasteboard;
+begin
+  pb := NSPasteboard.generalPasteboard;
+  pb.clearContents;
+  pb.setString_forType(NsStr(str), NSPasteboardTypeString);
 end;
 
 { ---- the event FIFO ----
@@ -409,10 +429,19 @@ begin
   inherited Create;
   FNextId := 1;
   FApp := NSApplication.sharedApplication;
-  { a background app: it can open windows and take events but adds no Dock icon
-    and does not steal focus, which suits a headless shot run. }
-  FApp.setActivationPolicy(NSApplicationActivationPolicyAccessory);
+  { A regular app owns the system menu bar and shows a Dock icon, which a desktop
+    app wants. Setting SDL_MAC_BACKGROUND_APP (the same switch the SDL build uses)
+    makes it an accessory instead: no Dock icon and no menu bar, for a tool or a
+    headless shot run. }
+  if GetEnvironmentVariable('SDL_MAC_BACKGROUND_APP') <> '' then
+    FApp.setActivationPolicy(NSApplicationActivationPolicyAccessory)
+  else
+    FApp.setActivationPolicy(NSApplicationActivationPolicyRegular);
   FApp.finishLaunching;
+  FApp.activateIgnoringOtherApps(True);
+  { route the widget clipboard through NSPasteboard }
+  PgClipGetHook := @CocoaClipGet;
+  PgClipSetHook := @CocoaClipSet;
   FFace := TFontFace.CreateFromFile(fontPath, fontSize);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open font: ' + fontPath;

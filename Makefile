@@ -86,7 +86,7 @@ FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
 FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR) $(DARWIN_FPC)
 
-.PHONY: all check smoke config menumode macmenu cocoa fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
+.PHONY: all check smoke config menumode macmenu cocoa cocoaapp fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
         widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
@@ -131,7 +131,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode macmenu cocoa fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+all: version smoke config menumode macmenu cocoa cocoaapp fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -183,6 +183,11 @@ macmenu: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 # stays in the uniform build and check lists.
 cocoa: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) $(COCOA_FPC) tests/cocoa.pas
+
+# The app shell over the Cocoa host (Arc 25, M25.4): TApp + the pgmenumac menu
+# bridge + the NSPasteboard clipboard. Links Cocoa on Darwin, skips (77) elsewhere.
+cocoaapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) $(COCOA_FPC) tests/cocoaapp.pas
 
 fontfind: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fontfind.pas
@@ -515,13 +520,14 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode macmenu cocoa fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+check: version smoke config menumode macmenu cocoa cocoaapp fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
 	$(BUILDDIR)/menumode
 	@$(BUILDDIR)/macmenu; s=$$?; if [ $$s -eq 77 ]; then echo "macmenu: skipped (macOS only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
-	@$(BUILDDIR)/cocoa --shot; s=$$?; if [ $$s -eq 77 ]; then echo "cocoa: skipped (macOS only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
+	@env SDL_MAC_BACKGROUND_APP=1 $(BUILDDIR)/cocoa --shot; s=$$?; if [ $$s -eq 77 ]; then echo "cocoa: skipped (macOS only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
+	@env SDL_MAC_BACKGROUND_APP=1 $(BUILDDIR)/cocoaapp --shot; s=$$?; if [ $$s -eq 77 ]; then echo "cocoaapp: skipped (macOS only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(BUILDDIR)/fontfind
 	$(BUILDDIR)/menukbd
 	$(BUILDDIR)/focus

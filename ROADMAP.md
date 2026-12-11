@@ -695,8 +695,16 @@ in `DESIGN.md` for why the native push model is left on the shelf.
   and `SetWindowPosition` are in. The resize geometry is a pure function
   (`PgCocoaResize`) the test checks with known deltas and the clamp; the live drag
   and resize need a real pointer, so they are not driven headless.
-- M25.4 Platform fit. The system menu bar through `pgmenumac` (top mode), and the
-  clipboard through `NSPasteboard`. Run the GUI suite against the Cocoa host.
+- M25.4 Platform fit. Done. The clipboard is wired to `NSPasteboard` through the
+  `pgclip` hooks, so copy and paste round-trip. The activation policy is regular by
+  default, which gives a real app the Dock icon and the system menu bar; setting
+  `SDL_MAC_BACKGROUND_APP` (the switch the SDL build already uses) makes it an
+  accessory instead, with no Dock icon, for a tool or a headless run. The system
+  menu bar needs nothing host-specific: `pgmenumac` sets `NSApp.mainMenu` through
+  the `TApp` hooks whatever the host is. The new `cocoaapp` test runs the whole
+  shell over the Cocoa host (TApp, widgets, a top-mode menu, the clipboard) and
+  checks the clipboard round-trip and that the native menu bar is active, proving
+  the host meets the shell's `TWindowHost` contract.
 - M25.5 HiDPI (later, ideally cross-backend). Render the buffer at the backing
   scale with the draw path scaled; v1 runs at 1x logical size, which is soft on a
   Retina display. The SDL backend has the same gap, so this is best solved once
