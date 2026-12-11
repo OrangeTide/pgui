@@ -1,6 +1,6 @@
 # PGUI Design
 
-A native, retained-mode GUI toolkit in FreePascal. It grows out of a game GUI
+A retained-mode GUI toolkit in FreePascal. It grows out of a game GUI
 that drew fake windows over a single canvas, and turns that into a shell that
 opens real OS windows. The same core also runs embedded inside a game, so the
 toolkit serves both cases from one widget tree.
@@ -12,15 +12,17 @@ not a tutorial. Where a thing is not decided yet it says `TBD`.
 
 These are settled. The rest of the document builds on them.
 
-- **Windowing.** Each top-level PGUI window is a real OS window in the native
-  backend. The host OS window manager places and stacks them.
+- **Windowing.** Each top-level PGUI window is a real OS window in the SDL3
+  backend's multi-window mode. The host OS window manager places and stacks them.
 - **Decorations.** Client-side. PGUI asks for borderless OS windows and draws
   the frame, title bar, and resize itself, through `TTheme`. The same chrome
-  code serves the embedded backend, so a window looks identical either way.
-- **Host backend is a seam, chosen at compile time.** `native` opens OS windows
-  through SDL3. `embedded` draws PGUI windows inside a surface the host already
-  owns, with PGUI's own window manager. A game build links only `embedded` and
-  never pulls in OS-window creation.
+  code serves the embedded mode, so a window looks identical either way.
+- **Host backend is a seam, chosen at compile time.** The widget tree names only
+  `TWindowHost`. The SDL3 backend supplies it two ways: multi-window opens an OS
+  window for each PGUI window, and embedded draws PGUI windows inside a surface
+  the host already owns, with PGUI's own window manager. A game build links only
+  the embedded mode and never pulls in OS-window creation. OS-native backends
+  (X11, Win32, Cocoa) are planned behind the same seam; see Backends below.
 - **Rendering.** SDL3's 2D renderer, one `SDL_Renderer` per window. The canvas
   seam needs only rectangles, lines, text, and 1-bit bitmaps, so there is no
   reason to carry OpenGL and a loader. Each window draws into a render-target
@@ -30,9 +32,9 @@ These are settled. The rest of the document builds on them.
   persists, and the texture has a fixed size, so a read-back after a resize sees
   no viewport lag.
 - **Text.** Scalable antialiased fonts, not a bitmap font. The rasterizer is
-  owned by the backend: FreeType on the native desktop, `stb_truetype` for the
-  embedded game case, both behind one flat C API and one `TFontFace`. PGUI ships
-  one open UI font so text looks the same everywhere.
+  owned by the backend: FreeType for the desktop (multi-window) build,
+  `stb_truetype` for the embedded game case, both behind one flat C API and one
+  `TFontFace`. PGUI ships one open UI font so text looks the same everywhere.
 - **SDL3 binding, two layers.** A thin raw `external 'SDL3'` binding at the
   bottom, merged from the jumpboy and chasm sources and extended. A thin
   optional convenience layer on top.
@@ -40,17 +42,101 @@ These are settled. The rest of the document builds on them.
   component ownership (an owner frees what it owns). Match LCL class and method
   names only where a component is genuinely the same thing. Do not force a name
   that does not fit.
-- **Platforms, first version.** Linux/X11 first, then Windows, which is tested
-  under Wine so the suite needs no Windows host (Arc 11), then macOS, native on
-  Apple Silicon with the whole suite green (FPC and SDL3 from Homebrew). Deeper
-  macOS integration (the system menu bar, an app bundle) stays deferred (see
-  Non-Goals). Wayland is a later stretch goal; on Wayland we run as an X11 client
-  for now, which XWayland still supports well.
+- **Platforms, first version.** All through the SDL3 backend: Linux/X11 first,
+  then Windows, which is tested under Wine so the suite needs no Windows host
+  (Arc 11), then macOS, where the SDL3 backend builds natively on Apple Silicon
+  with the whole suite green (FPC and SDL3 from Homebrew). Deeper macOS
+  integration (the system menu bar, an app bundle) and OS-native backends are
+  planned, not done (see Backends and Non-Goals). Wayland is a later stretch
+  goal; on Wayland we run as an X11 client for now, which XWayland still supports
+  well.
 - **License.** Multi-licensed: `0BSD OR CC0-1.0 OR Unlicense`. Every source
   file carries the SPDX line `SPDX-License-Identifier: 0BSD OR CC0-1.0 OR
   Unlicense` at the top, in a comment appropriate to the file. This is project
   policy and it overrides the global rule against machine-written license
   notices.
+
+## Backends
+
+A backend is the code under the `TWindowHost` and `TCanvas` seams: it opens
+windows (or hosts them in a surface), pumps OS events, draws pixels, and shows
+them. The widget tree, the shell, the themes, and the composites never name one.
+One backend ships today, over SDL3, in two modes. More are planned, all behind the
+same two seams.
+
+### Vocabulary
+
+"Backend" names the technology under the seams; "mode" names how a backend
+presents windows. Reserve "native" for an OS-native backend (X11, Win32, Cocoa),
+not for the SDL3 one, which opens real OS windows but goes through SDL.
+
+### What ships
+
+- **SDL3, multi-window.** `pghostsdl`. One borderless OS window per PGUI window,
+  drawn by SDL3's 2D renderer, the OS window manager owning placement and
+  stacking. The desktop-app case. Runs on Linux/X11, Windows, and macOS.
+- **SDL3, embedded.** `pghostembed`. One surface the host owns, with PGUI's own
+  in-surface window manager. The embedded mode names no renderer: the surface can
+  be SDL3, a game's own GL layer, or the software canvas. The game case.
+
+### The drawing core already exists
+
+The canvas seam has a complete software implementation: `pgcanvasmem.TMemCanvas`,
+a `TFontCanvas` into a 32-bit RGBA buffer. It draws the whole UI, fills, clips,
+blends, and antialiased text, with no SDL and no display. `enginedemo` paints the
+full widget tree through it and writes a PPM. This is the lever for every backend
+below: the pixels are already done.
+
+So a new backend splits into two very unequal parts.
+
+- **Pixels.** Reuse `TMemCanvas`. A GPU path (GL, Metal, Direct3D) is only an
+  optional accelerated present, which uploads one texture and blits it, and an
+  optional accelerated `FillRect`. For a System 7 UI of rectangles, lines, and
+  glyph sprites, software drawing with a blit to the window is fast enough, so a
+  GPU is never required for correctness.
+- **Window, events, present.** The only genuinely new, per-OS code: open and size
+  a window, pump and translate the OS event stream into `TPgEvent`, and put the
+  RGBA buffer on screen. For X11 that is Xlib or xcb with `XShmPutImage`; for
+  Win32 a DIB section with `BitBlt`; for Cocoa an `NSWindow` and a blit to a layer.
+
+That makes the "framebuffer backend" not a separate low-priority item but the
+shared substrate. `TMemCanvas` is it, and each OS backend is window-and-event glue
+on top.
+
+### Planned backends
+
+- **X11.** `TWindowHost` over Xlib or xcb, drawing with `TMemCanvas` and
+  `XShmPutImage`. GL optional. Good for a lightweight Linux app with no SDL
+  dependency.
+- **Win32.** `TWindowHost` over the Win32 API, drawing with `TMemCanvas` into a
+  DIB and `BitBlt`. GL optional. No extra dependency beyond the OS.
+- **Cocoa (macOS).** `TWindowHost` over `NSApplication` and `NSWindow`. This is
+  the backend that earns the real macOS menu bar. Metal is worth investigating
+  only as an accelerated present; the hard part is the Cocoa windowing and event
+  translation, not the pixels.
+
+### The macOS menu bar
+
+SDL3 has no application-menu-bar API. It has `SDL_Tray`, a status-bar item with a
+popup, but nothing for the Apple-style top menu, so a real menu bar needs Cocoa.
+
+There are two ways to reach it, and they are independent. A full Cocoa backend
+gives the menu bar along with native windowing. Short of that, an SDL3 macOS app
+is already a Cocoa app, so a bridge can set `NSApp.mainMenu` through the
+Objective-C runtime, which FPC can call: it maps the `pgmenu` model to `NSMenu`
+and routes a menu selection back as a PGUI event. The bridge is the smaller job
+and delivers the menu bar on the backend that already works, so it can come first.
+`top` menu-mode then means the real system bar on macOS rather than PGUI's own
+drawn strip.
+
+### Sequencing
+
+The menu-bar bridge is the near-term, high-payoff step. The OS-native backends
+are a larger program: start with whichever platform matters most, build it as
+window-and-event glue over `TMemCanvas`, and add a GPU present path only if
+software proves too slow. Under this vocabulary `pgfontnative` is a slight misnomer
+(it is the FreeType wiring for the desktop build, not an OS-native thing) and is a
+candidate for a later rename.
 
 ## Internal Architecture
 
@@ -72,18 +158,23 @@ implementations.
    (`system7` or `winxp`).
 3. **`TWindowHost` -- the window seam.** Creates and destroys host windows,
    gives each one a canvas, pumps input, and reports window events (resize,
-   close, focus). The native and embedded backends implement it.
+   close, focus). The multi-window and embedded backends implement it.
 
 The first two seams come straight from the game GUI, which proved them across a
 backend swap, a font swap, a theme swap, and a language port. The third seam is
-new, and it is where the native and embedded cases diverge.
+new, and it is where the multi-window and embedded cases diverge.
 
-### The two backends
+### The multi-window and embedded hosts
 
-**Native.** One OS window per top-level PGUI window, created borderless through
-SDL3. The host OS window manager owns placement and stacking. PGUI draws the
-frame and handles drag-move and resize with `SDL_SetWindowHitTest`, so the OS WM
-performs the move or resize on a borderless window without PGUI tracking the
+These are the two hosts that ship today. Both are reached through the SDL3
+backend, though the embedded one names no renderer and runs over any surface. The
+planned OS-native backends (X11, Win32, Cocoa) add more hosts behind the same
+seam; see Backends above.
+
+**Multi-window.** One OS window per top-level PGUI window, created borderless
+through SDL3. The host OS window manager owns placement and stacking. PGUI draws
+the frame and handles drag-move and resize with `SDL_SetWindowHitTest`, so the OS
+WM performs the move or resize on a borderless window without PGUI tracking the
 pointer itself. Each window owns one `SDL_Renderer` and one canvas.
 
 **Embedded.** One host surface, supplied by the game. `pghostembed` opens no OS
@@ -96,8 +187,8 @@ since the game presents the one surface. Because the OS gives no window
 management here, the host runs its own, in `pgwm` (see below). The caller feeds
 raw surface events through `PushEvent`; `PollEvent` runs them through the manager
 and returns window-local events, so the shell above sees the same stream it sees
-natively. Because the host names only the `TCanvas` seam, the base can be any
-backend, and a stub canvas drives the whole path headless.
+in multi-window mode. Because the host names only the `TCanvas` seam, the base can
+be any renderer, and a stub canvas drives the whole path headless.
 
 The embedded path is engine-agnostic by design: nothing on it names SDL. A game
 drives it from its own renderer in one of two ways. The portable one paints the
@@ -107,14 +198,14 @@ own 2D layer, implementing only `FillRect`, the clip hooks, and a coverage-sprit
 blit, since `TFontCanvas` already carries the text layer. Input arrives through
 `pginput`, which maps GLFW/raylib and ASCII keys to the HID ids the seam names,
 and `pgembed.TEmbeddedUI` wraps the host and shell so a frame is Feed, Pump, Paint.
-The native SDL path is untouched; the two share the widgets, the shell, and the
-themes. See `docs/embedding.md`.
+The multi-window SDL path is untouched; the two share the widgets, the shell, and
+the themes. See `docs/embedding.md`.
 
 The API a caller writes against is nearly identical across the two. Opening a
-window, adding widgets, and reading events look the same. The backend a program
+window, adding widgets, and reading events look the same. The host a program
 gets is settled by the units it names, `pghostembed` with `pgfontembed` for the
-embedded build or `pghostsdl` with `pgfontnative` for the native one, and by the
-one glue object its Make rule links; there is no single global define to flip.
+embedded build or `pghostsdl` with `pgfontnative` for the multi-window one, and by
+the one glue object its Make rule links; there is no single global define to flip.
 Only one font glue links per build, since both export the same `pgfont_*` symbols.
 
 ### The meta-window-manager
@@ -128,18 +219,18 @@ with a minimum-size clamp. It names no host and no canvas, so it is driven and
 checked headless. The embedded host owns one and hands the shell its back-to-front
 order through `PaintOrder`, which `TApp.PaintAll` paints in, so overlapping windows
 composite correctly. The chrome hit test the manager consults is the same one the
-native path registers for the OS, so a title drag or an edge resize means the same
-thing either way.
+multi-window path registers for the OS, so a title drag or an edge resize means the
+same thing either way.
 
-Decided: the native backend never opts into the PGUI window manager. The OS window
+Decided: the multi-window backend never opts into the PGUI window manager. The OS window
 manager already owns geometry, stacking, and desktop integration (the taskbar,
 alt-tab, multiple monitors), so duplicating it there would fight the OS. `pgwm`
 exists only for the embedded case, where there is no OS WM to delegate to.
-`PaintOrder` returns empty in the native host, which tells the shell the paint
-order does not matter, so the native path is unchanged.
+`PaintOrder` returns empty in the multi-window host, which tells the shell the
+paint order does not matter, so the multi-window path is unchanged.
 
 The window-manager comforts a desktop expects live on the same seam, and for the
-same reason: the native backend gets them from the OS, so they are embedded-only.
+same reason: the multi-window backend gets them from the OS, so they are embedded-only.
 `pgwm` carries a per-window state (normal, maximized, iconified, snapped) with the
 toggles between them; a focus apart from the z-top, so an always-on-top window can
 sit above the focused one without taking its active look; a keyboard cycle through
@@ -151,7 +242,7 @@ pure geometry, so it is checked headless. The chrome adds an iconify box (the
 decorations the OS would otherwise draw: the focus ring, an icon strip for
 iconified windows, and a snap preview.
 
-In the native backend the OS WM owns geometry, so the meta-WM layer is thin. There
+In the multi-window backend the OS WM owns geometry, so the meta-WM layer is thin. There
 it owns the application-wide set of windows, picks the menu-bar mode at startup,
 routes the menu bar to the active window, and runs the shared event pump across
 every window.
@@ -501,7 +592,7 @@ Core, no SDL, no OS:
 Window host seam:
 
 - `pghost` -- abstract `TWindowHost` and the event types it reports.
-- `pghostsdl` -- native backend over SDL3.
+- `pghostsdl` -- the SDL3 multi-window backend.
 - `pghostembed` -- embedded backend, PGUI's own window manager.
 - `pginput` -- feeding input from any engine. Maps an ASCII character or a
   GLFW/raylib key code to the USB HID usage id the seam names, and gives
@@ -526,8 +617,8 @@ Shell:
   and routes the window's mouse events to it first. In `top` mode one shared strip
   window follows the active window, grows for a dropped panel, and routes its own
   events. Either way a chosen command goes to the window's `OnCommand`. `pgapp`
-  names only the abstract `TWindowHost`, so the same shell drives the native and
-  embedded backends.
+  names only the abstract `TWindowHost`, so the same shell drives the multi-window
+  and embedded backends.
 
 Canvas text layer (backend-neutral):
 
@@ -544,7 +635,7 @@ Canvas text layer (backend-neutral):
   supplies only `FillRect`, the clip hooks, and `DrawSprite` (a software
   source-over blend).
 
-SDL3 and canvas (native build only):
+SDL3 and canvas (SDL3 build only):
 
 - `sdl3` -- thin raw binding.
 - `sdl3util` -- thin convenience layer over `sdl3`.
@@ -560,16 +651,17 @@ scheme that fits its environment. Both schemes expose one flat C API
 glyph atlas and the compositing and does not care which rasterizer is behind the
 face. Only one glue links per build.
 
-- Native backend: FreeType, through `csrc/pgfont_ft.c` and `pgfontnative`, which
-  links the glue object and `libfreetype`. Hinted, antialiased, DPI-ready.
-- Embedded backend: `stb_truetype.h`, through its own glue, for a game that
-  wants no external font dependency. Not built yet.
+- Desktop (multi-window) build: FreeType, through `csrc/pgfont_ft.c` and
+  `pgfontnative`, which links the glue object and `libfreetype`. Hinted,
+  antialiased, DPI-ready.
+- Embedded build: `stb_truetype.h`, through its own glue, for a game that wants no
+  external font dependency.
 
 PGUI ships one open UI font under `assets/fonts` (DejaVu Sans by default,
 swappable), so every platform renders the same text without font discovery. The
 old 1-bit bitmap font is dropped.
 
-The native backend masks the FPU exceptions at init (`SetExceptionMask`), since
+The multi-window backend masks the FPU exceptions at init (`SetExceptionMask`), since
 SDL and the graphics drivers do floating point that FPC would otherwise trap.
 
 ## Menu Bar Modes
@@ -579,7 +671,7 @@ The menu bar mode is a startup option, read from config. Three values.
 - `frame`. The menu bar draws inside each window's chrome, below the title bar.
   This is the normal mode on Windows and on Linux desktops that do not export a
   global menu.
-- `top`. A dedicated menu bar runs across the top. In the native backend PGUI
+- `top`. A dedicated menu bar runs across the top. In the multi-window backend PGUI
   owns it as a separate borderless window pinned to the top of the screen, and
   it reflects the active window's menus. This is the classic Macintosh layout.
 - `auto`. Pick the mode from the platform. macOS gets `top` and will later map
@@ -679,12 +771,12 @@ with it, mirroring the flags in this repo's `Makefile`.
 
 ## Build
 
-FreePascal and GNU Make. A program selects the host backend by the units it names
-and the glue object its Make rule links, so the native shell and an embedded game
-build from the same widget core without touching it. The native suite links the
-FreeType glue (`pgfont_ft.o`) and uses `pghostsdl`; the embedded example links the
+FreePascal and GNU Make. A program selects the host by the units it names
+and the glue object its Make rule links, so the multi-window shell and an embedded
+game build from the same widget core without touching it. The multi-window suite
+links the FreeType glue (`pgfont_ft.o`) and uses `pghostsdl`; the embedded example links the
 stb_truetype glue (`pgfont_stb.o`) through `example-embedded` and uses
-`pghostembed`. SDL3 is a dependency of the native backend only; the embedded host
+`pghostembed`. SDL3 is a dependency of the multi-window backend only; the embedded host
 needs only a caller-supplied canvas, though the example happens to use SDL3 to
 provide one.
 
@@ -702,10 +794,10 @@ virtual framebuffer). `make examples` builds just the hand-run examples, and
 
 ## First Milestone
 
-One window with a menu bar, on the native backend, Linux/X11. It proves the
+One window with a menu bar, on the multi-window backend, Linux/X11. It proves the
 window seam and the chrome before any more widgets go on top. Done when:
 
-1. The native backend opens one borderless OS window through SDL3.
+1. The multi-window backend opens one borderless OS window through SDL3.
 2. PGUI draws the System 7 frame: title bar, close box, zoom box, grow box.
 3. Drag-move and resize work through the hit-test path.
 4. A menu bar renders in both `frame` and `top` modes, and `top` is testable
@@ -749,12 +841,12 @@ now.
 - A published-property model and a form-description format for a visual
   designer. This is the heaviest part of LCL and it is not in.
 - LCL drop-in compatibility.
-- Deep macOS integration: the system menu bar and an app bundle. Deferred. Basic
-  native macOS now works (Apple Silicon, the whole suite green), after Linux/X11
-  and Windows (the Windows build tested under Wine, Arc 11); only the deeper
-  platform fit is still out of scope.
-- The embedded backend and its `stb_truetype` font scheme. Native backend first.
-  Planned as Arc 9.
+- A macOS app bundle. Out of scope for now. The SDL3 backend already runs
+  natively on macOS (Apple Silicon, the whole suite green), after Linux/X11 and
+  Windows (the Windows build tested under Wine, Arc 11). The system menu bar is
+  no longer a non-goal; it is planned through a Cocoa bridge (see Backends).
+- The embedded backend and its `stb_truetype` font scheme. The multi-window
+  backend came first; the embedded one landed in Arc 9.
 - Global-menu integration with the macOS system bar or the Linux DBus app-menu.
   `top` mode draws PGUI's own bar for now.
 

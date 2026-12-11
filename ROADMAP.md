@@ -127,8 +127,8 @@ components, but the tile draw from M5.1 feeds them.
 
 ## Arc 9 - Embedded backend and the meta window manager (done)
 
-The headline of the game-GUI origin, deferred until the native backend was
-proven. In the native backend each PGUI window is a real OS window and the OS
+The headline of the game-GUI origin, deferred until the multi-window backend was
+proven. In the multi-window backend each PGUI window is a real OS window and the OS
 window manager owns geometry, drag-move, resize, and stacking (handed off through
 `SDL_SetWindowHitTest`). The embedded backend has none of that: many PGUI windows
 live inside one surface a game owns, so PGUI manages them itself. This arc built
@@ -138,8 +138,8 @@ that window manager and the embedded host. Done.
   `TWindowManager`, pure geometry: the z-stack, click-to-raise, title-bar
   drag-move, and edge or corner resize with a minimum-size clamp, with no host or
   canvas so `tests/wm.pas` drives it headless. Decided and recorded (DESIGN.md):
-  the native backend always delegates to the OS WM and never opts into `pgwm`;
-  `PaintOrder` returns empty there, so the native path is unchanged.
+  the multi-window backend always delegates to the OS WM and never opts into `pgwm`;
+  `PaintOrder` returns empty there, so the multi-window path is unchanged.
 - M9.2 (done) `pghostembed`, the embedded host over one caller-supplied `TCanvas`.
   It opens no OS window: `OpenWindow` cascades a virtual window rect, `CanvasOf`
   hands back a `TSubCanvas` (offset-and-clip decorator) onto the shared surface,
@@ -153,7 +153,7 @@ that window manager and the embedded host. Done.
   `tests/fontstb.pas` renders through it.
 - M9.4 (done) The backend select. A program picks the backend by the units it
   names and the one glue object its Make rule links, not a global define; the
-  `example-embedded` rule links the stb glue and the native rules link FreeType.
+  `example-embedded` rule links the stb glue and the multi-window rules link FreeType.
   This settles the "Build flags" question and the backend-select `TBD`.
 - M9.5 (done) `examples/embedded.pas`: one SDL window hosting three PGUI windows
   the manager stacks, raises, moves, and resizes, with stb text over a desktop.
@@ -193,7 +193,7 @@ so the whole suite, the Finder, and the file dialog run on Windows.
   tests, the SDL3 binding, and the GUI render tests, and runs them under Wine (the
   render tests under Xvfb with the software renderer, which reads back where the D3D
   path does not). FreeType is built static for Win64 with mingw; the glue links the
-  same way as the native build. A CI `wine` job runs it.
+  same way as the multi-window build. A CI `wine` job runs it.
 - M11.4 (done) The chrome renders under Wine: `hostwin --shot` draws the System 7
   frame and FreeType text through the cross-built stack, confirmed from the shot.
   The OS-driven drag-move and resize path (`SDL_SetWindowHitTest`) is not exercised
@@ -209,7 +209,7 @@ so the whole suite, the Finder, and the file dialog run on Windows.
   `/` to the native separator), so both are back in the Windows render set. A
   Windows-only block in `tests/fs.pas` checks the drives view under Wine.
 
-Arc 11 is complete. Independent of Arc 9; needs only the native backend (Arcs 1
+Arc 11 is complete. Independent of Arc 9; needs only the multi-window backend (Arcs 1
 through 8).
 
 ## Arc 12 - Auto menu-mode detection (done)
@@ -337,13 +337,13 @@ arcs.
 The embedded window manager (Arc 9) moves, resizes, and raises windows, but a
 game that hosts PGUI windows still lacks the comforts a desktop expects:
 iconify and maximize, keyboard window switching, and snapping a window to an
-edge. This arc fills that in. It is an embedded-backend arc: the native backend
+edge. This arc fills that in. It is an embedded-backend arc: the multi-window backend
 delegates all of this to the real OS window manager and gains nothing here, so
 the whole arc lives in `pgwm`, `pghostembed`, and the chrome. The seam stays
 pure geometry where it can, so the state machine and the snapping are headless
 tested, and the host and theme only add compositing and hit targets on top.
 
-Decision to record in DESIGN: the native host never opts into any of this; only
+Decision to record in DESIGN: the multi-window host never opts into any of this; only
 the embedded host manages its own windows, as with the rest of `pgwm`.
 
 - M17.1 Window states in the WM (done). `pgwm.TWindowManager` gains a per-frame state
@@ -386,14 +386,14 @@ the embedded host manages its own windows, as with the rest of `pgwm`.
   CHANGELOG record the arc.
 - M17.6 Show the two faces of the toolkit (done). Cap the arc with fresh screenshots and
   a README pass that makes it plain to a GitHub visitor that PGUI is both a desktop
-  GUI toolkit and an engine a game embeds: the native backend for a standalone
+  GUI toolkit and an engine a game embeds: the multi-window backend for a standalone
   System 7 app, and the embedded backend for PGUI windows composited inside a
   game's own surface. Capture the embedded playground (and the desktop examples)
   to images, and write the README embedded-usage section around them so the dual
   use is obvious above the fold.
 
 Built on the embedded backend and the window manager (Arc 9) and the chrome and
-themes (Arc 1, Arc 13); independent of the other arcs. Native backend unaffected.
+themes (Arc 1, Arc 13); independent of the other arcs. Multi-window backend unaffected.
 
 ## Arc 18 - Vector icons (done)
 
@@ -504,8 +504,69 @@ contract for what a canvas and an input feed must provide.
   in the guide.
 
 Built on the embedded backend and the canvas seam (Arc 9, Arc 1) and the font
-pipeline (M9.3). The refactor keeps the native SDL path working; its payoff is that
-the embedded path no longer needs SDL at all.
+pipeline (M9.3). The refactor keeps the multi-window SDL path working; its payoff
+is that the embedded path no longer needs SDL at all.
+
+## Arc 20 - macOS port over the SDL3 backend (done)
+
+The SDL3 backend builds and runs natively on macOS (Apple Silicon), and the whole
+suite passes. No new widget code; the work was making the existing backend and
+build portable to Darwin.
+
+- M20.1 (done) Link and build. FPC does not emit `-lSDL3` from `external 'SDL3'`
+  on Darwin, so the Makefile names the library to the linker there, detects Darwin
+  through `uname`, and builds the C glue for the compiler's own deployment target.
+  Raising the target with `-WM` is avoided, since FPC 3.2.2 then emits a misaligned
+  thread-variable table that the current `ld` rejects.
+- M20.2 (done) Screenshots on Metal. A back buffer read after Present is undefined
+  on Metal, so each window now draws into a render-target texture that Present
+  blits, and `SaveShot` reads the texture. This is backend-neutral and also removes
+  the resize viewport-lag workaround.
+- M20.3 (done) Fonts and the embedded rasterizer. `pgfontfind` maps a family to a
+  shipped macOS system font, since macOS has no fontconfig. `pgfontembed` masks the
+  FP exceptions the stb_truetype rasterizer would otherwise trap on AArch64.
+- M20.4 (done) Run the suite. macOS has no Xvfb, so the GUI tests run against the
+  window server as a background app, which adds no Dock icon and does not steal
+  focus. `make check` is green.
+
+Independent of the embedded arcs; needs the multi-window backend and the build
+(Arcs 1 through 8), and reuses the cross-build lessons from Arc 11.
+
+## Arc 21 - macOS system menu bar, Cocoa bridge (planned)
+
+A real Apple-style menu bar on the SDL3 backend, without a native backend. SDL3
+has no application-menu API, but an SDL3 macOS app is a Cocoa app, so a bridge can
+drive `NSApp.mainMenu` through the Objective-C runtime.
+
+- M21.1 Call the Objective-C runtime from FPC (`objc_msgSend` and the class and
+  selector lookups), enough to build an `NSMenu` tree and attach it.
+- M21.2 Map the `pgmenu` model to `NSMenu` and `NSMenuItem`, including separators,
+  enabled state, and key equivalents.
+- M21.3 Route a menu selection back as the command event the drawn bar would have
+  sent, so `OnCommand` is unchanged. `top` menu-mode on macOS then means the system
+  bar rather than PGUI's own strip.
+
+Needs the menu model and the shell (Arc 1) and the macOS SDL3 build (Arc 20).
+Independent of the multi-window backends below.
+
+## Arc 22 - OS-native backends over the software canvas (planned, not scoped)
+
+OS-native backends beside SDL3, behind the same `TWindowHost` and `TCanvas` seams,
+for apps that want no SDL dependency and for the deepest platform fit. The pixels
+are already solved: `pgcanvasmem.TMemCanvas` draws the whole UI in software. A
+native backend is then window-and-event glue that blits that RGBA buffer to an OS
+window, with a GPU present path added only where software proves too slow. See
+DESIGN.md Backends.
+
+Targets, roughly in order of payoff:
+
+- X11 over Xlib or xcb, presenting with `XShmPutImage`. GL optional.
+- Win32 over the Win32 API, presenting a DIB with `BitBlt`. GL optional.
+- Cocoa over `NSApplication` and `NSWindow`, which also brings the native menu bar
+  (superseding the Arc 21 bridge) and is where Metal, if any, would go.
+
+Not yet broken into milestones. Each needs the widget core and the canvas seam
+(Arcs 1 through 8) and the software canvas (Arc 19); none needs the others.
 
 ## Dependency spine
 
@@ -516,11 +577,15 @@ no widget dependency and can run alongside Arc 1. Arc 9 needs the whole widget
 core and the shell (Arcs 1 through 8), since it hosts the finished windows inside
 a surface; its one genuinely new piece is the window manager in M9.1. Arcs 10
 through 15 are independent of each other and of Arc 9, and each needs only parts
-already built: the native backend, the shell, the scroll area, or the text engine.
+already built: the multi-window backend, the shell, the scroll area, or the text engine.
 Arc 16 builds on the Finder (Arc 6) and generalizes it, so it needs Arcs 5 and 6.
 Arc 17 extends the embedded window manager (Arc 9) and the chrome and themes (Arc
-1, Arc 13), and leaves the native backend untouched. Arc 18 replaces the icon set
+1, Arc 13), and leaves the multi-window backend untouched. Arc 18 replaces the icon set
 with a vector pipeline on the canvas seam (Arc 1) and the font-glue pattern (M9.3).
 Arc 19 makes the embedding API engine-agnostic by factoring the text layer off the
 canvas (Arc 1) and adding a portable canvas, so the embedded backend (Arc 9) no
-longer needs SDL.
+longer needs SDL. Arc 20 ports the SDL3 multi-window backend to macOS and needs
+only that backend and the build. Arc 21 adds a macOS menu bar through a Cocoa
+bridge, on top of Arc 20 and the menu model (Arc 1). Arc 22 opens the way to
+OS-native backends, which stand on the software canvas from Arc 19 and the widget
+core (Arcs 1 through 8) and are independent of each other.

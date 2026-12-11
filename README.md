@@ -1,22 +1,26 @@
 # PGUI
 
-A native retained-mode GUI toolkit for Free Pascal, drawn in the minimalist style
+A retained-mode GUI toolkit for Free Pascal, drawn in the minimalist style
 of a classic System 7 Macintosh. It gives a Pascal program real windows, a menu
 bar, the usual controls, and two larger composites, a Finder-style file window and
-a small code editor, over a renderer-neutral core with an SDL3 backend.
+a small code editor, over a renderer-neutral core. An SDL3 backend ships with it.
 
 ![A file browser built on the Finder window composite](docs/images/ex-browser.png)
 
-PGUI works two ways, behind the same widget code:
+The widget code names no window system; the SDL3 backend runs it two ways:
 
-- **As a desktop GUI toolkit.** The native backend opens real OS windows, and the
-  host window manager owns drag-move, resize, and stacking while PGUI draws the
-  chrome and the content. This is the standalone application case.
-- **Embedded in a game.** The embedded backend composites PGUI windows inside one
-  surface the game already owns, with PGUI's own in-surface window manager:
-  stacking, raise, move, resize, maximize, iconify, keyboard window
-  cycling, and snap-to-edge tiling. The game draws the frame; PGUI draws its
-  windows into it.
+- **As a desktop app.** In multi-window mode the backend opens a real OS window
+  for each PGUI window, and the host window manager owns drag-move, resize, and
+  stacking while PGUI draws the chrome and the content. This is the standalone
+  application case.
+- **Embedded in a game.** In embedded mode PGUI composites its windows inside one
+  surface the game already owns, with its own in-surface window manager: stacking,
+  raise, move, resize, maximize, iconify, keyboard window cycling, and
+  snap-to-edge tiling. The game draws the frame; PGUI draws its windows into it.
+
+The backend is a seam, so OS-native backends (X11, Win32, a Cocoa one for the
+macOS menu bar) are planned to sit beside SDL3. See [DESIGN.md](DESIGN.md) for the
+backend plan.
 
 The look is deliberately spare, and a second theme (Windows XP Luna) ships
 alongside System 7. The code is machine-written and in the public domain (see
@@ -35,13 +39,15 @@ alongside System 7. The code is machine-written and in the public domain (see
 - A menu bar that runs either below the title bar (frame mode) or as one shared
   strip at the top (top mode), chosen at startup.
 - A renderer-neutral core: widgets draw only through a `TCanvas` and a `TTheme`, so
-  the toolkit names no backend. A native SDL3 backend ships with it.
-- Two backends behind one seam: a native one that opens OS windows, and an embedded
-  one that composites PGUI windows inside a game's surface with its own window
-  manager (maximize, iconify, keyboard cycling, snap-to-edge).
+  the toolkit names no backend. An SDL3 backend ships with it, and a portable
+  software canvas renders the same UI into a plain pixel buffer with no SDL at all.
+- Two modes behind one seam: the SDL3 backend runs multi-window, opening an OS
+  window for each PGUI window, or embedded, compositing PGUI windows inside a
+  game's surface with its own window manager (maximize, iconify, keyboard cycling,
+  snap-to-edge).
 - Two themes: the classic System 7 look and a Windows XP (Luna) look, chosen at
   startup from a config key.
-- Native scalable vector icons (`pgvec`): a monochrome stroke format (`.xvh`) cooked
+- Scalable vector icons (`pgvec`): a monochrome stroke format (`.xvh`) cooked
   from CC0 line art, anti-aliased through the canvas so icons stay crisp at any size.
   The Finder, icon view, and file dialog draw from a 75-icon CC0 set.
 - Inventory item widgets (slot, grid, action bar) for game-style UIs.
@@ -64,7 +70,7 @@ A game build links `pghostembed` and `pgfontembed` (an stb_truetype text backend
 so no FreeType), hands the host a `TCanvas` over its surface, and each frame clears
 the surface, calls `TApp.PaintAll`, and `host.DrawDecorations(theme)` to composite
 the focus ring, the icon strip, and the snap preview. The widget code is the same
-as the native build. See [examples/embedded.pas](examples/embedded.pas).
+as the multi-window build. See [examples/embedded.pas](examples/embedded.pas).
 
 The embedded path is engine-agnostic: it needs no SDL. A game can drive PGUI from
 its own renderer and input. `pgcanvasmem.TMemCanvas` renders the GUI into an RGBA
@@ -138,7 +144,7 @@ The two shipped themes are the worked examples. See
 ## Requirements
 
 - Free Pascal Compiler (FPC) 3.2.2 or newer.
-- SDL3, with development headers, for the native backend.
+- SDL3, with development headers, for the SDL3 backend.
 - FreeType2, with development headers, for font rasterizing.
 - A C compiler and `pkg-config` to build the small font-glue object.
 - A display to run a program: X11 on Linux, or the native window server on macOS
@@ -302,12 +308,13 @@ Models and composites (`pgtextedit`, `pgmenu`, `pgfs`, `pgbrowse`, `pgicons`,
 
 PGUI works and is tested: every widget has a headless logic test and a rendered
 screenshot check, all wired into `make check`. It is young, so expect rough edges.
-It runs on Linux/X11, on macOS, and on Windows. The macOS build is native (FPC and
-SDL3 from Homebrew) and the whole suite passes on Apple Silicon. The Windows build
-cross-compiles with FPC and is tested under Wine (`make wine-check`), the Finder and
-file dialog included. Both backends ship, the native SDL3 one and the embedded one;
-the text views scroll horizontally; and two themes are available. The API may still
-shift.
+It runs on Linux/X11, on macOS, and on Windows, all through the SDL3 backend. The
+macOS build is native to Apple Silicon (FPC and SDL3 from Homebrew) and the whole
+suite passes there. The Windows build cross-compiles with FPC and is tested under
+Wine (`make wine-check`), the Finder and file dialog included. The SDL3 backend
+runs in both modes, multi-window and embedded; the text views scroll horizontally;
+and two themes are available. OS-native backends (X11, Win32, Cocoa) are planned
+but not started. The API may still shift.
 
 The current version is 0.1.0 (unreleased; `version.mk` holds the number, and a
 build reports it through `PGUIVersion` in the `pgversion` unit). The
