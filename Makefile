@@ -600,12 +600,13 @@ CLEAN_BINS    := $(patsubst tests/%.pas,$(BUILDDIR)/%,$(wildcard tests/*.pas)) \
 # Scratch files the config and menumode tests write at run time.
 CLEAN_SCRATCH := $(BUILDDIR)/test-config $(BUILDDIR)/test-menumode
 
-# clean removes only what the build creates, file by file, and rmdir's the
+# clean removes only what the host build creates, file by file, and rmdir's the
 # directories, rather than a recursive delete that an empty variable could aim at
 # the wrong place. The leading guard refuses to run if BUILDDIR expanded to
-# nothing. The final rmdir is best-effort: a leftover stray file keeps the
-# directory, which surfaces it instead of deleting it blindly.
-clean: win-clean
+# nothing. The final rmdir is best-effort: a leftover stray file (the cross tree
+# under $(BUILDDIR)/win, say) keeps the directory, which surfaces it instead of
+# deleting it blindly. clean leaves the cross tree alone; use win-clean for that.
+clean:
 	@test -n "$(BUILDDIR)" || \
 	    { echo "clean: BUILDDIR is empty, refusing" >&2; exit 1; }
 	rm -f $(CLEAN_BINS) $(CLEAN_SCRATCH)
@@ -616,9 +617,11 @@ clean: win-clean
 	-rmdir $(BUILDDIR) 2>/dev/null; true
 
 # win-clean drops the Windows cross-build tree: the downloaded SDL3 and FreeType,
-# the build-local wine prefix, and the compiled .exe/.o. Those are deep external
-# trees, so it deletes the files then prunes the emptied directories bottom-up,
-# again without a recursive rm. It is a no-op when the tree was never built.
+# the build-local wine prefix, and the compiled .exe/.o. It is separate from
+# clean, since that tree is expensive to rebuild (it re-downloads SDL3 and
+# FreeType). Those are deep external trees, so it deletes the files then prunes
+# the emptied directories bottom-up, again without a recursive rm. It is a no-op
+# when the tree was never built.
 win-clean:
 	@test -n "$(WINBUILDDIR)" || exit 0; \
 	[ -d "$(WINBUILDDIR)" ] || exit 0; \
