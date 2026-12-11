@@ -92,11 +92,26 @@ type
     FFace:  TFontFace;
     FWindows: array of TCocoaWindowRec;
     FNextId: TPgWindowId;
+    { a manual move or resize in progress: AppKit exposes no borderless move or
+      resize for us, so the chrome hit test starts one and the mouse drags track
+      it, reusing the start frame and start mouse position for both. }
+    FMoving:           Boolean;
+    FResizing:         Boolean;
+    FResizeIdx:        LongInt;
+    FResizeKind:       TPgHitKind;
+    FResizeStartFrame: NSRect;
+    FResizeStartMouse: NSPoint;
     function IndexById(id: TPgWindowId): LongInt;
     function Add(const rec: TCocoaWindowRec): LongInt;
     function MakeImage(i: LongInt): NSImage;
     procedure Pump;
     procedure OnResized(aWinId: NSInteger; w, h: LongInt);
+    { chrome interaction, driven by the content view's mouse events. A press on
+      the title drags the window, a press on an edge begins a resize, and the
+      drags track it; each returns True when the chrome consumed the event. }
+    function ChromeMouseDown(aWinId: NSInteger; e: NSEvent; view: NSView): Boolean;
+    function ChromeMouseDragged(aWinId: NSInteger): Boolean;
+    function ChromeMouseUp: Boolean;
     {$ENDIF}
   public
     {** start the shared NSApplication as a background (accessory) app, so no Dock
@@ -126,6 +141,15 @@ type
       no visible window. Returns False on an unknown id or a write failure. }
     function SaveShot(id: TPgWindowId; const path: String): Boolean;
   end;
+
+{$IFDEF DARWIN}
+{** Compute a resized window frame in screen coordinates (origin bottom-left).
+  kind names which edge or corner moves, dx and dy are the mouse delta in screen
+  pixels since the drag began, and minW and minH clamp the result so the fixed
+  edge stays put. Exposed so a test can check the geometry without a live drag. }
+function PgCocoaResize(kind: TPgHitKind; const startFrame: NSRect;
+  dx, dy: Double; minW, minH: LongInt): NSRect;
+{$ENDIF}
 
 implementation
 
@@ -205,16 +229,21 @@ end;
 
 procedure TPgContentView.mouseDown(e: NSEvent);
 begin
+  { the chrome gets first refusal: a title drag or an edge resize is consumed
+    here, so the widget below never sees it. }
+  if (gHost <> nil) and gHost.ChromeMouseDown(winId, e, self) then exit;
   EnqMouse(winId, peMouseDown, e, self, 0);
 end;
 
 procedure TPgContentView.mouseUp(e: NSEvent);
 begin
+  if (gHost <> nil) and gHost.ChromeMouseUp then exit;
   EnqMouse(winId, peMouseUp, e, self, 0);
 end;
 
 procedure TPgContentView.mouseDragged(e: NSEvent);
 begin
+  if (gHost <> nil) and gHost.ChromeMouseDragged(winId) then exit;
   EnqMouse(winId, peMouseMove, e, self, 0);
 end;
 
@@ -595,6 +624,112 @@ begin
   ev.W := w;
   ev.H := h;
   EnqEvent(ev);
+end;
+
+const
+  PgCocoaMinW = 140;   { a borderless window will not resize below this }
+  PgCocoaMinH = 100;
+
+function PgCocoaResize(kind: TPgHitKind; const startFrame: NSRect;
+  dx, dy: Double; minW, minH: LongInt): NSRect;
+var
+  l, r, b, t: Double;
+  moveL, moveR, moveT, moveB: Boolean;
+begin
+  l := startFrame.origin.x;
+  b := startFrame.origin.y;
+  r := l + startFrame.size.width;
+  t := b + startFrame.size.height;
+  { top-left seam terms map to screen edges: the seam's top is the screen top
+    edge (origin.y + height), the seam's bottom is the screen bottom (origin.y). }
+  moveL := kind in [phResizeL, phResizeTL, phResizeBL];
+  moveR := kind in [phResizeR, phResizeTR, phResizeBR];
+  moveT := kind in [phResizeT, phResizeTL, phResizeTR];
+  moveB := kind in [phResizeB, phResizeBL, phResizeBR];
+  if moveL then l := l + dx;
+  if moveR then r := r + dx;
+  if moveT then t := t + dy;
+  if moveB then b := b + dy;
+  if r - l < minW then
+    if moveL then l := r - minW else r := l + minW;
+  if t - b < minH then
+    if moveB then b := t - minH else t := b + minH;
+  PgCocoaResize := NSMakeRect(l, b, r - l, t - b);
+end;
+
+function TCocoaHost.ChromeMouseDown(aWinId: NSInteger; e: NSEvent;
+  view: NSView): Boolean;
+var
+  i: LongInt;
+  lp: NSPoint;
+  h: Double;
+  hk: TPgHitKind;
+begin
+  Result := False;
+  i := IndexById(TPgWindowId(aWinId));
+  if i < 0 then exit;
+  if not Assigned(FWindows[i].HitProc) then exit;
+  lp := view.convertPoint_fromView(e.locationInWindow, nil);
+  h := view.bounds.size.height;
+  hk := FWindows[i].HitProc(Round(lp.x), Round(h - lp.y),
+    FWindows[i].W, FWindows[i].H, FWindows[i].HitUser);
+  case hk of
+    phDrag, phResizeL, phResizeR, phResizeT, phResizeB,
+    phResizeTL, phResizeTR, phResizeBL, phResizeBR:
+      begin
+        { AppKit gives the content view implicit capture of the drag, so the
+          move or resize tracks through the later mouse-dragged events without a
+          nested loop, which lets the app keep repainting during a resize. }
+        FMoving := hk = phDrag;
+        FResizing := hk <> phDrag;
+        FResizeIdx := i;
+        FResizeKind := hk;
+        FResizeStartFrame := FWindows[i].Win.frame;
+        FResizeStartMouse := NSEvent.mouseLocation;
+        Result := True;
+      end;
+  end;
+end;
+
+function TCocoaHost.ChromeMouseDragged(aWinId: NSInteger): Boolean;
+var
+  cur: NSPoint;
+  nf: NSRect;
+begin
+  Result := False;
+  if not (FMoving or FResizing) then exit;
+  if (FResizeIdx < 0) or (FResizeIdx > High(FWindows)) or
+     (not FWindows[FResizeIdx].InUse) then begin
+    FMoving := False;
+    FResizing := False;
+    exit;
+  end;
+  cur := NSEvent.mouseLocation;
+  if FMoving then begin
+    { move only: the size and so the content and canvas do not change. }
+    nf := NSMakeRect(
+      FResizeStartFrame.origin.x + (cur.x - FResizeStartMouse.x),
+      FResizeStartFrame.origin.y + (cur.y - FResizeStartMouse.y),
+      FResizeStartFrame.size.width, FResizeStartFrame.size.height);
+    FWindows[FResizeIdx].Win.setFrame_display(nf, True);
+    Result := True;
+    exit;
+  end;
+  nf := PgCocoaResize(FResizeKind, FResizeStartFrame,
+    cur.x - FResizeStartMouse.x, cur.y - FResizeStartMouse.y,
+    PgCocoaMinW, PgCocoaMinH);
+  FWindows[FResizeIdx].Win.setFrame_display(nf, True);
+  { the app repaints when it reads the resize event the next poll returns. }
+  OnResized(NSInteger(FWindows[FResizeIdx].Id),
+    Round(nf.size.width), Round(nf.size.height));
+  Result := True;
+end;
+
+function TCocoaHost.ChromeMouseUp: Boolean;
+begin
+  Result := FMoving or FResizing;
+  FMoving := False;
+  FResizing := False;
 end;
 
 procedure TCocoaHost.SetWindowPosition(id: TPgWindowId; x, y: LongInt);

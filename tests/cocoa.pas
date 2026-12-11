@@ -23,6 +23,41 @@ const
   WinW = 420;
   WinH = 260;
 
+{ The chrome hit test, from the theme geometry: the title bar drags, the edges and
+  corners resize, and the close and zoom boxes stay normal so the widget gets them.
+  A pure function of the point and size. user is the theme. }
+function ChromeHit(x, y, w, h: LongInt; user: Pointer): TPgHitKind;
+var
+  theme: TTheme;
+  wc: TWindowChrome;
+  m: LongInt;
+begin
+  ChromeHit := phNormal;
+  theme := TTheme(user);
+  m := theme.ResizeMargin;
+  if (x < m) and (y < m) then ChromeHit := phResizeTL
+  else if (x >= w - m) and (y < m) then ChromeHit := phResizeTR
+  else if (x < m) and (y >= h - m) then ChromeHit := phResizeBL
+  else if (x >= w - m) and (y >= h - m) then ChromeHit := phResizeBR
+  else if y < m then ChromeHit := phResizeT
+  else if y >= h - m then ChromeHit := phResizeB
+  else if x < m then ChromeHit := phResizeL
+  else if x >= w - m then ChromeHit := phResizeR
+  else begin
+    FillChar(wc, SizeOf(wc), 0);
+    wc.W := w;
+    wc.H := h;
+    wc.Flags := [wfClose, wfZoom, wfGrow, wfDrag];
+    wc.Active := True;
+    if y < theme.TitleBarHeight then
+      if PtInRect(theme.CloseBoxRect(wc), Pt(x, y)) or
+         PtInRect(theme.ZoomBoxRect(wc), Pt(x, y)) then
+        ChromeHit := phNormal
+      else
+        ChromeHit := phDrag;
+  end;
+end;
+
 procedure Redraw(host: TCocoaHost; theme: TTheme; id: TPgWindowId);
 var
   cv: TCanvas;
@@ -109,6 +144,36 @@ begin
   v.release;
   WriteLn('input translation ok');
 end;
+
+{ M25.3: the resize math is deterministic and checked here; the live drag and
+  resize need a real pointer (the Arc 21 limit), so they are not driven headless.
+  SetWindowSize/GetWindowSize and the canvas resize are observable and checked. }
+procedure CheckChrome(host: TCocoaHost; id: TPgWindowId);
+var
+  w, h: LongInt;
+  mem: TMemCanvas;
+  f: NSRect;
+begin
+  host.SetWindowSize(id, 500, 300);
+  host.GetWindowSize(id, w, h);
+  if (w <> 500) or (h <> 300) then InputFail('SetWindowSize/GetWindowSize');
+  mem := TMemCanvas(host.CanvasOf(id));
+  if (mem.Width <> 500) or (mem.Height <> 300) then InputFail('canvas not resized');
+
+  { right edge: width grows by dx, origin and height unchanged }
+  f := PgCocoaResize(phResizeR, NSMakeRect(100, 100, 400, 260), 30, 0, 120, 80);
+  if (Round(f.size.width) <> 430) or (Round(f.size.height) <> 260) or
+     (Round(f.origin.x) <> 100) then InputFail('resize right edge');
+  { top edge: height grows (screen y up), origin unchanged }
+  f := PgCocoaResize(phResizeT, NSMakeRect(100, 100, 400, 260), 0, 40, 120, 80);
+  if (Round(f.size.height) <> 300) or (Round(f.origin.y) <> 100) then
+    InputFail('resize top edge');
+  { bottom-left shrunk past the minimum: the right edge stays, width clamps }
+  f := PgCocoaResize(phResizeBL, NSMakeRect(100, 100, 400, 260), 350, 0, 120, 80);
+  if (Round(f.size.width) <> 120) or (Round(f.origin.x) <> 380) then
+    InputFail('resize min-width clamp');
+  WriteLn('chrome ok');
+end;
 {$ENDIF}
 
 var
@@ -141,6 +206,7 @@ begin
     host.Free;
     Halt(2);
   end;
+  host.SetHitTest(id, @ChromeHit, theme);
 
   Redraw(host, theme, id);
 
@@ -168,15 +234,22 @@ begin
       host.Free;
       Halt(1);
     end;
+    { chrome checks resize the window, so run them after the shot is captured. }
+    {$IFDEF DARWIN}
+    CheckChrome(host, id);
+    {$ENDIF}
     theme.Free;
     host.Free;
     WriteLn('ok');
     Halt(0);
   end;
 
-  { interactive stub until M25.2 brings event translation: hold the window up
-    briefly so a person can see it, then exit. }
-  WriteLn('window open (M25.1 has no input yet); holding briefly.');
+  {$IFDEF DARWIN}
+  CheckChrome(host, id);
+  {$ENDIF}
+  { the window is live with input and client-side chrome now; hold it briefly so a
+    person running it by hand can drag and resize, then exit. }
+  WriteLn('window open; drag the title bar or an edge. Holding briefly.');
   theme.Free;
   host.Free;
   WriteLn('ok');

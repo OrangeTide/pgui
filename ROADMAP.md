@@ -686,10 +686,15 @@ in `DESIGN.md` for why the native push model is left on the shelf.
   3.2.2 codegen bug (internal error 2009092303) forbids a same-unit objcclass as a
   record field assigned into a dynamic array, so the window record holds the view
   and delegate as their framework base types and casts back.
-- M25.3 Borderless chrome. The chrome hit test drives drag-move
-  (`performWindowDragWithEvent:`) and a manual edge and corner resize with the
-  min-size clamp, plus `SetTitle`, `GetWindowSize`, `SetWindowSize`,
-  `SetWindowPosition`. This is the fiddly, highest-risk piece.
+- M25.3 Borderless chrome. Done. The content view consults the chrome hit test on
+  a press: a title hit begins a drag-move, an edge or corner hit begins a resize,
+  and the later mouse-dragged events track it through AppKit's implicit capture, so
+  no nested loop blocks the app and a resize repaints live. Both are manual frame
+  math (`performWindowDragWithEvent:` is not in the FPC binding), with a min-size
+  clamp that keeps the fixed edge put. `SetTitle`, `GetWindowSize`, `SetWindowSize`,
+  and `SetWindowPosition` are in. The resize geometry is a pure function
+  (`PgCocoaResize`) the test checks with known deltas and the clamp; the live drag
+  and resize need a real pointer, so they are not driven headless.
 - M25.4 Platform fit. The system menu bar through `pgmenumac` (top mode), and the
   clipboard through `NSPasteboard`. Run the GUI suite against the Cocoa host.
 - M25.5 HiDPI (later, ideally cross-backend). Render the buffer at the backing
