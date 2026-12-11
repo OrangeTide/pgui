@@ -57,6 +57,10 @@ type
     procedure Blit(i: LongInt);
     function WndMessage(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM;
       out handled: Boolean): LRESULT;
+    { the clipboard, wired into the pgclip hooks. The Win32 clipboard API is
+      synchronous, so these just read and write CF_UNICODETEXT. }
+    function ClipGet: String;
+    procedure ClipSet(const s: String);
     {$ENDIF}
   public
     constructor Create(const fontPath: String; fontSize: LongInt); overload;
@@ -94,7 +98,7 @@ implementation
 {$IFDEF WINDOWS}
 
 uses
-  sysutils, pgfontfind, FPImage, FPWritePNG;
+  sysutils, pgfontfind, pgclip, FPImage, FPWritePNG;
 
 const
   PgWin32Class = 'PGUIWin32Host';
@@ -110,6 +114,17 @@ procedure EnqEvent(const ev: TPgEvent);
 begin
   SetLength(gEvents, Length(gEvents) + 1);
   gEvents[High(gEvents)] := ev;
+end;
+
+function Win32ClipGet: String;
+begin
+  if gWin32Host <> nil then Win32ClipGet := gWin32Host.ClipGet
+  else Win32ClipGet := '';
+end;
+
+procedure Win32ClipSet(const s: String);
+begin
+  if gWin32Host <> nil then gWin32Host.ClipSet(s);
 end;
 
 { Map a Win32 virtual key code to the HID usage code the seam promises, or 0 for a
@@ -192,6 +207,8 @@ begin
   FInst := GetModuleHandle(nil);
   EnsureClass(FInst);
   gWin32Host := Self;
+  PgClipGetHook := @Win32ClipGet;
+  PgClipSetHook := @Win32ClipSet;
   FFace := TFontFace.CreateFromFile(fontPath, fontSize);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open font: ' + fontPath;
@@ -222,7 +239,11 @@ begin
       FWindows[i].InUse := False;
     end;
   FFace.Free;
-  if gWin32Host = Self then gWin32Host := nil;
+  if gWin32Host = Self then begin
+    gWin32Host := nil;
+    if PgClipGetHook = @Win32ClipGet then PgClipGetHook := nil;
+    if PgClipSetHook = @Win32ClipSet then PgClipSetHook := nil;
+  end;
   inherited Destroy;
 end;
 
@@ -669,6 +690,59 @@ begin
     end;
   finally
     img.Free;
+  end;
+end;
+
+{ ---- clipboard (the Win32 clipboard API) ---- }
+
+procedure TWin32Host.ClipSet(const s: String);
+var
+  u: UnicodeString;
+  hmem: HGLOBAL;
+  dst: PWideChar;
+  bytes: PtrUInt;
+begin
+  u := UTF8Decode(s);
+  if not OpenClipboard(0) then exit;
+  try
+    EmptyClipboard;
+    bytes := (Length(u) + 1) * SizeOf(WideChar);
+    hmem := GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if hmem = 0 then exit;
+    dst := GlobalLock(hmem);
+    if dst <> nil then begin
+      if Length(u) > 0 then Move(u[1], dst^, Length(u) * SizeOf(WideChar));
+      dst[Length(u)] := #0;
+      GlobalUnlock(hmem);
+      { on success the system owns the block; do not free it. }
+      if SetClipboardData(CF_UNICODETEXT, hmem) = 0 then GlobalFree(hmem);
+    end else
+      GlobalFree(hmem);
+  finally
+    CloseClipboard;
+  end;
+end;
+
+function TWin32Host.ClipGet: String;
+var
+  hmem: HGLOBAL;
+  src: PWideChar;
+  u: UnicodeString;
+begin
+  ClipGet := '';
+  if not OpenClipboard(0) then exit;
+  try
+    hmem := GetClipboardData(CF_UNICODETEXT);
+    if hmem <> 0 then begin
+      src := GlobalLock(hmem);
+      if src <> nil then begin
+        u := src;   { a null-terminated UTF-16 string }
+        ClipGet := UTF8Encode(u);
+        GlobalUnlock(hmem);
+      end;
+    end;
+  finally
+    CloseClipboard;
   end;
 end;
 

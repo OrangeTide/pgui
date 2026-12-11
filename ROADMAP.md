@@ -694,10 +694,13 @@ Arc 11 cross-build so it needs no Windows host.
   test checks the `WM_NCHITTEST` mapping (a title point to `HTCAPTION`, a corner to
   `HTBOTTOMRIGHT`, content to `HTCLIENT`), the clamp, and that the window is
   frameless.
-- W4 Platform fit. The clipboard through the Win32 clipboard API
-  (`OpenClipboard`/`SetClipboardData`/`GetClipboardData` with `CF_UNICODETEXT`),
-  wired into the `pgclip` hooks, and the shell (`TApp`) run over the Win32 host
-  (a `win32app` test under Wine).
+- W4 Platform fit. Done. The clipboard is wired to the `pgclip` hooks through the
+  Win32 clipboard API: `ClipSet` opens the clipboard, writes a `CF_UNICODETEXT`
+  global (UTF-8 converted to UTF-16), and hands it to `SetClipboardData`; `ClipGet`
+  reads the `CF_UNICODETEXT` global back and returns UTF-8. The synchronous API
+  needs none of the X11 selection dance. The new `win32app` test runs the whole
+  shell over the Win32 host (`TApp`, widgets, a frame-mode menu, the clipboard) and
+  checks the round-trip, under Wine.
 - W5 HiDPI. Deferred, the same cross-backend change the Cocoa and X11 hosts defer
   (see the Drawing Model section in `DESIGN.md`); 1x for now.
 - W6 Build and tests. The `pghostwin32` unit cross-built to Win64, a Windows-only
