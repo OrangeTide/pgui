@@ -82,6 +82,11 @@ tagged, these entries move under it with the date.
   menu lives in the real system bar instead of PGUI's drawn strip, with selections
   delivered to the usual `OnCommand` and `TApp.NativeMenuBar` reporting the OS owns
   the bar. Other platforms link an empty stub.
+- `TApp.DefaultMenu`: a fallback menu bar every window inherits until it sets its
+  own, so a new window is never menu-less. It works in both menu modes and shows
+  through the macOS system bar, which keeps a multi-window app's menu from
+  emptying when a menu-less window becomes active. The app owns the commands,
+  delivered to whichever window is active.
 - Windows filesystem support, so the Finder and file dialog work on Windows: `pgfs`
   gained a computer root that lists the drive letters, a `ChildPath` that joins with
   the native separator and turns a drive `C:` into the root `C:\`, an `Up` from a

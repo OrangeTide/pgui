@@ -623,9 +623,13 @@ Shell:
   reserves a strip below the title bar (`TWindow.MenuInset`), draws the bar there,
   and routes the window's mouse events to it first. In `top` mode one shared strip
   window follows the active window, grows for a dropped panel, and routes its own
-  events. Either way a chosen command goes to the window's `OnCommand`. `pgapp`
-  names only the abstract `TWindowHost`, so the same shell drives the multi-window
-  and embedded backends.
+  events. Either way a chosen command goes to the window's `OnCommand`. A window
+  with no bar of its own falls back to `DefaultMenu`, one bar the app sets that
+  every menu-less window inherits, so a new window is never menu-less; this
+  matters most in `top` mode, where the one bar follows the active window and
+  would otherwise empty when a menu-less window gains focus. `pgapp` names only
+  the abstract `TWindowHost`, so the same shell drives the multi-window and
+  embedded backends.
 
 Canvas text layer (backend-neutral):
 

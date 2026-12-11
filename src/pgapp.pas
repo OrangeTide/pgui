@@ -63,6 +63,7 @@ type
     FRunning: Boolean;
     FIdleMs:  LongInt;
     FMenuMode: TMenuMode;
+    FDefaultMenu: TMenuBar;   { owned; a window with no menu of its own uses it }
     FStripId:  TPgWindowId;   { the shared top strip, or 0; top mode only }
     FStripView: TMenuView;    { owned; follows the active window's bar }
     FStripCap: Boolean;       { a menu gesture is in progress on the strip }
@@ -88,6 +89,9 @@ type
     procedure SyncMenuFocus(aw: TAppWindow; menuActive: Boolean);
     procedure PaintStrip;
     function UseNativeMenu: Boolean;
+    function EffBar(aw: TAppWindow): TMenuBar;
+    procedure ApplyWindowMenu(aw: TAppWindow);
+    procedure SetDefaultMenu(bar: TMenuBar);
   public
     constructor Create(host: TWindowHost; theme: TTheme);
     destructor Destroy; override;
@@ -131,6 +135,12 @@ type
       linked, pgmenumac on macOS), so PGUI draws no strip of its own. An app can
       read it to skip menu UI the system already provides. }
     property NativeMenuBar: Boolean read UseNativeMenu;
+    { A fallback menu bar for every window that has not set its own, so a new
+      window is never menu-less (useful in a multi-window app, where the menu in
+      top mode follows the active window). Set it once; the app owns the commands
+      it carries, delivered to whichever window is active through its OnCommand.
+      TApp owns the bar and frees it. Assign nil to drop it. }
+    property DefaultMenu: TMenuBar read FDefaultMenu write SetDefaultMenu;
     { the top strip's width in pixels; set before the first top-mode SetMenu.
       One window has no screen-width query, so the strip is this wide and pinned
       to the top-left, the single-window stand-in for a full-width bar. }
@@ -318,6 +328,7 @@ begin
   FRunning := False;
   FIdleMs := 16;
   FMenuMode := mmFrame;
+  FDefaultMenu := nil;
   FStripId := 0;
   FStripView := nil;
   FStripCap := False;
@@ -340,6 +351,7 @@ begin
       FWindows[i].Free;
     end;
   FStripView.Free;
+  FDefaultMenu.Free;
   if FStripId <> 0 then FHost.CloseWindow(FStripId);
   inherited Destroy;
 end;
@@ -391,6 +403,8 @@ begin
   FHost.SetHitTest(id, @AppChromeHit, aw);
   SetLength(FWindows, Length(FWindows) + 1);
   FWindows[High(FWindows)] := aw;
+  { a new window with no menu of its own shows the app default, if one is set }
+  if FDefaultMenu <> nil then ApplyWindowMenu(aw);
   NewWindow := aw.FWin;
 end;
 
@@ -404,32 +418,66 @@ begin
   DoClose(FindByWin(w));
 end;
 
-procedure TApp.SetMenu(w: TWindow; bar: TMenuBar);
+{ A window's effective bar: its own, or the app default when it set none. }
+function TApp.EffBar(aw: TAppWindow): TMenuBar;
+begin
+  if (aw <> nil) and (aw.FMenu <> nil) then EffBar := aw.FMenu
+  else EffBar := FDefaultMenu;
+end;
+
+{ Make a window's presentation match its effective bar. In top mode the bar lives
+  in the shared strip or the OS bar, so this just refreshes the active window's
+  strip; in frame mode it builds the window's own bar view and reserves the inset,
+  or clears the inset when there is no bar at all. }
+procedure TApp.ApplyWindowMenu(aw: TAppWindow);
 var
-  aw: TAppWindow;
+  bar: TMenuBar;
   cv: TCanvas;
 begin
-  aw := FindByWin(w);
-  if aw = nil then exit;
-  aw.FMenu.Free;
+  bar := EffBar(aw);
   aw.FView.Free;
   aw.FView := nil;
-  aw.FMenu := bar;
   if FMenuMode = mmTop then begin
-    { the bar lives in the shared strip; the window keeps its full content. }
-    aw.FWin.MenuInset := 0;
+    aw.FWin.MenuInset := 0;        { the bar lives in the strip or the OS bar }
     EnsureStrip;
     { show it now if this is the active window, or if none is active yet. }
     if (FActive = nil) or (FActive = aw) then SetActiveMenu(aw);
-  end else begin
+  end else if bar <> nil then begin
     aw.FView := TMenuView.Create(bar, FTheme);
     aw.FWin.MenuInset := FTheme.MenuBarHeight;   { frame mode: reserve the strip }
     { lay out and measure now, so a hit test works before the first paint }
     aw.FView.SetBounds(aw.FWin.MenuBarRect);
     cv := FHost.CanvasOf(aw.FId);
     if cv <> nil then aw.FView.Measure(cv);
-  end;
+  end else
+    aw.FWin.MenuInset := 0;        { no menu of its own and no default }
   aw.FDirty := True;
+end;
+
+procedure TApp.SetMenu(w: TWindow; bar: TMenuBar);
+var
+  aw: TAppWindow;
+begin
+  aw := FindByWin(w);
+  if aw = nil then exit;
+  aw.FMenu.Free;
+  aw.FMenu := bar;
+  ApplyWindowMenu(aw);
+end;
+
+{ Set the fallback bar every menu-less window shows, and refresh those windows so
+  the change is visible at once. }
+procedure TApp.SetDefaultMenu(bar: TMenuBar);
+var
+  i: LongInt;
+begin
+  if bar = FDefaultMenu then exit;
+  FDefaultMenu.Free;
+  FDefaultMenu := bar;
+  for i := 0 to High(FWindows) do
+    if (FWindows[i] <> nil) and (not FWindows[i].FClosing)
+       and (FWindows[i].FMenu = nil) then
+      ApplyWindowMenu(FWindows[i]);
 end;
 
 procedure TApp.Invalidate(w: TWindow);
@@ -591,24 +639,24 @@ end;
 procedure TApp.SetActiveMenu(aw: TAppWindow);
 var
   cv: TCanvas;
+  bar: TMenuBar;
 begin
   if FMenuMode <> mmTop then exit;
   FActive := aw;
+  bar := EffBar(aw);
   if UseNativeMenu then begin
-    { push the active window's bar into the OS menu bar; no drawn strip. }
-    if (aw <> nil) and (aw.FMenu <> nil) then
-      PgNativeMenuSetHook(aw.FMenu, PgAppName)
-    else
-      PgNativeMenuSetHook(nil, PgAppName);
+    { push the active window's effective bar into the OS menu bar; no drawn strip.
+      A nil bar leaves just the synthesized application menu. }
+    PgNativeMenuSetHook(bar, PgAppName);
     exit;
   end;
   EnsureStrip;
   if FStripId = 0 then exit;
-  if (aw <> nil) and (aw.FMenu <> nil) then begin
+  if bar <> nil then begin
     if FStripView = nil then
-      FStripView := TMenuView.Create(aw.FMenu, FTheme)
+      FStripView := TMenuView.Create(bar, FTheme)
     else
-      FStripView.SetBar(aw.FMenu);
+      FStripView.SetBar(bar);
     FStripView.SetBounds(Rect(0, 0, FStripW, FTheme.MenuBarHeight));
     cv := FHost.CanvasOf(FStripId);
     if cv <> nil then FStripView.Measure(cv);

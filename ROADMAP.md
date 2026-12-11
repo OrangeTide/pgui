@@ -566,6 +566,12 @@ The visible bar cannot be screenshotted (it is outside the window, and a headles
 or background run does not display it), so the tests verify structure and
 dispatch, not the drawn bar.
 
+Running the bar surfaced a shell gap, fixed here: in a multi-window app the one
+top-mode bar follows the active window and emptied when a menu-less window gained
+focus. `TApp.DefaultMenu` is a fallback bar every window inherits until it sets
+its own, across both menu modes, so a new window is never menu-less. Tested in
+`menunative`.
+
 Needs the menu model and the shell (Arc 1) and the macOS SDL3 build (Arc 20).
 Independent of the native backends below.
 

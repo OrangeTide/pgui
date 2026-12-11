@@ -96,6 +96,7 @@ var
   app:   TApp;
   win:   TWindow;
   bar:   TMenuBar;
+  defBar: TMenuBar;
   fileM: TMenu;
 begin
   PgNativeMenuSetHook := @StubSet;
@@ -135,10 +136,50 @@ begin
 
   app.Free;
   theme.Free;
-  { host and cv are owned by app? free what we own }
   host.Free;
   cv.Free;
   bar := nil;   { owned and freed by the app through SetMenu }
+
+  { ---- the default bar reaches a menu-less window in top mode ---- }
+  gInstalledBar := nil;
+  cv := TStubCanvas.Create;
+  host := TEmbeddedHost.Create(cv, 640, 480);
+  theme := TSystem7Theme.Create;
+  app := TApp.Create(host, theme);
+  app.MenuMode := mmTop;
+  defBar := TMenuBar.Create;
+  fileM := defBar.AddMenu('File');
+  fileM.AddItem('New', 1);
+  fileM.AddItem('Close', 2);
+  app.DefaultMenu := defBar;
+  { the first window becomes active at creation, so the default installs now }
+  win := app.NewWindow('Doc 1', [wfClose], 300, 200);
+  Check(gInstalledBar = defBar, 'a menu-less window shows the default in the OS bar');
+  app.Free;
+  theme.Free;
+  host.Free;
+  cv.Free;
+  defBar := nil;   { owned and freed by the app }
+
+  { ---- the default bar reserves a window's menu inset in frame mode ---- }
+  cv := TStubCanvas.Create;
+  host := TEmbeddedHost.Create(cv, 640, 480);
+  theme := TSystem7Theme.Create;
+  app := TApp.Create(host, theme);     { frame mode by default }
+  win := app.NewWindow('A', [wfClose], 300, 200);
+  Check(win.MenuInset = 0, 'a menu-less window reserves no inset without a default');
+  defBar := TMenuBar.Create;
+  defBar.AddMenu('File').AddItem('Close', 2);
+  app.DefaultMenu := defBar;
+  Check(win.MenuInset = theme.MenuBarHeight,
+        'setting the default gives an existing menu-less window a bar');
+  win := app.NewWindow('B', [wfClose], 300, 200);
+  Check(win.MenuInset = theme.MenuBarHeight, 'a new window inherits the default bar');
+  app.Free;
+  theme.Free;
+  host.Free;
+  cv.Free;
+  defBar := nil;
 
   if failures = 0 then WriteLn('all menunative checks passed')
   else WriteLn(failures, ' menunative check(s) failed');
