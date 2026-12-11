@@ -575,7 +575,7 @@ its own, across both menu modes, so a new window is never menu-less. Tested in
 Needs the menu model and the shell (Arc 1) and the macOS SDL3 build (Arc 20).
 Independent of the native backends below.
 
-## Arc 22 - OS-native backends over the software canvas (X11 built; Win32 unscoped)
+## Arc 22 - OS-native backends over the software canvas (X11 built; Win32 started)
 
 OS-native backends beside SDL3, behind the same `TWindowHost` and `TCanvas` seams,
 for apps that want no SDL dependency and for the deepest platform fit. The pixels
@@ -593,9 +593,9 @@ Targets, roughly in order of payoff:
   Arc 25.
 
 Cocoa went first (Arc 25) and is the template. X11 followed and is built (X1
-through X4, with X5 HiDPI deferred by design); Win32 is still unscoped. Each needs
-the widget core and the canvas seam (Arcs 1 through 8) and the software canvas
-(Arc 19); none needs the others.
+through X4, with X5 HiDPI deferred by design); Win32 is now started (W1 done).
+Each needs the widget core and the canvas seam (Arcs 1 through 8) and the software
+canvas (Arc 19); none needs the others.
 
 ### X11 (Xlib) - built (X1-X4, X6; X5 deferred)
 
@@ -653,6 +653,41 @@ Built and tested on Linux under Xvfb, so it needs no new hardware.
   `libX11` and `libfreetype`, no SDL, which is the point of a native backend. The
   `x11` shot-and-input test and the `x11app` shell test are Linux-only (exit 77
   elsewhere) and run under Xvfb in `make check`.
+
+### Win32 (GDI)
+
+A `TWindowHost` over the Win32 API, drawing `pgcanvasmem.TMemCanvas` into a window
+with `StretchDIBits` and no SDL, for a Windows app with no SDL dependency. FreeType
+text through `pgfontnative`, as the SDL Windows build uses. It follows the Cocoa and
+X11 hosts' shape: software pixels, native window and input only (option (a) of the
+drawing model). Cross-built to Win64 with FPC and tested under Wine, reusing the
+Arc 11 cross-build so it needs no Windows host.
+
+- W1 Pixels on screen. Done, as `pghostwin32` and the `win32` shot test. It
+  registers a window class, opens a window, keeps a `TMemCanvas` RGBA buffer per
+  window, and implements `OpenWindow`, `CloseWindow`, `CanvasOf`, and `Present`
+  (`StretchDIBits` of the buffer through a top-down `BITMAPINFO`, no channel swap
+  since the `$AARRGGBB` buffer is BGRA in memory, exactly a 32bpp `BI_RGB` DIB).
+  `SaveShot` writes the buffer to a PNG through `fpwritepng`, so a shot needs no
+  visible window. Cross-built to Win64 and run under Wine; the binary links the OS
+  GDI and FreeType, no SDL. Windows only: off Windows it compiles to a skip stub.
+- W2 Input. Translate the window-procedure messages: `WM_LBUTTONDOWN`/`UP` and the
+  middle and right pairs, `WM_MOUSEMOVE`, `WM_MOUSEWHEEL`, `WM_KEYDOWN`/`UP` (the
+  virtual key codes to the seam's HID scancodes, `WM_CHAR` as `peTextInput`),
+  `WM_SIZE` (resize), `WM_CLOSE` (close), and focus (`WM_SETFOCUS`/`WM_KILLFOCUS`).
+  `PollEvent` pumps the message queue and drains a FIFO the window procedure fills.
+- W3 Borderless chrome. A `WS_POPUP` window with no frame, and drag-move and resize
+  driven from the chrome hit test, either through `WM_NCHITTEST`/`WM_SYSCOMMAND`
+  (`SC_MOVE`/`SC_SIZE`, letting Windows run the loop) or a manual tracking fallback.
+  `SetTitle`, `GetWindowSize`, `SetWindowSize`, `SetWindowPosition`.
+- W4 Platform fit. The clipboard through the Win32 clipboard API
+  (`OpenClipboard`/`SetClipboardData`/`GetClipboardData` with `CF_UNICODETEXT`),
+  wired into the `pgclip` hooks, and the shell (`TApp`) run over the Win32 host
+  (a `win32app` test under Wine).
+- W5 HiDPI. Deferred, the same cross-backend change the Cocoa and X11 hosts defer
+  (see the Drawing Model section in `DESIGN.md`); 1x for now.
+- W6 Build and tests. The `pghostwin32` unit cross-built to Win64, a Windows-only
+  shot test and the shell test run under Wine, all without SDL.
 
 ## Arc 23 - Run a binary from any directory (robust font paths) (planned)
 
