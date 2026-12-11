@@ -38,6 +38,16 @@ project `Makefile` from the repository root.
   the frame to `build/enginedemo.ppm`. Pass `--theme system7` or `--theme winxp`
   to render the embedded GUI under either theme (default system7). See
   [docs/embedding.md](../docs/embedding.md) for the full engine-integration recipe.
+- `gamebars.pas` - write your own widget. It defines `TGameBar`, a HUD life and
+  mana bar declared in the program rather than the library, that subclasses
+  `TWidget` and draws straight to the canvas instead of through the theme: a
+  leaning parallelogram in its own tint, with the fill easing toward the value
+  and a brighter band sweeping across it. A stock `TProgressBar` sits below for
+  contrast. Click Damage, Heal, Spend, or Regen and watch the fill ease to the
+  new level; the window sets `Animated` so it keeps repainting with no events.
+  Pass `--shot` to render one frame (with the motion frozen) to
+  `build/gamebars.bmp`, `--out path` to direct it, `--theme system7|winxp` for the
+  chrome.
 - `vecicons.pas` - the vector icon set (`pgvec`): a labeled catalog of every
   built-in icon, each drawn and named, so one glance shows the whole CC0 set and
   that the strokes stay crisp. It links the icon-art object. Pass `--shot` to render
@@ -63,6 +73,7 @@ make run-counter
 make run-form
 make run-browser
 make run-gallery
+make run-gamebars
 make run-embedded
 make run-inventory
 ```
