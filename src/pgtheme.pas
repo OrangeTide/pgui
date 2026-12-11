@@ -381,27 +381,29 @@ begin
   cv.FillRect(Rect(cx - 6, tb.Top + 3, cx + tw + 6, TitleBarHeight - 4), clWhite);
   cv.DrawText(cx, tb.Top + (TitleBarHeight - cv.TextHeight) div 2, wc.Title, clBlack);
 
-  { close box }
+  { close box: a plain hollow square at the left, the System 7 close control }
   if wfClose in wc.Flags then begin
     cb := CloseBoxRect(wc);
     cv.FillRect(cb, clWhite);
     cv.FrameRect(cb, clBlack);
   end;
 
-  { zoom box, a small square nested in a larger one }
+  { zoom box: a hollow square with a smaller hollow square tucked into its
+    top-left corner, the System 7 zoom (maximize) control }
   if wfZoom in wc.Flags then begin
     zb := ZoomBoxRect(wc);
     cv.FillRect(zb, clWhite);
     cv.FrameRect(zb, clBlack);
-    cv.FrameRect(Rect(zb.Left + 2, zb.Top + 2, zb.Left + 7, zb.Top + 7), clBlack);
+    cv.FrameRect(Rect(zb.Left + 2, zb.Top + 2, zb.Left + 8, zb.Top + 8), clBlack);
   end;
 
-  { iconify box, with a small square low in the box }
+  { iconify box: a hollow square with a low bar, for minimize to the strip.
+    System 7 had no such control; it is here for the embedded window manager. }
   if wfMinimize in wc.Flags then begin
     zb := IconifyBoxRect(wc);
     cv.FillRect(zb, clWhite);
     cv.FrameRect(zb, clBlack);
-    cv.FillRect(Rect(zb.Left + 3, zb.Bottom - 6, zb.Right - 3, zb.Bottom - 3), clBlack);
+    cv.FillRect(Rect(zb.Left + 3, zb.Bottom - 5, zb.Right - 3, zb.Bottom - 3), clBlack);
   end;
 
   { grow box in the bottom-right corner: two overlapping square outlines, the
