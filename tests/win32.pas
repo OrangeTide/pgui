@@ -62,6 +62,56 @@ begin
   LParam2 := LPARAM((y and $FFFF) shl 16) or LPARAM(x and $FFFF);
 end;
 
+{ a chrome hit test for the W3 check: the top strip drags, the bottom-right corner
+  resizes, the rest is normal content. }
+function TestHit(x, y, w, h: LongInt; user: Pointer): TPgHitKind;
+begin
+  if y < 20 then TestHit := phDrag
+  else if (x >= w - 12) and (y >= h - 12) then TestHit := phResizeBR
+  else TestHit := phNormal;
+end;
+
+{** W3: the borderless chrome. The window is a frameless WS_POPUP, and WM_NCHITTEST
+  maps the chrome hit test to the non-client codes so Windows runs its own move and
+  resize loop; a WM_GETMINMAXINFO clamp sets the minimum size. The live loop needs a
+  real pointer, so what is checked headlessly is the NCHITTEST mapping, the clamp,
+  and that the window is frameless. }
+procedure CheckChrome(host: TWin32Host; id: TPgWindowId);
+var
+  h: HWND;
+  wr: TRect;
+  mmi: MINMAXINFO;
+  style: LONG_PTR;
+
+  function NcHit(cx, cy: LongInt): LRESULT;
+  begin
+    GetWindowRect(h, @wr);
+    NcHit := SendMessage(h, WM_NCHITTEST, 0, LParam2(wr.Left + cx, wr.Top + cy));
+  end;
+
+begin
+  h := host.NativeWindow(id);
+  if h = 0 then Fail('no native window handle');
+  host.SetHitTest(id, @TestHit, nil);
+
+  if NcHit(WinW div 2, 5) <> HTCAPTION then Fail('title did not map to HTCAPTION');
+  if NcHit(WinW - 6, WinH - 6) <> HTBOTTOMRIGHT then
+    Fail('corner did not map to HTBOTTOMRIGHT');
+  if NcHit(WinW div 2, WinH div 2) <> HTCLIENT then
+    Fail('content did not map to HTCLIENT');
+
+  FillChar(mmi, SizeOf(mmi), 0);
+  SendMessage(h, WM_GETMINMAXINFO, 0, LPARAM(@mmi));
+  if (mmi.ptMinTrackSize.x <> 140) or (mmi.ptMinTrackSize.y <> 100) then
+    Fail('the min-size clamp was not applied');
+
+  style := GetWindowLongPtr(h, GWL_STYLE);
+  if (style and WS_POPUP) = 0 then Fail('the window is not WS_POPUP');
+  if (style and WS_CAPTION) = WS_CAPTION then Fail('the window has a caption');
+
+  WriteLn('chrome ok (W3: NCHITTEST map, min clamp, borderless)');
+end;
+
 {** W2: post window messages to the real window, then drain PollEvent and check
   each translates. The messages run through the host's window procedure, so this
   exercises the true input path. }
@@ -178,9 +228,11 @@ begin
     WriteLn('wrote build/win/win32.png');
   end;
 
-  { W2: drive synthetic input through the window procedure and check the
-    translation. This resizes the window, so it runs after the shot is saved. }
+  { W2 and W3: drive synthetic input and chrome through the window procedure and
+    check the translation. CheckInput resizes the window, so it runs last (after
+    the shot and after the chrome check, which wants the original size). }
   {$IFDEF WINDOWS}
+  CheckChrome(host, id);
   CheckInput(host, id);
   {$ENDIF}
 

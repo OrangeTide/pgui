@@ -98,6 +98,8 @@ uses
 
 const
   PgWin32Class = 'PGUIWin32Host';
+  PgWin32MinW  = 140;   { a borderless window will not resize below this }
+  PgWin32MinH  = 100;
 
 var
   gClassReg: Boolean = False;   { the window class is registered once per process }
@@ -126,6 +128,27 @@ begin
     VK_UP:     MapWin32Key := PgKeyUp;
   else
     MapWin32Key := 0;
+  end;
+end;
+
+{ Map a chrome hit-test result to the Win32 non-client hit code, so WM_NCHITTEST
+  tells Windows a drag area is the caption and an edge is a resize border; Windows
+  then runs its own move or resize loop. phNormal and anything else stay HTCLIENT,
+  where normal mouse messages flow to the app. }
+function HitToHt(hk: TPgHitKind): LRESULT;
+begin
+  case hk of
+    phDrag:      HitToHt := HTCAPTION;
+    phResizeL:   HitToHt := HTLEFT;
+    phResizeR:   HitToHt := HTRIGHT;
+    phResizeT:   HitToHt := HTTOP;
+    phResizeB:   HitToHt := HTBOTTOM;
+    phResizeTL:  HitToHt := HTTOPLEFT;
+    phResizeTR:  HitToHt := HTTOPRIGHT;
+    phResizeBL:  HitToHt := HTBOTTOMLEFT;
+    phResizeBR:  HitToHt := HTBOTTOMRIGHT;
+  else
+    HitToHt := HTCLIENT;
   end;
 end;
 
@@ -270,21 +293,17 @@ end;
 function TWin32Host.OpenWindow(const title: String; w, h: LongInt): TPgWindowId;
 var
   rec: TWin32WindowRec;
-  r: TRect;
-  outW, outH: LongInt;
 begin
   OpenWindow := 0;
   if not FReady then exit;
   FillChar(rec, SizeOf(rec), 0);
 
-  { grow the outer size so the client area is exactly w by h. }
-  r.Left := 0; r.Top := 0; r.Right := w; r.Bottom := h;
-  AdjustWindowRect(@r, WS_OVERLAPPEDWINDOW, False);
-  outW := r.Right - r.Left;
-  outH := r.Bottom - r.Top;
-
-  rec.Hwnd := CreateWindowEx(0, PgWin32Class, PChar(title), WS_OVERLAPPEDWINDOW,
-    CW_USEDEFAULT, CW_USEDEFAULT, outW, outH, 0, 0, FInst, nil);
+  { PGUI draws its own System 7 chrome, so the window is borderless. WS_THICKFRAME
+    keeps Windows' native resize available (driven from the chrome hit test via
+    WM_NCHITTEST), while WM_NCCALCSIZE strips the frame so the client fills the
+    whole window and the canvas maps one-to-one. }
+  rec.Hwnd := CreateWindowEx(0, PgWin32Class, PChar(title),
+    WS_POPUP or WS_THICKFRAME, CW_USEDEFAULT, CW_USEDEFAULT, w, h, 0, 0, FInst, nil);
   if rec.Hwnd = 0 then begin
     FLastError := 'could not create a window';
     exit;
@@ -345,7 +364,6 @@ end;
 procedure TWin32Host.SetWindowSize(id: TPgWindowId; w, h: LongInt);
 var
   i: LongInt;
-  r: TRect;
 begin
   i := IndexById(id);
   if i < 0 then exit;
@@ -355,9 +373,8 @@ begin
   FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h);
   FWindows[i].W := w;
   FWindows[i].H := h;
-  r.Left := 0; r.Top := 0; r.Right := w; r.Bottom := h;
-  AdjustWindowRect(@r, WS_OVERLAPPEDWINDOW, False);
-  SetWindowPos(FWindows[i].Hwnd, 0, 0, 0, r.Right - r.Left, r.Bottom - r.Top,
+  { the client fills the whole borderless window, so the outer size is w by h. }
+  SetWindowPos(FWindows[i].Hwnd, 0, 0, 0, w, h,
     SWP_NOMOVE or SWP_NOZORDER or SWP_NOACTIVATE);
 end;
 
@@ -555,6 +572,37 @@ begin
         else ev.Kind := peWindowBlur;
         ev.Window := id;
         EnqEvent(ev);
+        handled := True;
+      end;
+
+    WM_NCCALCSIZE:
+      if wp <> 0 then begin
+        { claim the whole window as client area, so the borderless window has no
+          frame and the canvas fills it. }
+        WndMessage := 0;
+        handled := True;
+      end;
+
+    WM_NCHITTEST:
+      begin
+        { consult the chrome hit test (the point is in screen coordinates) and map
+          it to the non-client code, so a title drag and an edge resize run through
+          Windows' own loop. }
+        pt.x := SmallInt(Word(lp and $FFFF));
+        pt.y := SmallInt(Word((lp shr 16) and $FFFF));
+        ScreenToClient(hwnd, @pt);
+        if Assigned(FWindows[i].HitProc) then
+          WndMessage := HitToHt(FWindows[i].HitProc(pt.x, pt.y,
+            FWindows[i].W, FWindows[i].H, FWindows[i].HitUser))
+        else
+          WndMessage := HTCLIENT;
+        handled := True;
+      end;
+
+    WM_GETMINMAXINFO:
+      begin
+        PMINMAXINFO(lp)^.ptMinTrackSize.x := PgWin32MinW;
+        PMINMAXINFO(lp)^.ptMinTrackSize.y := PgWin32MinH;
         handled := True;
       end;
   end;

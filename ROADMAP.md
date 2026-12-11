@@ -683,10 +683,17 @@ Arc 11 cross-build so it needs no Windows host.
   validating and blitting), and `WM_SETFOCUS`/`WM_KILLFOCUS` to focus/blur. The
   `win32` test posts each message to the real window with `SendMessage` and asserts
   the translation, so the window procedure runs for real under Wine.
-- W3 Borderless chrome. A `WS_POPUP` window with no frame, and drag-move and resize
-  driven from the chrome hit test, either through `WM_NCHITTEST`/`WM_SYSCOMMAND`
-  (`SC_MOVE`/`SC_SIZE`, letting Windows run the loop) or a manual tracking fallback.
-  `SetTitle`, `GetWindowSize`, `SetWindowSize`, `SetWindowPosition`.
+- W3 Borderless chrome. Done. The window is a frameless `WS_POPUP or WS_THICKFRAME`
+  whose frame is stripped by returning 0 from `WM_NCCALCSIZE`, so the client fills
+  the window and the canvas maps one-to-one, while `WS_THICKFRAME` keeps Windows'
+  native resize available. `WM_NCHITTEST` consults the chrome hit test and maps a
+  drag area to `HTCAPTION` and an edge or corner to the `HT*` codes, so Windows runs
+  its own move and resize loop; `WM_GETMINMAXINFO` sets the min-size clamp
+  (`ptMinTrackSize`). `SetTitle`, `GetWindowSize`, `SetWindowSize`, and
+  `SetWindowPosition` are in. The live loop needs a real pointer, so the `win32`
+  test checks the `WM_NCHITTEST` mapping (a title point to `HTCAPTION`, a corner to
+  `HTBOTTOMRIGHT`, content to `HTCLIENT`), the clamp, and that the window is
+  frameless.
 - W4 Platform fit. The clipboard through the Win32 clipboard API
   (`OpenClipboard`/`SetClipboardData`/`GetClipboardData` with `CF_UNICODETEXT`),
   wired into the `pgclip` hooks, and the shell (`TApp`) run over the Win32 host
