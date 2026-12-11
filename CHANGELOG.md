@@ -87,6 +87,17 @@ tagged, these entries move under it with the date.
   through the macOS system bar, which keeps a multi-window app's menu from
   emptying when a menu-less window becomes active. The app owns the commands,
   delivered to whichever window is active.
+- A macOS-native window backend (`pghostcocoa`), the first OS-native host, over
+  `NSApplication` and `NSWindow` with no SDL: the `cocoa` binary links only
+  `Cocoa.framework` and `libfreetype`. It draws through the software canvas
+  (`TMemCanvas`), presenting each frame as a `CGImage` in an `NSImageView`, which is
+  option (a) of the drawing model (native window and input, not native drawing).
+  Input is translated from the content view and a window delegate into the seam's
+  events; the borderless chrome drags and resizes from the hit test with a
+  min-size clamp; and the clipboard is wired to `NSPasteboard`. A program selects
+  it by linking `pghostcocoa` in place of `pghostsdl`. The `cocoaapp` test runs the
+  whole shell (`TApp`, widgets, the system menu bar, the clipboard) over it. HiDPI
+  is deferred: the backend runs at 1x logical size for now. See `DESIGN.md`.
 - Windows filesystem support, so the Finder and file dialog work on Windows: `pgfs`
   gained a computer root that lists the drive letters, a `ChildPath` that joins with
   the native separator and turns a drive `C:` into the root `C:\`, an `Up` from a

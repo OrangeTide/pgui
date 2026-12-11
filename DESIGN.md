@@ -45,9 +45,10 @@ These are settled. The rest of the document builds on them.
 - **Platforms, first version.** All through the SDL3 backend: Linux/X11 first,
   then Windows, which is tested under Wine so the suite needs no Windows host
   (Arc 11), then macOS, where the SDL3 backend builds natively on Apple Silicon
-  with the whole suite green (FPC and SDL3 from Homebrew). Deeper macOS
-  integration (the system menu bar, an app bundle) and OS-native backends are
-  planned, not done (see Backends and Non-Goals). Wayland is a later stretch
+  with the whole suite green (FPC and SDL3 from Homebrew). The system menu bar is
+  done (a Cocoa bridge), and the macOS-native Cocoa backend (`pghostcocoa`, no
+  SDL) is built; the X11 and Win32 native backends and a macOS app bundle are
+  still planned (see Backends and Non-Goals). Wayland is a later stretch
   goal; on Wayland we run as an X11 client for now, which XWayland still supports
   well.
 - **License.** Multi-licensed: `0BSD OR CC0-1.0 OR Unlicense`. Every source
@@ -110,15 +111,17 @@ on top.
   dependency.
 - **Win32.** `TWindowHost` over the Win32 API, drawing with `TMemCanvas` into a
   DIB and `BitBlt`. GL optional. No extra dependency beyond the OS.
-- **Cocoa (macOS).** `TWindowHost` over `NSApplication` and `NSWindow`, reusing
-  the menu bridge for the system bar. Native window and input only: it draws
-  through the software canvas and does not drive Cocoa's own text or vector
-  drawing. That is option (a) of the drawing model, the settled choice (see the
-  Drawing Model section). Metal is worth investigating only as an accelerated
-  present; the hard part is the borderless window with client-side chrome (drag
-  and a manual resize, since AppKit has no hit-test for resize) and the event
-  translation, not the pixels. Scoped with milestones as ROADMAP Arc 25; it goes
-  first and is the template for X11 and Win32.
+- **Cocoa (macOS).** Built, as `pghostcocoa`: `TWindowHost` over `NSApplication`
+  and `NSWindow` with no SDL, reusing the menu bridge for the system bar. Native
+  window and input only: it draws through the software canvas (`TMemCanvas`),
+  presenting each frame as a `CGImage` in an `NSImageView`, and does not drive
+  Cocoa's own text or vector drawing. That is option (a) of the drawing model, the
+  settled choice (see the Drawing Model section). The borderless window with
+  client-side chrome (drag and a manual resize, since AppKit has no hit-test for
+  resize) and the event translation were the work, not the pixels. The clipboard
+  wires to `NSPasteboard`; HiDPI is deferred (it runs at 1x). Metal stays a later
+  accelerated present, never required. ROADMAP Arc 25; it is the template for X11
+  and Win32.
 
 ### The macOS menu bar
 
