@@ -11,7 +11,7 @@ program layout;
 {$mode objfpc}{$H+}
 
 uses
-  pgcanvas, pgui;
+  pgcanvas, pgtheme, pgui;
 
 type
   { A canvas that draws nothing and reports fixed metrics, so layout is
@@ -265,6 +265,41 @@ begin
   root.Free;
 end;
 
+{ ---- FitContent sizes a window so its content area equals the content's
+       preferred size, so the outer padding is preserved whatever the content ---- }
+procedure TestFitContent;
+var
+  theme: TTheme;
+  win: TWindow;
+  root: TBox;
+  pref: TPoint;
+  cr: TRect;
+begin
+  theme := TSystem7Theme.Create;
+  win := TWindow.Create(theme, 'Fit', [], 100, 100);   { a deliberately wrong size }
+  root := TBox.Create(win.Content, bdColumn);
+  root.AlignFill := True;
+  root.Pad := PgPad;      { 16 }
+  root.Gap := PgGap;      { 12 }
+  Leaf(root, 40, 20);
+  Leaf(root, 60, 30);
+  { preferred: cross max 60, main 20+30+gap 12 = 62, plus pad 16 each side }
+  pref := root.Measure(cv);
+  Check((pref.X = 92) and (pref.Y = 94), 'fit: the root box measures its content plus padding');
+
+  win.FitContent(cv);
+  cr := win.ContentRect;
+  Check((RectW(cr) = pref.X) and (RectH(cr) = pref.Y),
+        'fit: the content area ends up equal to the content preferred size');
+  { the window grew past the wrong 100x100 start to hold the content and chrome }
+  Check(RectH(win.Bounds) > RectH(cr), 'fit: the window is taller than its content by the chrome');
+
+  win.FitContent(cv, 300, 0);
+  Check(RectW(win.Bounds) = 300, 'fit: minWidth floors the window width');
+  win.Free;
+  theme.Free;
+end;
+
 begin
   cv := TStubCanvas.Create;
   TestRow;
@@ -278,6 +313,7 @@ begin
   TestMeasure;
   TestLabelMeasure;
   TestAbsoluteUntouched;
+  TestFitContent;
   cv.Free;
 
   if failures = 0 then

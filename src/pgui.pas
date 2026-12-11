@@ -75,6 +75,17 @@ const
   UIKey9          = 38;
   UIKey0          = 39;
 
+  { Standard layout spacing, so a hand-built window reads the same as the
+    dialogs instead of every caller inventing its own numbers. A window's
+    content is a column box with Pad = PgPad and Gap = PgGap; a button row
+    uses PgButtonGap; closely related rows inside a group use PgGapSmall.
+    Pair these with TWindow.FitContent to size the window to its content, and
+    the outer padding holds for any content. }
+  PgPad       = 16;   { inset from a window or dialog frame to its content }
+  PgGap       = 12;   { gap between stacked content groups }
+  PgGapSmall  = 8;    { tighter gap, between closely related rows }
+  PgButtonGap = 10;   { gap between the buttons in a button row }
+
 type
 
   TWidget = class;
@@ -1206,6 +1217,14 @@ type
       each frame, so a box fills and arranges without the app asking; call it
       directly when a layout must settle before a paint, such as in a test. }
     procedure PerformLayout(cv: TCanvas);
+
+    {** size the window so its content area equals the content's preferred size.
+      It measures the content tree (a padded root box reports its children plus
+      its own padding) and grows or shrinks the window to fit, keeping the chrome
+      inset and any menu inset. So a dialog's outer padding is honoured whatever
+      it holds, instead of the content spilling past a guessed window size. Pass
+      minWidth and minHeight to keep the window at least that big (0 for none). }
+    procedure FitContent(cv: TCanvas; minWidth: LongInt = 0; minHeight: LongInt = 0);
 
     {** the content area, below the title bar and any menu-bar inset. }
     function ContentRect: TRect;
@@ -5185,6 +5204,39 @@ begin
   FContent.Arrange(ContentRect, cv);
 end;
 
+procedure TWindow.FitContent(cv: TCanvas; minWidth: LongInt = 0; minHeight: LongInt = 0);
+var
+  i: LongInt;
+  pref, sz: TPoint;
+  cr: TRect;
+  insetW, insetH, newW, newH: LongInt;
+begin
+  { the content's preferred size: the bounding size of the content container's
+    children. The usual tree is one AlignFill root box, whose Measure already
+    folds in its padding, gaps, and children. }
+  pref := Pt(0, 0);
+  for i := 0 to High(FContent.FChildren) do begin
+    if not FContent.FChildren[i].FVisible then continue;
+    sz := FContent.FChildren[i].Measure(cv);
+    if sz.X > pref.X then pref.X := sz.X;
+    if sz.Y > pref.Y then pref.Y := sz.Y;
+  end;
+
+  { the chrome inset is the window minus its content area (title bar, borders,
+    and any menu inset, since ContentRect already excludes the menu strip). For
+    the shipped themes this inset does not depend on the window size, so measuring
+    it at the current size is sound. }
+  cr := ContentRect;
+  insetW := RectW(FBounds) - RectW(cr);
+  insetH := RectH(FBounds) - RectH(cr);
+
+  newW := pref.X + insetW;
+  newH := pref.Y + insetH;
+  if newW < minWidth then newW := minWidth;
+  if newH < minHeight then newH := minHeight;
+  Resize(newW, newH);
+end;
+
 procedure TWindow.Paint(cv: TCanvas; theme: TTheme);
 var
   cr: TRect;
@@ -5719,16 +5771,12 @@ end;
 
 { ---- TDialog ---- }
 
-const
-  DialogPad = 16;   { inset from the dialog frame to its content }
-  DialogGap = 12;   { gap between the title, content, and button row }
-
 constructor TDialog.Create(ATheme: TTheme; const ATitle: String);
 begin
   inherited Create(ATheme);
   FRoot := TBox.Create(Self, bdColumn);
-  FRoot.Pad := DialogPad;
-  FRoot.Gap := DialogGap;
+  FRoot.Pad := PgPad;         { the standard spacing, shared with hand-built windows }
+  FRoot.Gap := PgGap;
   FRoot.Align := baStretch;
   FDefault := nil;
   FCancel := nil;
@@ -5737,11 +5785,11 @@ begin
     FTitle := TLabel.Create(FRoot, ATitle, 0, 0);
   end;
   FContent := TBox.Create(FRoot, bdColumn);
-  FContent.Gap := 8;
+  FContent.Gap := PgGapSmall;
   FContent.Align := baStretch;
   FContent.Grow := 1;
   FButtons := TBox.Create(FRoot, bdRow);
-  FButtons.Gap := 10;
+  FButtons.Gap := PgButtonGap;
   FButtons.Pack := bpEnd;
 end;
 

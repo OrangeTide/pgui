@@ -152,6 +152,34 @@ MakeButton(row, 'OK', @OnOk);
 Boxes nest: put a row inside a column, a column inside a pane. The `counter` and
 `form` examples are built this way.
 
+### Consistent spacing, and fitting the window to its content
+
+Two rules keep the padding even across windows with different content. First, use
+the standard spacing constants instead of picking numbers per window: `PgPad` (16)
+is the inset from the window frame to its content, `PgGap` (12) is the space
+between stacked groups, `PgGapSmall` (8) is a tighter gap between closely related
+rows, and `PgButtonGap` (10) is the gap between buttons in a row. The dialogs use
+these, so a hand-built window with the same constants matches them.
+
+Second, size the window to its content rather than guessing. If the window is too
+short, a column overflows and the bottom row (often the buttons) spills past the
+edge and loses its padding. `TWindow.FitContent(cv)` measures the content and
+resizes the window so its content area equals the content's preferred size, with
+the outer padding intact. The usual shape:
+
+```pascal
+root := TBox.Create(win.Content, bdColumn);
+root.AlignFill := True;
+root.Pad := PgPad;
+root.Gap := PgGap;
+{ ...add the content... }
+win.FitContent(cv);           { the window now fits, padding and all }
+```
+
+Pass `minWidth` or `minHeight` to keep the window at least that big, for a title
+bar that needs room for its text and boxes. Dialogs and modals already size to
+their content this way; `FitContent` gives a plain window the same behaviour.
+
 A caution on sizing: a box reads each child's `Measure`. A control with text
 (a label, a button) measures itself, but a plain container or a control you built
 with fixed bounds may report a zero preferred size. Call `SetPreferred(w, h)` on

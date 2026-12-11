@@ -222,7 +222,14 @@ Core, no SDL, no OS:
   if it grew, so one `AlignFill` child fills the box and a composite need not also
   set `Grow`. A box marked `AlignFill` pins a layout to the window content area. `TWindow.Paint` runs the
   layout each frame (and `PerformLayout` exposes it for a test), so a box settles
-  without the app asking. This fixes the gap noted in `ROADMAP.md`: unlike the
+  without the app asking. The measure pass also lets a window size itself to its
+  content: `TWindow.FitContent` resizes the window so the content area equals the
+  content's preferred size, so a dialog's outer padding holds whatever it holds,
+  instead of the content spilling past a guessed window size. The dialogs and
+  modals already do this (they measure their root box and centre it); `FitContent`
+  gives a plain window the same. Standard spacing constants (`PgPad`, `PgGap`,
+  `PgGapSmall`, `PgButtonGap`) keep a hand-built window reading like the dialogs
+  rather than each caller inventing its own numbers. This fixes the gap noted in `ROADMAP.md`: unlike the
   study toolkit, the tree has a measure pass, so a content-sized widget such as a
   scroll view can size itself from its children. `TPanel` is a box that draws a
   themed surface, and `TGroupBox` is a box that draws an etched frame with a

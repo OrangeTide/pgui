@@ -264,6 +264,27 @@ A layout container. Lays children along one axis.
 - A child fills with its own `Grow` (a main-axis weight) and `AlignFill` (fill
   both axes).
 
+### Layout spacing and fitting a window
+
+Two rules keep padding consistent across a variety of window content, so a
+hand-built window reads like the dialogs instead of every caller inventing its
+own numbers.
+
+- Standard spacing constants: `PgPad` (16, the inset from a window or dialog
+  frame to its content), `PgGap` (12, between stacked content groups),
+  `PgGapSmall` (8, between closely related rows), `PgButtonGap` (10, between the
+  buttons in a button row). The dialogs use these; use them for a hand-built
+  window too. The usual shape is a column box filling the content with
+  `Pad := PgPad; Gap := PgGap`, and a button row with `Gap := PgButtonGap`.
+- `TWindow.FitContent(cv, minWidth = 0, minHeight = 0)` sizes the window so its
+  content area equals the content's measured preferred size, keeping the chrome
+  and menu inset. So the outer padding holds whatever the content is, instead of
+  it spilling past a guessed window size. Measure with any canvas that reports
+  the right text metrics (the window's own, or a `TMemCanvas` over the same font
+  if you want the window to open already at the fitted size). The dialogs and
+  modals already size to their content this way; `FitContent` gives a plain
+  `TWindow` the same behaviour.
+
 ### Containers and panels
 
 - `TPanel: TBox` - a box that draws a themed background and frame. `Transparent`
@@ -367,6 +388,9 @@ The top-level widget. One maps to one OS window.
   these itself.
 - `Resize(w, h)`, `SetTitle(s)`, `PerformLayout(cv)`, `ContentRect`,
   `MenuBarRect`.
+- `FitContent(cv, minWidth = 0, minHeight = 0)` - size the window to its
+  content's preferred size, keeping the chrome inset, so the outer padding holds.
+  See "Layout spacing and fitting a window" above.
 - `Title`, `Flags`, `Active`, `Focus`, `OnClose`, `OnZoom`, `OnCommand`.
 
 ### Modals and dialogs

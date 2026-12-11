@@ -13,7 +13,8 @@ program winxp;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, SysUtils;
+  sdl3, pgcanvas, pgcanvasmem, pgfont, pgfontfind, pgtheme, pghost, pghostsdl,
+  pgfontnative, pgui, SysUtils;
 
 const
   WinFlags = [wfClose, wfZoom, wfGrow, wfDrag, wfCollapse, wfMinimize];
@@ -68,16 +69,14 @@ var
   sld:  TSlider;
   bOk, bCancel: TButton;
   cvh:  TCanvas;
+  mface: TFontFace;
+  memcv: TMemCanvas;
+  fontPath: String;
 begin
-  host := TSdlHost.Create(15);
-  if not host.Ready then begin WriteLn('host init failed (no display?)'); host.Free; Halt(2); end;
-  id := host.OpenWindow('PGUI XP', 300, 280);
-  if id = 0 then begin WriteLn('open window failed'); host.Free; Halt(2); end;
-  host.SetHitTest(id, @ChromeHit, theme);
   win := TWindow.Create(theme, 'PGUI XP', WinFlags, 300, 280);
 
   root := TBox.Create(win.Content, bdColumn);
-  root.AlignFill := True; root.Pad := 12; root.Gap := 9; root.Align := baStart;
+  root.AlignFill := True; root.Pad := PgPad; root.Gap := PgGap; root.Align := baStart;
 
   cb := TCheckBox.Create(root, theme, 'Enable sound', 0, 0);
   cb.Checked := True;
@@ -98,13 +97,31 @@ begin
   sld.SetPreferred(180, 22);
 
   row := TBox.Create(root, bdRow);
-  row.Gap := 8;
+  row.Gap := PgButtonGap;
   bOk := TButton.Create(row, 'OK', 0, 0, 80, 26);
   bOk.SetPreferred(80, 26); bOk.IsDefault := True;
   bCancel := TButton.Create(row, 'Cancel', 0, 0, 80, 26);
   bCancel.SetPreferred(80, 26);
 
   win.Focus := fld;
+
+  { size the window to its content so the outer padding is honoured whatever the
+    content is, instead of letting it spill past a guessed window size. Measure
+    with a memory canvas over the same font, so the window opens at the fitted
+    size and there is no live resize to settle. Keep the title bar wide enough
+    for the title and its boxes. }
+  fontPath := PgFindFont('');
+  if fontPath = '' then begin WriteLn('no font found'); win.Free; Halt(2); end;
+  mface := TFontFace.CreateFromFile(fontPath, 15);
+  memcv := TMemCanvas.Create(mface, 8, 8);
+  win.FitContent(memcv, 260, 0);
+  memcv.Free; mface.Free;
+
+  host := TSdlHost.Create(15);
+  if not host.Ready then begin WriteLn('host init failed (no display?): ', host.LastError); win.Free; host.Free; Halt(2); end;
+  id := host.OpenWindow('PGUI XP', RectW(win.Bounds), RectH(win.Bounds));
+  if id = 0 then begin WriteLn('open window failed: ', host.LastError); win.Free; host.Free; Halt(2); end;
+  host.SetHitTest(id, @ChromeHit, theme);
 
   cvh := host.CanvasOf(id);
   win.Paint(cvh, theme); host.Present(id);
