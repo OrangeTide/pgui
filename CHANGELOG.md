@@ -74,6 +74,14 @@ tagged, these entries move under it with the date.
   trap. The Makefile detects Darwin: it names the SDL3 library to the linker,
   runs the GUI tests against the window server as a background app in place of
   Xvfb, and builds the C glue for the compiler's own deployment target.
+- A macOS system menu bar, through a Cocoa bridge (`pgmenumac`). SDL3 has no
+  application-menu API, but an SDL3 macOS app is a Cocoa app, so the bridge mirrors
+  a `TMenuBar` into an `NSMenu` with Objective-Pascal and attaches it with
+  `[NSApp setMainMenu:]`. It plugs into `TApp` through two hooks, so `pgapp` stays
+  backend-neutral: a program links `pgmenumac` and runs in top menu mode, and the
+  menu lives in the real system bar instead of PGUI's drawn strip, with selections
+  delivered to the usual `OnCommand` and `TApp.NativeMenuBar` reporting the OS owns
+  the bar. Other platforms link an empty stub.
 - Windows filesystem support, so the Finder and file dialog work on Windows: `pgfs`
   gained a computer root that lists the drive letters, a `ChildPath` that joins with
   the native separator and turns a drive `C:` into the root `C:\`, an `Up` from a

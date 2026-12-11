@@ -26,6 +26,12 @@ interface
 uses
   pgcanvas, pgtheme;
 
+const
+  {** Reserved command id for a Quit chosen from the macOS system application
+    menu, which the Cocoa bridge (pgmenumac) synthesizes. TApp maps it to Quit.
+    An application's own menu commands should not use this value. }
+  PgMenuQuitCommand = Low(LongInt);
+
 type
   {** One row of a menu. A separator is a non-selectable divider; its caption and
     command are ignored. Command is the id delivered when the item is chosen. }

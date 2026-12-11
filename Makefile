@@ -48,9 +48,13 @@ ifeq ($(UNAME_S),Darwin)
   MACOS_MIN  := 11.0
   DARWIN_FPC := -k-lSDL3
   DARWIN_CC  := -mmacosx-version-min=$(MACOS_MIN)
+  # The Cocoa framework, for the macOS system-menu bridge (pgmenumac). Only the
+  # targets that link it pass this; it is empty off macOS.
+  COCOA_FPC  := -k-framework -kCocoa
 else
   DARWIN_FPC :=
   DARWIN_CC  :=
+  COCOA_FPC  :=
 endif
 
 # How the GUI shot tests are launched. On Linux they run under Xvfb on a
@@ -82,8 +86,8 @@ FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
 FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
             -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR) $(DARWIN_FPC)
 
-.PHONY: all check smoke config menumode fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
+.PHONY: all check smoke config menumode macmenu fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -127,7 +131,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas input browse findbar items popup app menuapp examples
+all: version smoke config menumode macmenu fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -169,6 +173,11 @@ config: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 menumode: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/menumode.pas
 
+# The macOS system-menu bridge test. It links the Cocoa framework on Darwin and
+# builds to a runtime skip (exit 77) elsewhere, so it stays in the uniform list.
+macmenu: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) $(COCOA_FPC) tests/macmenu.pas
+
 fontfind: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fontfind.pas
 
@@ -201,6 +210,11 @@ vecicon: $(BUILDDIR)/pgvec_art.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 
 embed: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/embed.pas
+
+# TApp's native menu-bar seam, driven with stub hooks over the embedded host, so
+# it runs on every platform with no display and no Cocoa.
+menunative: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) tests/menunative.pas
 
 fontstb: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fontstb.pas
@@ -305,7 +319,7 @@ app: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/app.pas
 
 menuapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
-	$(FPC) $(FPCFLAGS) tests/menuapp.pas
+	$(FPC) $(FPCFLAGS) $(COCOA_FPC) tests/menuapp.pas
 
 # Hand-run examples. Add a name here and drop examples/<name>.pas in to get it.
 # `make examples` builds them all; `make run-<name>` builds and launches one on
@@ -495,11 +509,12 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas input browse findbar items popup app menuapp examples
+check: version smoke config menumode macmenu fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
 	$(BUILDDIR)/menumode
+	@$(BUILDDIR)/macmenu; s=$$?; if [ $$s -eq 77 ]; then echo "macmenu: skipped (macOS only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(BUILDDIR)/fontfind
 	$(BUILDDIR)/menukbd
 	$(BUILDDIR)/focus
@@ -530,6 +545,7 @@ check: version smoke config menumode fontfind menukbd focus layout scrollbar sli
 	$(BUILDDIR)/fillpoly
 	$(BUILDDIR)/vecicon
 	$(BUILDDIR)/embed
+	$(BUILDDIR)/menunative
 	$(BUILDDIR)/browse
 	@$(BUILDDIR)/fontstb; s=$$?; if [ $$s -eq 77 ]; then echo "fontstb: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@$(BUILDDIR)/memcanvas; s=$$?; if [ $$s -eq 77 ]; then echo "memcanvas: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi

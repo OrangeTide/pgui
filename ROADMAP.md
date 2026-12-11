@@ -532,22 +532,42 @@ build portable to Darwin.
 Independent of the embedded arcs; needs the multi-window backend and the build
 (Arcs 1 through 8), and reuses the cross-build lessons from Arc 11.
 
-## Arc 21 - macOS system menu bar, Cocoa bridge (planned)
+## Arc 21 - macOS system menu bar, Cocoa bridge (done)
 
 A real Apple-style menu bar on the SDL3 backend, without a native backend. SDL3
-has no application-menu API, but an SDL3 macOS app is a Cocoa app, so a bridge can
-drive `NSApp.mainMenu` through the Objective-C runtime.
+has no application-menu API, but an SDL3 macOS app is a Cocoa app, so the bridge
+drives `NSApp.mainMenu` through Cocoa. A program opts in by linking `pgmenumac`
+and running in top menu mode; the widget code and the `TMenuBar` it builds are
+unchanged.
 
-- M21.1 Call the Objective-C runtime from FPC (`objc_msgSend` and the class and
-  selector lookups), enough to build an `NSMenu` tree and attach it.
-- M21.2 Map the `pgmenu` model to `NSMenu` and `NSMenuItem`, including separators,
-  enabled state, and key equivalents.
-- M21.3 Route a menu selection back as the command event the drawn bar would have
-  sent, so `OnCommand` is unchanged. `top` menu-mode on macOS then means the system
-  bar rather than PGUI's own strip.
+- M21.1 (done) Talk to Cocoa from FPC through Objective-Pascal (`{$modeswitch
+  objectivec1}` and the `CocoaAll` unit), not raw `objc_msgSend`. `pgmenumac`
+  builds an `NSMenu` and attaches it with `[NSApp setMainMenu:]`; one hidden
+  `objcclass` target carries the action for every item.
+- M21.2 (done) Map the `pgmenu` model to `NSMenu` and `NSMenuItem`: a submenu per
+  PGUI menu, each item's command as the tag, separators, and a disabled item left
+  without a target so AppKit greys it. A synthesized application menu comes first
+  (the macOS convention) with a Quit item on Cmd-Q. The model carries no
+  accelerators, so there are no other key equivalents to map.
+- M21.3 (done) Route a selection back through the shell. The item action records
+  the command; `TApp` drains it each `Pump` and calls the active window's
+  `OnCommand`, so application code is unchanged. The app menu's Quit reports the
+  reserved `PgMenuQuitCommand`, which `TApp` turns into Quit. In top mode with the
+  hook installed, `TApp` draws no strip of its own and exposes `NativeMenuBar` so
+  an app knows the OS owns the bar.
+
+The bridge plugs into `TApp` through two hooks (`PgNativeMenuSetHook`,
+`PgNativeMenuPollHook`), so `pgapp` stays backend-neutral and Cocoa-free, the same
+seam pattern as the clipboard. Tests: `macmenu` checks the built `NSMenu` and that
+firing an item delivers its command (macOS only; skips elsewhere); `menunative`
+drives the `TApp` integration with stub hooks on every platform; and `menuapp`
+links the bridge, so `make check` on macOS installs the real menu bar end to end.
+The visible bar cannot be screenshotted (it is outside the window, and a headless
+or background run does not display it), so the tests verify structure and
+dispatch, not the drawn bar.
 
 Needs the menu model and the shell (Arc 1) and the macOS SDL3 build (Arc 20).
-Independent of the multi-window backends below.
+Independent of the native backends below.
 
 ## Arc 22 - OS-native backends over the software canvas (planned, not scoped)
 

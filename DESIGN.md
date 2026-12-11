@@ -121,20 +121,22 @@ SDL3 has no application-menu-bar API. It has `SDL_Tray`, a status-bar item with 
 popup, but nothing for the Apple-style top menu, so a real menu bar needs Cocoa.
 
 There are two ways to reach it, and they are independent. A full Cocoa backend
-gives the menu bar along with native windowing. Short of that, an SDL3 macOS app
-is already a Cocoa app, so a bridge can set `NSApp.mainMenu` through the
-Objective-C runtime, which FPC can call: it maps the `pgmenu` model to `NSMenu`
-and routes a menu selection back as a PGUI event. The bridge is the smaller job
-and delivers the menu bar on the backend that already works, so it can come first.
-`top` menu-mode then means the real system bar on macOS rather than PGUI's own
-drawn strip.
+would give the menu bar along with native windowing. Short of that, an SDL3 macOS
+app is already a Cocoa app, so a bridge sets `NSApp.mainMenu` through Cocoa, which
+FPC reaches with Objective-Pascal (`{$modeswitch objectivec1}` and `CocoaAll`): it
+maps the `pgmenu` model to `NSMenu` and routes a selection back as a PGUI command.
+This bridge is built, as `pgmenumac` (Arc 21). It plugs into `TApp` through two
+hooks, so `pgapp` stays Cocoa-free, the same seam pattern as the clipboard: a
+program links `pgmenumac` and runs in top mode, and `top` menu-mode then means the
+real system bar on macOS rather than PGUI's own drawn strip. A full Cocoa backend
+later supersedes it.
 
 ### Sequencing
 
-The menu-bar bridge is the near-term, high-payoff step. The OS-native backends
-are a larger program: start with whichever platform matters most, build it as
-window-and-event glue over `TMemCanvas`, and add a GPU present path only if
-software proves too slow. Under this vocabulary `pgfontnative` is a slight misnomer
+The menu-bar bridge is done. The OS-native backends are the larger program still
+ahead: start with whichever platform matters most, build it as window-and-event
+glue over `TMemCanvas`, and add a GPU present path only if software proves too
+slow. Under this vocabulary `pgfontnative` is a slight misnomer
 (it is the FreeType wiring for the desktop build, not an OS-native thing) and is a
 candidate for a later rename.
 
@@ -504,6 +506,11 @@ Core, no SDL, no OS:
   window hosts it. The `TTheme` menu methods (`DrawMenuBar`, `DrawMenuTitle`,
   `DrawMenuPanel`, `DrawMenuItem`, and the `MenuBarHeight`/`MenuItemHeight`
   metrics) keep the look in the theme.
+- `pgmenumac` -- the macOS system menu bar (Arc 21). On Darwin it mirrors a
+  `TMenuBar` into an `NSMenu` through Cocoa and attaches it with
+  `[NSApp setMainMenu:]`, and registers the `TApp` native-menu hooks so top mode
+  uses the OS bar instead of PGUI's drawn strip. Empty stubs elsewhere, so a
+  program can name it unconditionally.
 - `pgconfig` -- the gitconfig-style settings reader. `TPgConfig` parses
   [section] and [section "subsection"] headers, key = value lines, repeated keys,
   and # or ; comments (whole-line and inline). Section and key names compare

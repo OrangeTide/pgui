@@ -37,7 +37,9 @@ alongside System 7. The code is machine-written and in the public domain (see
   drag-select and inline rename, a Finder-style file window, an open/save file
   dialog, a code editor with syntax highlighting, and a live find bar.
 - A menu bar that runs either below the title bar (frame mode) or as one shared
-  strip at the top (top mode), chosen at startup.
+  strip at the top (top mode), chosen at startup. On macOS, linking `pgmenumac`
+  puts top mode in the real system menu bar through a Cocoa bridge, with no change
+  to the widget code.
 - A renderer-neutral core: widgets draw only through a `TCanvas` and a `TTheme`, so
   the toolkit names no backend. An SDL3 backend ships with it, and a portable
   software canvas renders the same UI into a plain pixel buffer with no SDL at all.
@@ -313,8 +315,9 @@ macOS build is native to Apple Silicon (FPC and SDL3 from Homebrew) and the whol
 suite passes there. The Windows build cross-compiles with FPC and is tested under
 Wine (`make wine-check`), the Finder and file dialog included. The SDL3 backend
 runs in both modes, multi-window and embedded; the text views scroll horizontally;
-and two themes are available. OS-native backends (X11, Win32, Cocoa) are planned
-but not started. The API may still shift.
+and two themes are available. On macOS, top-mode menus can use the real system
+menu bar through a Cocoa bridge (`pgmenumac`). OS-native backends (X11, Win32,
+Cocoa) are planned but not started. The API may still shift.
 
 The current version is 0.1.0 (unreleased; `version.mk` holds the number, and a
 build reports it through `PGUIVersion` in the `pgversion` unit). The

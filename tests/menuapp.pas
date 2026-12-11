@@ -28,7 +28,7 @@ program menuapp;
 
 uses
   pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgmenu, pgapp,
-  sdl3, SysUtils;
+  pgmenumac, sdl3, SysUtils;
 
 const
   cmdNew   = 1;
@@ -143,7 +143,14 @@ begin
     theApp.PaintAll;
     { top mode: capture the shared strip, which shows the window's bar. frame
       mode: capture the window, with the bar below its title. }
-    if topMode then begin
+    if topMode and theApp.NativeMenuBar then begin
+      { the OS menu bar is in use (macOS, pgmenumac linked), so there is no drawn
+        strip to drive or capture: the menu lives in the system bar outside the
+        window. Shoot the document window on its own. }
+      theApp.PaintAll;
+      shotPath := 'build/menuapp-top.bmp';
+      shotId := theApp.HostId(mainWin);
+    end else if topMode then begin
       { focus the document's OK button first (Tab), so the shot can show its ring
         vanish once F10 moves the keyboard focus to the strip, even though the two
         live in different windows. Then F10 focuses the bar and Down drops its

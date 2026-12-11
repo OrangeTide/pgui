@@ -87,6 +87,7 @@ type
     function FrameMenuKey(aw: TAppWindow; scancode: LongInt): Boolean;
     procedure SyncMenuFocus(aw: TAppWindow; menuActive: Boolean);
     procedure PaintStrip;
+    function UseNativeMenu: Boolean;
   public
     constructor Create(host: TWindowHost; theme: TTheme);
     destructor Destroy; override;
@@ -126,6 +127,10 @@ type
     property IdleMs: LongInt read FIdleMs write FIdleMs;
     { where menu bars are drawn; set before the first SetMenu. Default mmFrame. }
     property MenuMode: TMenuMode read FMenuMode write FMenuMode;
+    { True when the menu bar is the OS one (top mode with a native-menu unit
+      linked, pgmenumac on macOS), so PGUI draws no strip of its own. An app can
+      read it to skip menu UI the system already provides. }
+    property NativeMenuBar: Boolean read UseNativeMenu;
     { the top strip's width in pixels; set before the first top-mode SetMenu.
       One window has no screen-width query, so the strip is this wide and pinned
       to the top-left, the single-window stand-in for a full-width bar. }
@@ -147,10 +152,21 @@ function PgAutoMenuMode: TMenuMode;
     app.MenuMode := PgMenuMode(cfg.GetApp(PgAppName, 'menubar', 'auto')); }
 function PgMenuMode(const setting: String): TMenuMode;
 
+var
+  {** Native menu-bar seam. A platform unit (pgmenumac on macOS) sets these so
+    the active window's menu bar goes to the OS menu bar instead of PGUI's own
+    drawn strip. When PgNativeMenuSetHook is assigned and the app is in top mode,
+    TApp installs the native bar on each active-window change and never opens or
+    draws its strip; it drains PgNativeMenuPollHook each frame and delivers the
+    commands to the active window, mapping PgMenuQuitCommand to Quit. Both nil by
+    default, so nothing changes until the platform unit is linked. }
+  PgNativeMenuSetHook: procedure(bar: TMenuBar; const appName: String) = nil;
+  PgNativeMenuPollHook: function(out cmd: LongInt): Boolean = nil;
+
 implementation
 
 uses
-  SysUtils{$IFDEF UNIX}, Unix{$ENDIF};
+  SysUtils, pgconfig{$IFDEF UNIX}, Unix{$ENDIF};
 
 { ---- menu-bar mode resolution ---- }
 
@@ -552,11 +568,19 @@ end;
 
 { ---- the shared top strip ---- }
 
+{ True when the active window's menu belongs in the OS menu bar: top mode with a
+  native-menu hook installed (pgmenumac on macOS). The drawn strip is suppressed
+  then, so FStripId stays 0 and every strip path no-ops. }
+function TApp.UseNativeMenu: Boolean;
+begin
+  UseNativeMenu := (FMenuMode = mmTop) and Assigned(PgNativeMenuSetHook);
+end;
+
 { Open the strip window once, pinned to the top-left and borderless, with no hit
   test so every click reaches the menu view as a plain mouse event. }
 procedure TApp.EnsureStrip;
 begin
-  if (FMenuMode <> mmTop) or (FStripId <> 0) then exit;
+  if (FMenuMode <> mmTop) or (FStripId <> 0) or UseNativeMenu then exit;
   FStripId := FHost.OpenWindow('', FStripW, FTheme.MenuBarHeight);
   if FStripId <> 0 then FHost.SetWindowPosition(FStripId, 0, 0);
 end;
@@ -570,6 +594,14 @@ var
 begin
   if FMenuMode <> mmTop then exit;
   FActive := aw;
+  if UseNativeMenu then begin
+    { push the active window's bar into the OS menu bar; no drawn strip. }
+    if (aw <> nil) and (aw.FMenu <> nil) then
+      PgNativeMenuSetHook(aw.FMenu, PgAppName)
+    else
+      PgNativeMenuSetHook(nil, PgAppName);
+    exit;
+  end;
   EnsureStrip;
   if FStripId = 0 then exit;
   if (aw <> nil) and (aw.FMenu <> nil) then begin
@@ -816,10 +848,18 @@ end;
 
 procedure TApp.Pump;
 var
-  i: LongInt;
+  i, cmd: LongInt;
   e: TPgEvent;
 begin
   while FHost.PollEvent(e) do HandleEvent(e);
+  { a system-menu selection fired during the poll above; deliver it like a strip
+    command, and treat the app menu's Quit as Quit. }
+  if UseNativeMenu and Assigned(PgNativeMenuPollHook) then
+    while PgNativeMenuPollHook(cmd) do
+      if cmd = PgMenuQuitCommand then
+        Quit
+      else if (FActive <> nil) and Assigned(FActive.FWin.OnCommand) then
+        FActive.FWin.OnCommand(FActive.FWin, cmd);
   ReapClosed;
   for i := 0 to High(FWindows) do
     if (FWindows[i] <> nil) and FWindows[i].FDirty then begin
