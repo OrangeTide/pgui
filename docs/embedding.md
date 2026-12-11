@@ -149,12 +149,18 @@ ui.Paint(clDesktop);                { clear, paint windows, draw decorations }
 `Paint` clears the surface to a backdrop first; `PaintOver` leaves it alone, for a
 GUI floating over a scene. `ui.Alive` is false once the last window closes, a
 convenient loop condition. The hosted windows behave like a small desktop on their
-own: drag by the title bar, resize by the grips, raise on a click, collapse or
-iconify from the title boxes, cycle with Ctrl+Tab, and snap to an edge by dragging
-there. All of that is the window manager the embedded host runs; you only feed it
-input and paint.
+own: drag by the title bar, resize by the grips, raise on a click, iconify from
+the title boxes, cycle with Ctrl+Tab, and snap to an edge by dragging there. All
+of that is the window manager the embedded host runs; you only feed it input and
+paint.
 
 ![PGUI rendered into a buffer and composited over a game scene](images/enginedemo.png)
+
+The theme is a drop-in choice. The same demo under the WinXP theme (`enginedemo
+--theme winxp`) proves the embedded path is theme-agnostic: only the theme passed
+to `TEmbeddedUI.Create` changes.
+
+![The same embedded GUI under the WinXP theme](images/enginedemo-winxp.png)
 
 ## A note on the native backend
 
