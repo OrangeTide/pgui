@@ -80,6 +80,13 @@ type
     function  TextHeight: LongInt; override;
     procedure DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
                          ofs, scale: LongInt; ink: TColor); override;
+    {** composite an arbitrary 8-bit coverage mask (w*h bytes, row-major, one
+      byte per pixel) at the top-left (x, y), tinted to ink and honouring ink's
+      alpha. It overrides the base threshold fallback with a true blend, through
+      the same sprite path as a glyph; the vector-icon renderer draws through it
+      to lay down an anti-aliased icon the same way text is drawn. }
+    procedure DrawCoverage(x, y, w, h: LongInt; const cov: array of Byte;
+                           ink: TColor); override;
   end;
 
 implementation
@@ -269,6 +276,22 @@ begin
                   temp.Cov[(row * scale + sy) * sw + (col * scale + sx)] := 255;
           end;
     end;
+  DrawSprite(x, y, @temp, ink);
+  DoFreeGlyph(@temp);
+end;
+
+procedure TFontCanvas.DrawCoverage(x, y, w, h: LongInt; const cov: array of Byte; ink: TColor);
+var
+  temp: TGlyphSprite;
+  n: LongInt;
+begin
+  if (w <= 0) or (h <= 0) then exit;
+  temp.W := w; temp.H := h;
+  temp.Left := 0; temp.Top := 0; temp.Advance := 0;
+  temp.Backend := nil; temp.Loaded := True;
+  n := w * h;
+  SetLength(temp.Cov, n);
+  if n > 0 then Move(cov[0], temp.Cov[0], n);
   DrawSprite(x, y, @temp, ink);
   DoFreeGlyph(@temp);
 end;

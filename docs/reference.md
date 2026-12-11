@@ -79,6 +79,8 @@ parchment background).
 | `TextHeight: LongInt` | the line height |
 | `SetClip(r)` / `ClearClip` | push and pop a clip rectangle |
 | `DrawBitmap(...)` | blit a byte bitmap |
+| `FillPoly(pts, c)` | fill a polygon (even-odd), the default built on `HLine` |
+| `DrawCoverage(x, y, w, h, cov, ink)` | composite an 8-bit coverage mask tinted to ink (anti-aliased on a blending backend; the icons draw through it) |
 
 ## pgfontcanvas and pgcanvasmem
 
@@ -485,8 +487,8 @@ Built-in glyphs and a bitmap glyph builder. The stock glyphs are vector-backed
 ## pgvec
 
 The built-in vector icon set: monochrome stroke art cooked from CC0 SVGs into the
-`.xvh` format and compiled in. Rendered natively through the canvas, so icons stay
-crisp at any size.
+`.xvh` format and compiled in. Rendered natively through the canvas and anti-aliased
+on any backend that can blend, so icons stay crisp and smooth at any size.
 
 - `PgVecCount: LongInt` - how many icons are built in.
 - `PgVecAt(i): PPgVecIcon` - the icon at an index, or `nil`.

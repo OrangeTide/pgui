@@ -42,8 +42,8 @@ alongside System 7. The code is machine-written and in the public domain (see
 - Two themes: the classic System 7 look and a Windows XP (Luna) look, chosen at
   startup from a config key.
 - Native scalable vector icons (`pgvec`): a monochrome stroke format (`.xvh`) cooked
-  from CC0 line art, drawn through the canvas so icons stay crisp at any size. The
-  Finder, icon view, and file dialog draw from a 28-icon CC0 set.
+  from CC0 line art, anti-aliased through the canvas so icons stay crisp at any size.
+  The Finder, icon view, and file dialog draw from a 75-icon CC0 set.
 - Inventory item widgets (slot, grid, action bar) for game-style UIs.
 - A gitconfig-style settings reader, a clipboard seam, and a UI-free filesystem
   model with a provider seam so it is testable with no disk.

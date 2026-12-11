@@ -6,9 +6,11 @@ unit pgvec;
   The cooked .xvh art (see svg2xvh and assets/icons) is compiled into a C table,
   pgvec.o, that this unit binds. An icon is a viewBox, a stroke width, and a list
   of polyline subpaths, all in fixed point (viewBox units times ten). PgDrawIcon
-  scales an icon to a target rect and strokes its polylines through the canvas:
-  each segment becomes a quad of the scaled stroke width, filled with FillPoly, so
-  the icon stays crisp at any size. It is the vector counterpart of pgicons. }
+  scales an icon to a target rect and strokes its polylines into a supersampled
+  coverage mask: each segment is a quad and each joint a square cap. It box-
+  downsamples the mask to 8-bit coverage and blits it through the canvas's
+  DrawCoverage, so the icon is anti-aliased on any backend that can blend and
+  stays crisp at any size. It is the vector counterpart of pgicons. }
 
 {$mode objfpc}{$H+}
 
@@ -55,6 +57,9 @@ implementation
 uses
   Math;
 
+type
+  TPtD = record X, Y: Double; end;
+
 {$L pgvec_art.o}
 
 function pgvec_count: cint; cdecl; external;
@@ -79,43 +84,126 @@ end;
 { ---- the stroke renderer ---- }
 
 procedure PgDrawIcon(cv: TCanvas; icon: PPgVecIcon; const r: TRect; color: TColor);
+const
+  SS = 4;                 { supersample factor }
 var
   scale, halfw: Double;
-  swpx, ox, oy, drawnW, drawnH, s, k, lo, hi: LongInt;
+  ox, oy, drawnW, drawnH: LongInt;
+  bw, bh, hw, hh: LongInt;
+  mask, cov: array of Byte;
 
-  { map an icon point (units x10) to a pixel point }
-  function MapPt(idx: LongInt): TPoint;
+  { an icon point (units x10) in mask subpixels, origin at r's top-left }
+  function HPt(idx: LongInt): TPtD;
   begin
-    MapPt := Pt(ox + Round(icon^.Pts^[idx * 2]     / 10.0 * scale),
-                oy + Round(icon^.Pts^[idx * 2 + 1] / 10.0 * scale));
+    HPt.X := (ox - r.Left + icon^.Pts^[idx * 2]     / 10.0 * scale) * SS;
+    HPt.Y := (oy - r.Top  + icon^.Pts^[idx * 2 + 1] / 10.0 * scale) * SS;
   end;
 
-  { a thick segment A->B as a filled quad, with a square cap over each end }
-  procedure Stroke(const pa, pb: TPoint);
+  { fill a convex polygon into the subpixel mask (even-odd, pixel-center rule) }
+  procedure MaskPoly(const q: array of TPtD);
   var
-    dx, dy, len, nx, ny: Double;
-    q: array[0..3] of TPoint;
+    ymin, ymax, yy, i, j, nc, kk, xi, x0, x1, np: LongInt;
+    xr: array[0..7] of Double;
+    t, yc, tmp: Double;
   begin
-    dx := pb.X - pa.X;
-    dy := pb.Y - pa.Y;
-    len := Sqrt(dx * dx + dy * dy);
-    if len > 0.0001 then begin
-      nx := -dy / len * halfw;
-      ny :=  dx / len * halfw;
-      q[0] := Pt(Round(pa.X + nx), Round(pa.Y + ny));
-      q[1] := Pt(Round(pb.X + nx), Round(pb.Y + ny));
-      q[2] := Pt(Round(pb.X - nx), Round(pb.Y - ny));
-      q[3] := Pt(Round(pa.X - nx), Round(pa.Y - ny));
-      cv.FillPoly(q, color);
+    np := Length(q);
+    if np < 3 then exit;
+    ymin := hh; ymax := -1;
+    for i := 0 to np - 1 do begin
+      if Floor(q[i].Y) < ymin then ymin := Floor(q[i].Y);
+      if Ceil(q[i].Y)  > ymax then ymax := Ceil(q[i].Y);
+    end;
+    if ymin < 0 then ymin := 0;
+    if ymax > hh - 1 then ymax := hh - 1;
+    for yy := ymin to ymax do begin
+      yc := yy + 0.5;
+      nc := 0;
+      for i := 0 to np - 1 do begin
+        j := (i + 1) mod np;
+        if (((q[i].Y <= yc) and (q[j].Y > yc)) or
+            ((q[j].Y <= yc) and (q[i].Y > yc))) and (nc <= High(xr)) then begin
+          t := (yc - q[i].Y) / (q[j].Y - q[i].Y);
+          xr[nc] := q[i].X + t * (q[j].X - q[i].X);
+          Inc(nc);
+        end;
+      end;
+      for i := 0 to nc - 2 do
+        for j := 0 to nc - 2 - i do
+          if xr[j] > xr[j + 1] then begin
+            tmp := xr[j]; xr[j] := xr[j + 1]; xr[j + 1] := tmp;
+          end;
+      kk := 0;
+      while kk + 1 < nc do begin
+        x0 := Ceil(xr[kk] - 0.5);
+        x1 := Ceil(xr[kk + 1] - 0.5) - 1;
+        if x0 < 0 then x0 := 0;
+        if x1 > hw - 1 then x1 := hw - 1;
+        for xi := x0 to x1 do mask[yy * hw + xi] := 1;
+        kk := kk + 2;
+      end;
     end;
   end;
 
-  { a square cap/join dot centered on a vertex, to close the gaps at the joints }
-  procedure Dot(const p: TPoint);
-  var h: LongInt;
+  procedure AAStroke(const a, b: TPtD);
+  var
+    dx, dy, len, nx, ny, hwH: Double;
+    q: array[0..3] of TPtD;
   begin
-    h := swpx div 2;
-    cv.FillRect(Rect(p.X - h, p.Y - h, p.X - h + swpx, p.Y - h + swpx), color);
+    hwH := halfw * SS;
+    dx := b.X - a.X; dy := b.Y - a.Y;
+    len := Sqrt(dx * dx + dy * dy);
+    if len > 0.0001 then begin
+      nx := -dy / len * hwH; ny := dx / len * hwH;
+      q[0].X := a.X + nx; q[0].Y := a.Y + ny;
+      q[1].X := b.X + nx; q[1].Y := b.Y + ny;
+      q[2].X := b.X - nx; q[2].Y := b.Y - ny;
+      q[3].X := a.X - nx; q[3].Y := a.Y - ny;
+      MaskPoly(q);
+    end;
+  end;
+
+  procedure AADot(const p: TPtD);
+  var h: Double; q: array[0..3] of TPtD;
+  begin
+    h := halfw * SS;
+    q[0].X := p.X - h; q[0].Y := p.Y - h;
+    q[1].X := p.X + h; q[1].Y := p.Y - h;
+    q[2].X := p.X + h; q[2].Y := p.Y + h;
+    q[3].X := p.X - h; q[3].Y := p.Y + h;
+    MaskPoly(q);
+  end;
+
+  procedure RenderAA;
+  var tx, ty, sx, sy, acc, ss2, isub, iseg, slo, shi: LongInt;
+  begin
+    bw := RectW(r); bh := RectH(r);
+    if (bw <= 0) or (bh <= 0) then exit;
+    hw := bw * SS; hh := bh * SS;
+    SetLength(mask, hw * hh);
+    if Length(mask) = 0 then exit;
+    FillChar(mask[0], Length(mask), 0);
+    for isub := 0 to icon^.NSub - 1 do begin
+      slo := icon^.Sub^[isub];
+      shi := icon^.Sub^[isub + 1] - 1;
+      for iseg := slo to shi - 1 do begin
+        AAStroke(HPt(iseg), HPt(iseg + 1));
+        AADot(HPt(iseg));
+      end;
+      AADot(HPt(shi));
+      if (icon^.Closed^[isub] <> 0) and (shi > slo) then
+        AAStroke(HPt(shi), HPt(slo));
+    end;
+    SetLength(cov, bw * bh);
+    ss2 := SS * SS;
+    for ty := 0 to bh - 1 do
+      for tx := 0 to bw - 1 do begin
+        acc := 0;
+        for sy := 0 to SS - 1 do
+          for sx := 0 to SS - 1 do
+            if mask[(ty * SS + sy) * hw + (tx * SS + sx)] <> 0 then Inc(acc);
+        cov[ty * bw + tx] := (acc * 255) div ss2;
+      end;
+    cv.DrawCoverage(r.Left, r.Top, bw, bh, cov, color);
   end;
 
 begin
@@ -127,8 +215,6 @@ begin
   if scale <= 0 then exit;
 
   halfw := icon^.SW / 10.0 * scale / 2.0;
-  swpx := Round(icon^.SW / 10.0 * scale);
-  if swpx < 1 then swpx := 1;
   if halfw < 0.5 then halfw := 0.5;
 
   drawnW := Round(icon^.VW / 10.0 * scale);
@@ -136,17 +222,11 @@ begin
   ox := r.Left + (RectW(r) - drawnW) div 2;
   oy := r.Top  + (RectH(r) - drawnH) div 2;
 
-  for s := 0 to icon^.NSub - 1 do begin
-    lo := icon^.Sub^[s];
-    hi := icon^.Sub^[s + 1] - 1;      { last point index of this subpath }
-    for k := lo to hi - 1 do begin
-      Stroke(MapPt(k), MapPt(k + 1));
-      Dot(MapPt(k));
-    end;
-    Dot(MapPt(hi));
-    if (icon^.Closed^[s] <> 0) and (hi > lo) then
-      Stroke(MapPt(hi), MapPt(lo));   { close the loop }
-  end;
+  { rasterize the strokes into a supersampled coverage mask, box-downsample it
+    to 8-bit coverage, and blit it tinted. The canvas's DrawCoverage anti-aliases
+    on any backend that can blend (TFontCanvas); the base falls back to a solid
+    threshold fill. }
+  RenderAA;
 end;
 
 end.

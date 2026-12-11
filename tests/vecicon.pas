@@ -3,8 +3,8 @@ program vecicon;
 
 {** The vector icon runtime (pgvec): the C glue binds, the cooked .xvh data reads
   back with the right shape, and the stroke renderer drives the canvas. A counting
-  stub canvas records how many fills PgDrawIcon emits, so the checks are headless.
-  Exits non-zero on a failure. }
+  stub canvas records the coverage mask PgDrawIcon emits and the base fallback's
+  HLine runs, so the checks are headless. Exits non-zero on a failure. }
 
 {$mode objfpc}{$H+}
 
@@ -17,7 +17,7 @@ type
     procedure DoApplyClip(const r: TRect); override;
     procedure DoDisableClip; override;
   public
-    polys, rects: LongInt;
+    hlines, covers, covSet, covPartial: LongInt;
     procedure FillRect(const r: TRect; c: TColor); override;
     procedure FrameRect(const r: TRect; c: TColor); override;
     procedure HLine(x1, x2, y: LongInt; c: TColor); override;
@@ -27,21 +27,36 @@ type
     function  TextHeight: LongInt; override;
     procedure DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
                          ofs, scale: LongInt; ink: TColor); override;
-    procedure FillPoly(const pts: array of TPoint; c: TColor); override;
+    { record the coverage mask, then let the base threshold fallback run so its
+      HLine runs are counted too }
+    procedure DrawCoverage(x, y, w, h: LongInt; const cov: array of Byte;
+                           ink: TColor); override;
   end;
 
 procedure TCountCanvas.DoApplyClip(const r: TRect); begin end;
 procedure TCountCanvas.DoDisableClip; begin end;
-procedure TCountCanvas.FillRect(const r: TRect; c: TColor); begin Inc(rects); end;
+procedure TCountCanvas.FillRect(const r: TRect; c: TColor); begin end;
 procedure TCountCanvas.FrameRect(const r: TRect; c: TColor); begin end;
-procedure TCountCanvas.HLine(x1, x2, y: LongInt; c: TColor); begin end;
+procedure TCountCanvas.HLine(x1, x2, y: LongInt; c: TColor); begin Inc(hlines); end;
 procedure TCountCanvas.VLine(x, y1, y2: LongInt; c: TColor); begin end;
 procedure TCountCanvas.DrawText(x, y: LongInt; const s: String; c: TColor); begin end;
 function  TCountCanvas.TextWidth(const s: String): LongInt; begin TextWidth := Length(s) * 7; end;
 function  TCountCanvas.TextHeight: LongInt; begin TextHeight := 12; end;
 procedure TCountCanvas.DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
   ofs, scale: LongInt; ink: TColor); begin end;
-procedure TCountCanvas.FillPoly(const pts: array of TPoint; c: TColor); begin Inc(polys); end;
+
+procedure TCountCanvas.DrawCoverage(x, y, w, h: LongInt; const cov: array of Byte;
+  ink: TColor);
+var i, n: LongInt;
+begin
+  Inc(covers);
+  n := w * h;
+  for i := 0 to n - 1 do begin
+    if cov[i] <> 0 then Inc(covSet);
+    if (cov[i] > 0) and (cov[i] < 255) then Inc(covPartial);
+  end;
+  inherited DrawCoverage(x, y, w, h, cov, ink);
+end;
 
 var
   cv: TCountCanvas;
@@ -75,16 +90,18 @@ begin
   missing := PgVecFind('no-such-icon');
   Check(missing = nil, 'an unknown name finds no icon');
 
-  { render folder into a 32x32 box: it strokes segments and caps the vertices }
-  cv.polys := 0; cv.rects := 0;
+  { render folder into a 32x32 box: it emits one anti-aliased coverage mask }
+  cv.hlines := 0; cv.covers := 0; cv.covSet := 0; cv.covPartial := 0;
   PgDrawIcon(cv, folder, Rect(0, 0, 32, 32), clBlack);
-  Check(cv.polys > 0, 'drawing strokes segments through FillPoly');
-  Check(cv.rects > 0, 'drawing caps the joints through FillRect');
+  Check(cv.covers = 1, 'drawing blits one coverage mask');
+  Check(cv.covSet > 0, 'the coverage mask has set pixels');
+  Check(cv.covPartial > 0, 'the mask is anti-aliased: some pixels partly covered');
+  Check(cv.hlines > 0, 'the base fallback fills the solid runs through HLine');
 
   { a nil icon draws nothing and does not crash }
-  cv.polys := 0; cv.rects := 0;
+  cv.hlines := 0; cv.covers := 0;
   PgDrawIcon(cv, nil, Rect(0, 0, 32, 32), clBlack);
-  Check((cv.polys = 0) and (cv.rects = 0), 'a nil icon draws nothing');
+  Check((cv.covers = 0) and (cv.hlines = 0), 'a nil icon draws nothing');
 
   cv.Free;
 

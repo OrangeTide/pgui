@@ -433,9 +433,12 @@ Core, no SDL, no OS:
   host tool `svg2xvh` (which parses SVG with vendored `nanosvg`). The cooked headers
   compile into one object through a C glue file, the same pattern as the font glue.
   `PgDrawIcon` renders an icon by flattening each stroke to quads of the scaled
-  width and filling them through the canvas `FillPoly` primitive, so an icon is
-  crisp at any size. The icon set and the format are the subject of Arc 18; see
-  `ROADMAP.md`.
+  width into a supersampled coverage mask, then box-downsampling it to 8-bit
+  coverage and blitting it through the canvas `DrawCoverage` primitive. A backend
+  that can blend (any `TFontCanvas`) anti-aliases the icon the same way it draws a
+  glyph; the base canvas falls back to a solid threshold fill. So an icon is crisp
+  and smooth at any size. The icon set and the format are the subject of Arc 18;
+  see `ROADMAP.md`.
 - `pgbrowse` -- the abstract browse model, so the Finder is not welded to files.
   `TBrowseModel` is a navigable collection: an item has a display name, a container
   flag (enter) or leaf (open), and an icon glyph, and the model navigates by

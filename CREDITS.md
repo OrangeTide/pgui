@@ -13,10 +13,18 @@ are kept in `assets/icons/svg/`.
 
 - CC0 line icons from cc0-icons.jonh.eu, by Jon Howell, collected in the
   "orangetide" desktop web project (`REF/orangetide.neocities.org/icons/`). Public
-  domain (CC0). The full 28-icon set is cooked in: apps, archive, bookmark,
-  calendar, clock, cloud, command-line, computer, disk, document-edit, download,
-  file-archive, file-program, file-text, file, folder, globe, home, key, link,
-  lock, mail, menu, settings, terminal, trash, upload, user.
+  domain (CC0). The full 75-icon set is cooked in:
+  align-center, align-left, align-right, apps, archive, bolt, bookmark,
+  calendar, clipboard-alert, clipboard-copy, clock, cloud, code,
+  command-line, computer, content, dialog, disk, document-edit, download,
+  eye, file, file-archive, file-copy, file-key, file-lock, file-program,
+  file-search, file-text, filter-asc, filter-desc, flag, folder,
+  forbidden, globe, heart, home, inbox, key, link, location-pin, lock,
+  lock-open, login, logout, magnifier, magnifier-zoom-minus,
+  magnifier-zoom-plus, mail, map, menu, message-check, message-info,
+  monitor, moon, new-tab, notification, pen, pen-writing, pin-goal, reply,
+  send, server, settings, share, shield, shield-x, sun, tag, terminal,
+  translate, trash, upload, user, user-circle.
 
 Game-specific icons (keyboard, mouse, gamepad, trophy, map, inventory, and the
 like) are not yet in the set. The intended gap-fillers are the SVG Repo

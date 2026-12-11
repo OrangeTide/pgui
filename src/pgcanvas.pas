@@ -66,6 +66,13 @@ type
       override it for speed. This is the vector-icon drawing primitive: a stroke is
       a run of filled quads. }
     procedure FillPoly(const pts: array of TPoint; c: TColor); virtual;
+    {** composite an 8-bit coverage mask (w*h bytes, row-major, one byte per
+      pixel) at the top-left (x, y), tinting it to ink. This is how the vector
+      icons draw anti-aliased. The default has no per-pixel blend to work with,
+      so it thresholds the coverage and fills the solid runs through HLine; a
+      backend that can blend (TFontCanvas) overrides it for true anti-aliasing. }
+    procedure DrawCoverage(x, y, w, h: LongInt; const cov: array of Byte;
+                           ink: TColor); virtual;
   end;
 
 { ---- geometry helpers ---- }
@@ -204,6 +211,26 @@ begin
     while k + 1 < cnt do begin
       if xs[k + 1] > xs[k] then HLine(xs[k], xs[k + 1] - 1, y, c);
       k := k + 2;
+    end;
+  end;
+end;
+
+procedure TCanvas.DrawCoverage(x, y, w, h: LongInt; const cov: array of Byte;
+  ink: TColor);
+var
+  row, col, runStart: LongInt;
+begin
+  if (w <= 0) or (h <= 0) then exit;
+  { no blend available here: threshold at half coverage and fill the solid runs }
+  for row := 0 to h - 1 do begin
+    runStart := -1;
+    for col := 0 to w do begin
+      if (col < w) and (cov[row * w + col] >= 128) then begin
+        if runStart < 0 then runStart := col;
+      end else if runStart >= 0 then begin
+        HLine(x + runStart, x + col - 1, y + row, ink);
+        runStart := -1;
+      end;
     end;
   end;
 end;

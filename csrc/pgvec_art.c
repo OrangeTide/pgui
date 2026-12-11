@@ -16,67 +16,161 @@ static int name_eq(const char *a, const char *b)
     return *a == *b;
 }
 
+#include "align_center.xvh"
+#include "align_left.xvh"
+#include "align_right.xvh"
 #include "apps.xvh"
 #include "archive.xvh"
+#include "bolt.xvh"
 #include "bookmark.xvh"
 #include "calendar.xvh"
+#include "clipboard_alert.xvh"
+#include "clipboard_copy.xvh"
 #include "clock.xvh"
 #include "cloud.xvh"
+#include "code.xvh"
 #include "command_line.xvh"
 #include "computer.xvh"
+#include "content.xvh"
+#include "dialog.xvh"
 #include "disk.xvh"
 #include "document_edit.xvh"
 #include "download.xvh"
-#include "file_archive.xvh"
-#include "file_program.xvh"
-#include "file_text.xvh"
+#include "eye.xvh"
 #include "file.xvh"
+#include "file_archive.xvh"
+#include "file_copy.xvh"
+#include "file_key.xvh"
+#include "file_lock.xvh"
+#include "file_program.xvh"
+#include "file_search.xvh"
+#include "file_text.xvh"
+#include "filter_asc.xvh"
+#include "filter_desc.xvh"
+#include "flag.xvh"
 #include "folder.xvh"
+#include "forbidden.xvh"
 #include "globe.xvh"
+#include "heart.xvh"
 #include "home.xvh"
+#include "inbox.xvh"
 #include "key.xvh"
 #include "link.xvh"
+#include "location_pin.xvh"
 #include "lock.xvh"
+#include "lock_open.xvh"
+#include "login.xvh"
+#include "logout.xvh"
+#include "magnifier.xvh"
+#include "magnifier_zoom_minus.xvh"
+#include "magnifier_zoom_plus.xvh"
 #include "mail.xvh"
+#include "map.xvh"
 #include "menu.xvh"
+#include "message_check.xvh"
+#include "message_info.xvh"
+#include "monitor.xvh"
+#include "moon.xvh"
+#include "new_tab.xvh"
+#include "notification.xvh"
+#include "pen.xvh"
+#include "pen_writing.xvh"
+#include "pin_goal.xvh"
+#include "reply.xvh"
+#include "send.xvh"
+#include "server.xvh"
 #include "settings.xvh"
+#include "share.xvh"
+#include "shield.xvh"
+#include "shield_x.xvh"
+#include "sun.xvh"
+#include "tag.xvh"
 #include "terminal.xvh"
+#include "translate.xvh"
 #include "trash.xvh"
 #include "upload.xvh"
 #include "user.xvh"
+#include "user_circle.xvh"
 
 #define ICON(nm, id) \
     { nm, id##_pts, id##_sub, id##_closed, id##_nsub, id##_vw, id##_vh, id##_sw }
 
 static const pgvec_icon ICONS[] = {
-    ICON("apps",          apps),
-    ICON("archive",       archive),
-    ICON("bookmark",      bookmark),
-    ICON("calendar",      calendar),
-    ICON("clock",         clock),
-    ICON("cloud",         cloud),
-    ICON("command-line",  command_line),
-    ICON("computer",      computer),
-    ICON("disk",          disk),
-    ICON("document-edit", document_edit),
-    ICON("download",      download),
-    ICON("file-archive",  file_archive),
-    ICON("file-program",  file_program),
-    ICON("file-text",     file_text),
-    ICON("file",          file),
-    ICON("folder",        folder),
-    ICON("globe",         globe),
-    ICON("home",          home),
-    ICON("key",           key),
-    ICON("link",          link),
-    ICON("lock",          lock),
-    ICON("mail",          mail),
-    ICON("menu",          menu),
-    ICON("settings",      settings),
-    ICON("terminal",      terminal),
-    ICON("trash",         trash),
-    ICON("upload",        upload),
-    ICON("user",          user),
+    ICON("align-center",          align_center),
+    ICON("align-left",            align_left),
+    ICON("align-right",           align_right),
+    ICON("apps",                  apps),
+    ICON("archive",               archive),
+    ICON("bolt",                  bolt),
+    ICON("bookmark",              bookmark),
+    ICON("calendar",              calendar),
+    ICON("clipboard-alert",       clipboard_alert),
+    ICON("clipboard-copy",        clipboard_copy),
+    ICON("clock",                 clock),
+    ICON("cloud",                 cloud),
+    ICON("code",                  code),
+    ICON("command-line",          command_line),
+    ICON("computer",              computer),
+    ICON("content",               content),
+    ICON("dialog",                dialog),
+    ICON("disk",                  disk),
+    ICON("document-edit",         document_edit),
+    ICON("download",              download),
+    ICON("eye",                   eye),
+    ICON("file",                  file),
+    ICON("file-archive",          file_archive),
+    ICON("file-copy",             file_copy),
+    ICON("file-key",              file_key),
+    ICON("file-lock",             file_lock),
+    ICON("file-program",          file_program),
+    ICON("file-search",           file_search),
+    ICON("file-text",             file_text),
+    ICON("filter-asc",            filter_asc),
+    ICON("filter-desc",           filter_desc),
+    ICON("flag",                  flag),
+    ICON("folder",                folder),
+    ICON("forbidden",             forbidden),
+    ICON("globe",                 globe),
+    ICON("heart",                 heart),
+    ICON("home",                  home),
+    ICON("inbox",                 inbox),
+    ICON("key",                   key),
+    ICON("link",                  link),
+    ICON("location-pin",          location_pin),
+    ICON("lock",                  lock),
+    ICON("lock-open",             lock_open),
+    ICON("login",                 login),
+    ICON("logout",                logout),
+    ICON("magnifier",             magnifier),
+    ICON("magnifier-zoom-minus",  magnifier_zoom_minus),
+    ICON("magnifier-zoom-plus",   magnifier_zoom_plus),
+    ICON("mail",                  mail),
+    ICON("map",                   map),
+    ICON("menu",                  menu),
+    ICON("message-check",         message_check),
+    ICON("message-info",          message_info),
+    ICON("monitor",               monitor),
+    ICON("moon",                  moon),
+    ICON("new-tab",               new_tab),
+    ICON("notification",          notification),
+    ICON("pen",                   pen),
+    ICON("pen-writing",           pen_writing),
+    ICON("pin-goal",              pin_goal),
+    ICON("reply",                 reply),
+    ICON("send",                  send),
+    ICON("server",                server),
+    ICON("settings",              settings),
+    ICON("share",                 share),
+    ICON("shield",                shield),
+    ICON("shield-x",              shield_x),
+    ICON("sun",                   sun),
+    ICON("tag",                   tag),
+    ICON("terminal",              terminal),
+    ICON("translate",             translate),
+    ICON("trash",                 trash),
+    ICON("upload",                upload),
+    ICON("user",                  user),
+    ICON("user-circle",           user_circle),
 };
 
 #define NICONS ((int) (sizeof ICONS / sizeof ICONS[0]))
