@@ -110,10 +110,12 @@ on top.
   dependency.
 - **Win32.** `TWindowHost` over the Win32 API, drawing with `TMemCanvas` into a
   DIB and `BitBlt`. GL optional. No extra dependency beyond the OS.
-- **Cocoa (macOS).** `TWindowHost` over `NSApplication` and `NSWindow`. This is
-  the backend that earns the real macOS menu bar. Metal is worth investigating
-  only as an accelerated present; the hard part is the Cocoa windowing and event
-  translation, not the pixels.
+- **Cocoa (macOS).** `TWindowHost` over `NSApplication` and `NSWindow`, reusing
+  the menu bridge for the system bar. Metal is worth investigating only as an
+  accelerated present; the hard part is the borderless window with client-side
+  chrome (drag and a manual resize, since AppKit has no hit-test for resize) and
+  the event translation, not the pixels. Scoped with milestones as ROADMAP
+  Arc 25; it goes first and is the template for X11 and Win32.
 
 ### The macOS menu bar
 

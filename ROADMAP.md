@@ -589,10 +589,12 @@ Targets, roughly in order of payoff:
 - X11 over Xlib or xcb, presenting with `XShmPutImage`. GL optional.
 - Win32 over the Win32 API, presenting a DIB with `BitBlt`. GL optional.
 - Cocoa over `NSApplication` and `NSWindow`, which also brings the native menu bar
-  (superseding the Arc 21 bridge) and is where Metal, if any, would go.
+  (the Arc 21 bridge is reused) and is where Metal, if any, would go. Scoped as
+  Arc 25.
 
-Not yet broken into milestones. Each needs the widget core and the canvas seam
-(Arcs 1 through 8) and the software canvas (Arc 19); none needs the others.
+X11 and Win32 are not yet broken into milestones; Cocoa is (Arc 25) and goes
+first, as the template. Each needs the widget core and the canvas seam (Arcs 1
+through 8) and the software canvas (Arc 19); none needs the others.
 
 ## Arc 23 - Run a binary from any directory (robust font paths) (planned)
 
@@ -634,6 +636,58 @@ it when the search finds nothing.
 Needs the font layer (Arc 1, M9.3) and the asset-cooking pattern (Arc 18);
 independent of the others.
 
+## Arc 25 - macOS native backend, Cocoa (planned)
+
+A `TWindowHost` implemented directly on Cocoa, so a desktop app on macOS needs no
+SDL dependency and gets the deepest platform fit, and so the window-and-event glue
+here becomes the template the X11 and Win32 backends (Arc 22) follow. The SDL3
+backend stays; this is an alternative a program selects by linking `pghostcocoa`
+instead of `pghostsdl`. The pixels are reused, not rewritten: a
+`pgcanvasmem.TMemCanvas` per window draws the whole UI in software (with FreeType
+text through `pgfontnative`, as the SDL desktop build does), and the host only
+opens the window, pumps events, and blits the buffer. The menu bar reuses the
+Arc 21 bridge (`pgmenumac`), and the clipboard wires the `pgclip` hooks to
+`NSPasteboard`.
+
+Decisions recorded: the window is borderless with fully client-side chrome and a
+manual resize, matching PGUI's model and the SDL backend (AppKit has no
+hit-test-for-resize, so drag-move uses `performWindowDragWithEvent:` and resize is
+a tracking loop); the frame reaches the screen as a `CGImage` over the TMemCanvas
+buffer assigned to a layer-backed `NSView` (Metal stays a later accelerated
+present, never required); text and the canvas are the existing software stack,
+unchanged.
+
+- M25.1 Pixels on screen. Bootstrap `NSApplication` (activation policy,
+  finishLaunching, activate), open one borderless `NSWindow` with a layer-backed
+  view, and implement `OpenWindow`, `CloseWindow`, `CanvasOf`, and `Present` as a
+  buffer blit. SaveShot dumps the TMemCanvas buffer, so a shot needs no visible
+  window.
+- M25.2 Input. Translate mouse (down, up, move, wheel) and keys, mapping NSEvent
+  key codes to the HID scancodes the seam promises (Return, Escape, Tab, F10, the
+  arrows) with the rest arriving as `peTextInput`; and the window events (close,
+  resize, focus, blur, expose). `PollEvent` drains a FIFO the view and window
+  delegate fill, pumping pending NSEvents through `sendEvent:` first.
+- M25.3 Borderless chrome. The chrome hit test drives drag-move
+  (`performWindowDragWithEvent:`) and a manual edge and corner resize with the
+  min-size clamp, plus `SetTitle`, `GetWindowSize`, `SetWindowSize`,
+  `SetWindowPosition`. This is the fiddly, highest-risk piece.
+- M25.4 Platform fit. The system menu bar through `pgmenumac` (top mode), and the
+  clipboard through `NSPasteboard`. Run the GUI suite against the Cocoa host.
+- M25.5 HiDPI (later, ideally cross-backend). Render the buffer at the backing
+  scale with the draw path scaled; v1 runs at 1x logical size, which is soft on a
+  Retina display. The SDL backend has the same gap, so this is best solved once
+  for both.
+- M25.6 Build and tests. The `pghostcocoa` unit and a `-framework Cocoa` build, a
+  macOS-only cocoa shot test, and the existing GUI tests run on this host.
+
+Window dragging, resize, and the visible menu bar cannot be driven headless (the
+same limit as Arc 21), so the tests cover the buffer shot, event translation, and
+structure, not the interactive window behaviors.
+
+Needs the widget core and the canvas seam (Arcs 1 through 8), the software canvas
+(Arc 19), the macOS SDL3 build's lessons (Arc 20), and the menu bridge (Arc 21).
+The largest arc since Arc 9. Independent of the X11 and Win32 backends.
+
 ## Dependency spine
 
 Arc 1 unblocks all. Arc 2 is independent after M1.1. The Finder in Arc 6 needs
@@ -657,4 +711,7 @@ OS-native backends, which stand on the software canvas from Arc 19 and the widge
 core (Arcs 1 through 8) and are independent of each other. Arc 23 hardens the font
 lookup against the working directory, and Arc 24 adds a compiled-in fallback font;
 both touch only the font discovery and the build (Arcs 1, 10, 18) and are
-independent of each other and of the backends.
+independent of each other and of the backends. Arc 25 scopes the first OS-native
+backend, Cocoa on macOS, standing on the software canvas (Arc 19), the SDL3 macOS
+lessons (Arc 20), and the menu bridge (Arc 21); it is the template for the X11 and
+Win32 backends left in Arc 22.
