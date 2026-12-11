@@ -35,8 +35,9 @@ project `Makefile` from the repository root.
 - `enginedemo.pas` - driving PGUI the way a game engine would, with no SDL. It
   renders the GUI into a portable `TMemCanvas` buffer, composites it over a scene,
   feeds a synthetic click through the `pginput` and `pgembed` helpers, and writes
-  the frame to `build/enginedemo.ppm`. See [docs/embedding.md](../docs/embedding.md)
-  for the full engine-integration recipe.
+  the frame to `build/enginedemo.ppm`. Pass `--theme system7` or `--theme winxp`
+  to render the embedded GUI under either theme (default system7). See
+  [docs/embedding.md](../docs/embedding.md) for the full engine-integration recipe.
 - `vecicons.pas` - the vector icon set (`pgvec`): a labeled catalog of every
   built-in icon, each drawn and named, so one glance shows the whole CC0 set and
   that the strokes stay crisp. It links the icon-art object. Pass `--shot` to render

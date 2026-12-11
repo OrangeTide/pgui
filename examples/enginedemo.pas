@@ -13,7 +13,9 @@ program enginedemo;
   It renders one frame, feeds a synthetic click on a button, renders the frame
   again so the click shows, and writes the buffer to build/enginedemo.ppm. It
   needs no display. Run it with `make run-enginedemo`; it always writes the
-  image (--shot is accepted for symmetry with the other examples). }
+  image (--shot is accepted for symmetry with the other examples). Pass
+  `--theme system7|winxp` to choose the look (default system7), so the embedded
+  path can be checked under either theme. }
 
 {$mode objfpc}{$H+}
 
@@ -69,7 +71,7 @@ var
   id:  TPgWindowId;
   b, r: TRect;
   cx, cy: LongInt;
-  fontPath: String;
+  fontPath, themeName: String;
   f: file;
   hdr: AnsiString;
   base: PLongWord;
@@ -77,6 +79,17 @@ var
   i, n: LongInt;
   rgb: array[0..2] of Byte;
 begin
+  { --theme system7|winxp picks the look; default system7. --shot is accepted
+    for symmetry with the other examples (the image is always written). }
+  themeName := 'system7';
+  i := 1;
+  while i <= ParamCount do begin
+    if (ParamStr(i) = '--theme') and (i < ParamCount) then begin
+      Inc(i); themeName := ParamStr(i);
+    end;
+    Inc(i);
+  end;
+
   fontPath := PgFindFont('');
   if fontPath = '' then begin
     WriteLn('no font found'); Halt(77);
@@ -84,7 +97,7 @@ begin
 
   face := TFontFace.CreateFromFile(fontPath, 15);
   cv := TMemCanvas.Create(face, SurfW, SurfH);
-  theme := TSystem7Theme.Create;
+  theme := PgMakeTheme(themeName);
   ui := TEmbeddedUI.Create(cv, theme, SurfW, SurfH);
 
   { a help window and an interactive window, placed deterministically }
