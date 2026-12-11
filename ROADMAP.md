@@ -636,7 +636,7 @@ it when the search finds nothing.
 Needs the font layer (Arc 1, M9.3) and the asset-cooking pattern (Arc 18);
 independent of the others.
 
-## Arc 25 - macOS native backend, Cocoa (planned)
+## Arc 25 - macOS native backend, Cocoa (built; HiDPI deferred)
 
 A `TWindowHost` implemented directly on Cocoa, so a desktop app on macOS needs no
 SDL dependency and gets the deepest platform fit, and so the window-and-event glue
@@ -705,12 +705,20 @@ in `DESIGN.md` for why the native push model is left on the shelf.
   shell over the Cocoa host (TApp, widgets, a top-mode menu, the clipboard) and
   checks the clipboard round-trip and that the native menu bar is active, proving
   the host meets the shell's `TWindowHost` contract.
-- M25.5 HiDPI (later, ideally cross-backend). Render the buffer at the backing
-  scale with the draw path scaled; v1 runs at 1x logical size, which is soft on a
-  Retina display. The SDL backend has the same gap, so this is best solved once
-  for both.
-- M25.6 Build and tests. The `pghostcocoa` unit and a `-framework Cocoa` build, a
-  macOS-only cocoa shot test, and the existing GUI tests run on this host.
+- M25.5 HiDPI. Deferred by design, not built in this arc. Real HiDPI means
+  rendering at the backing scale with the whole draw path scaled, and PGUI is
+  integer and pixel-exact end to end (see the Drawing Model section in
+  `DESIGN.md`, which records resolution independence as a larger, separate change).
+  The SDL backend has the same gap, so a Cocoa-only version would diverge from the
+  shared draw path; it should be solved once for both backends, as its own arc. For
+  now the Cocoa host runs at 1x logical size, soft on a Retina display.
+- M25.6 Build and tests. Done. `pghostcocoa` builds with `-framework Cocoa` and,
+  through `COCOA_FPCFLAGS`, links no SDL3: the `cocoa` binary carries only
+  `Cocoa.framework` and `libfreetype`, which is the point of a native backend. The
+  `cocoa` shot and input test and the `cocoaapp` shell test are macOS-only (exit 77
+  elsewhere) and wired into `make check` as background apps, so a run adds no Dock
+  icon. The shell test (`cocoaapp`) is how the existing GUI stack runs on this host:
+  it drives `TApp`, the widgets, the menu, and the clipboard through the Cocoa host.
 
 Window dragging, resize, and the visible menu bar cannot be driven headless (the
 same limit as Arc 21), so the tests cover the buffer shot, event translation, and

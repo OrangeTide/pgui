@@ -83,8 +83,12 @@ FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
 # glue object. -Fl and the rpath point the linker and the built binary at the
 # SDL3 library directory that pkg-config reports. DARWIN_FPC adds the macOS-only
 # link flags and is empty elsewhere.
-FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
-            -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR) $(DARWIN_FPC)
+# The Cocoa backend (Arc 25) links no SDL3, which is a point of the port. Its
+# targets use COCOA_FPCFLAGS, the same flags without -lSDL3. The Homebrew library
+# path and rpath stay, since FreeType (pgfontnative) still needs them on macOS.
+COCOA_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
+                  -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
+FPCFLAGS := $(COCOA_FPCFLAGS) $(DARWIN_FPC)
 
 .PHONY: all check smoke config menumode macmenu cocoa cocoaapp fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
         widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
@@ -182,12 +186,13 @@ macmenu: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 # FreeType glue on Darwin, and builds to a runtime skip (exit 77) elsewhere, so it
 # stays in the uniform build and check lists.
 cocoa: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
-	$(FPC) $(FPCFLAGS) $(COCOA_FPC) tests/cocoa.pas
+	$(FPC) $(COCOA_FPCFLAGS) $(COCOA_FPC) tests/cocoa.pas
 
 # The app shell over the Cocoa host (Arc 25, M25.4): TApp + the pgmenumac menu
 # bridge + the NSPasteboard clipboard. Links Cocoa on Darwin, skips (77) elsewhere.
+# No SDL3: COCOA_FPCFLAGS drops -lSDL3.
 cocoaapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
-	$(FPC) $(FPCFLAGS) $(COCOA_FPC) tests/cocoaapp.pas
+	$(FPC) $(COCOA_FPCFLAGS) $(COCOA_FPC) tests/cocoaapp.pas
 
 fontfind: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fontfind.pas
