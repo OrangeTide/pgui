@@ -52,8 +52,11 @@ type
     FWindows: array of TWin32WindowRec;
     FNextId:  TPgWindowId;
     function IndexById(id: TPgWindowId): LongInt;
+    function IndexByHwnd(hwnd: HWND): LongInt;
     function Add(const rec: TWin32WindowRec): LongInt;
     procedure Blit(i: LongInt);
+    function WndMessage(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM;
+      out handled: Boolean): LRESULT;
     {$ENDIF}
   public
     constructor Create(const fontPath: String; fontSize: LongInt); overload;
@@ -78,6 +81,12 @@ type
       capture. It reads the software canvas buffer directly, so it is valid with
       no visible window. Returns False on an unknown id or a write failure. }
     function SaveShot(id: TPgWindowId; const path: String): Boolean;
+
+    {$IFDEF WINDOWS}
+    {** the native window handle, for interop with existing Win32 code (and for
+      the input test, which posts messages to it). Returns 0 for an unknown id. }
+    function NativeWindow(id: TPgWindowId): HWND;
+    {$ENDIF}
   end;
 
 implementation
@@ -92,11 +101,45 @@ const
 
 var
   gClassReg: Boolean = False;   { the window class is registered once per process }
+  gWin32Host: TWin32Host = nil; { the host the window procedure routes messages to }
+  gEvents: array of TPgEvent;   { the FIFO the window procedure fills }
 
-{ The window procedure. W1 does no input translation (that is W2); it only keeps
-  the window alive and lets Windows validate the paint region. }
-function PgWin32WndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT; stdcall;
+procedure EnqEvent(const ev: TPgEvent);
 begin
+  SetLength(gEvents, Length(gEvents) + 1);
+  gEvents[High(gEvents)] := ev;
+end;
+
+{ Map a Win32 virtual key code to the HID usage code the seam promises, or 0 for a
+  key that is not one of the promised navigation keys (its text comes through
+  WM_CHAR as peTextInput instead). }
+function MapWin32Key(vk: WPARAM): LongInt;
+begin
+  case vk of
+    VK_RETURN: MapWin32Key := PgKeyReturn;
+    VK_ESCAPE: MapWin32Key := PgKeyEscape;
+    VK_TAB:    MapWin32Key := PgKeyTab;
+    VK_F10:    MapWin32Key := PgKeyF10;
+    VK_RIGHT:  MapWin32Key := PgKeyRight;
+    VK_LEFT:   MapWin32Key := PgKeyLeft;
+    VK_DOWN:   MapWin32Key := PgKeyDown;
+    VK_UP:     MapWin32Key := PgKeyUp;
+  else
+    MapWin32Key := 0;
+  end;
+end;
+
+{ The window procedure. It routes every message to the host's WndMessage, which
+  enqueues translated events; anything the host does not consume falls through to
+  DefWindowProc. }
+function PgWin32WndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT; stdcall;
+var
+  handled: Boolean;
+begin
+  if gWin32Host <> nil then begin
+    PgWin32WndProc := gWin32Host.WndMessage(hwnd, msg, wp, lp, handled);
+    if handled then exit;
+  end;
   PgWin32WndProc := DefWindowProc(hwnd, msg, wp, lp);
 end;
 
@@ -125,6 +168,7 @@ begin
   FNextId := 1;
   FInst := GetModuleHandle(nil);
   EnsureClass(FInst);
+  gWin32Host := Self;
   FFace := TFontFace.CreateFromFile(fontPath, fontSize);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open font: ' + fontPath;
@@ -155,6 +199,7 @@ begin
       FWindows[i].InUse := False;
     end;
   FFace.Free;
+  if gWin32Host = Self then gWin32Host := nil;
   inherited Destroy;
 end;
 
@@ -170,6 +215,18 @@ begin
       exit;
     end;
   IndexById := -1;
+end;
+
+function TWin32Host.IndexByHwnd(hwnd: HWND): LongInt;
+var
+  i: LongInt;
+begin
+  for i := 0 to High(FWindows) do
+    if FWindows[i].InUse and (FWindows[i].Hwnd = hwnd) then begin
+      IndexByHwnd := i;
+      exit;
+    end;
+  IndexByHwnd := -1;
 end;
 
 function TWin32Host.Add(const rec: TWin32WindowRec): LongInt;
@@ -342,19 +399,190 @@ begin
   WindowCount := n;
 end;
 
+{ Enqueue a plain mouse event (down, up, or move) with the modifier state. }
+procedure MouseEvent(winId: TPgWindowId; kind: TPgEventKind;
+  lp: LPARAM; button: LongInt);
+var
+  ev: TPgEvent;
+begin
+  FillChar(ev, SizeOf(ev), 0);
+  ev.Text := '';
+  ev.Kind := kind;
+  ev.Window := winId;
+  ev.X := SmallInt(Word(lp and $FFFF));
+  ev.Y := SmallInt(Word((lp shr 16) and $FFFF));
+  ev.Button := button;
+  ev.Shift := (GetKeyState(VK_SHIFT) and $8000) <> 0;
+  ev.Ctrl := (GetKeyState(VK_CONTROL) and $8000) <> 0;
+  EnqEvent(ev);
+end;
+
+{ Translate one window message to a PGUI event, enqueuing it. Returns handled =
+  True (and an LRESULT) for a message the host consumes; False lets the window
+  procedure fall through to DefWindowProc. }
+function TWin32Host.WndMessage(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM;
+  out handled: Boolean): LRESULT;
+var
+  i, mapped, nw, nh: LongInt;
+  id: TPgWindowId;
+  ev: TPgEvent;
+  ps: PAINTSTRUCT;
+  pt: TPoint;
+  wch: WideChar;
+  u: UnicodeString;
+begin
+  WndMessage := 0;
+  handled := False;
+  i := IndexByHwnd(hwnd);
+  if i < 0 then exit;   { a message before the window is tracked (e.g. WM_CREATE) }
+  id := FWindows[i].Id;
+
+  case msg of
+    WM_LBUTTONDOWN: begin MouseEvent(id, peMouseDown, lp, 0); handled := True; end;
+    WM_LBUTTONUP:   begin MouseEvent(id, peMouseUp,   lp, 0); handled := True; end;
+    WM_MBUTTONDOWN: begin MouseEvent(id, peMouseDown, lp, 1); handled := True; end;
+    WM_MBUTTONUP:   begin MouseEvent(id, peMouseUp,   lp, 1); handled := True; end;
+    WM_RBUTTONDOWN: begin MouseEvent(id, peMouseDown, lp, 2); handled := True; end;
+    WM_RBUTTONUP:   begin MouseEvent(id, peMouseUp,   lp, 2); handled := True; end;
+    WM_MOUSEMOVE:   begin MouseEvent(id, peMouseMove, lp, 0); handled := True; end;
+
+    WM_MOUSEWHEEL:
+      begin
+        FillChar(ev, SizeOf(ev), 0);
+        ev.Text := '';
+        ev.Kind := peMouseWheel;
+        ev.Window := id;
+        { the wheel message carries screen coordinates; map them to the client. }
+        pt.x := SmallInt(Word(lp and $FFFF));
+        pt.y := SmallInt(Word((lp shr 16) and $FFFF));
+        ScreenToClient(hwnd, @pt);
+        ev.X := pt.x;
+        ev.Y := pt.y;
+        ev.Wheel := SmallInt(Word((wp shr 16) and $FFFF)) div WHEEL_DELTA;
+        EnqEvent(ev);
+        handled := True;
+      end;
+
+    WM_KEYDOWN, WM_KEYUP:
+      begin
+        mapped := MapWin32Key(wp);
+        if mapped <> 0 then begin
+          FillChar(ev, SizeOf(ev), 0);
+          ev.Text := '';
+          if msg = WM_KEYDOWN then ev.Kind := peKeyDown else ev.Kind := peKeyUp;
+          ev.Window := id;
+          ev.Key := mapped;
+          ev.Shift := (GetKeyState(VK_SHIFT) and $8000) <> 0;
+          ev.Ctrl := (GetKeyState(VK_CONTROL) and $8000) <> 0;
+          EnqEvent(ev);
+          handled := True;
+        end;
+        { non-navigation keys are left for TranslateMessage to turn into WM_CHAR. }
+      end;
+
+    WM_CHAR:
+      begin
+        { a printable character is text; control codes (Return, Tab, Escape, and
+          anything under a Ctrl shortcut arrive as codes under 32) are suppressed,
+          since the navigation keys already came through as scancodes. }
+        if wp >= 32 then begin
+          wch := WideChar(Word(wp));
+          u := wch;
+          FillChar(ev, SizeOf(ev), 0);
+          ev.Kind := peTextInput;
+          ev.Window := id;
+          ev.Text := UTF8Encode(u);
+          EnqEvent(ev);
+        end;
+        handled := True;
+      end;
+
+    WM_SIZE:
+      begin
+        if wp <> SIZE_MINIMIZED then begin
+          nw := SmallInt(Word(lp and $FFFF));
+          nh := SmallInt(Word((lp shr 16) and $FFFF));
+          if (nw > 0) and (nh > 0)
+             and ((nw <> FWindows[i].W) or (nh <> FWindows[i].H)) then begin
+            FWindows[i].Canvas.Free;
+            FWindows[i].Canvas := TMemCanvas.Create(FFace, nw, nh);
+            FWindows[i].W := nw;
+            FWindows[i].H := nh;
+            FillChar(ev, SizeOf(ev), 0);
+            ev.Text := '';
+            ev.Kind := peWindowResized;
+            ev.Window := id;
+            ev.W := nw;
+            ev.H := nh;
+            EnqEvent(ev);
+          end;
+        end;
+        handled := True;
+      end;
+
+    WM_PAINT:
+      begin
+        { validate the update region so Windows stops resending WM_PAINT, blit the
+          current frame, and report an expose so the app repaints on its next poll. }
+        BeginPaint(hwnd, ps);
+        EndPaint(hwnd, ps);
+        Blit(i);
+        FillChar(ev, SizeOf(ev), 0);
+        ev.Text := '';
+        ev.Kind := peWindowExpose;
+        ev.Window := id;
+        EnqEvent(ev);
+        handled := True;
+      end;
+
+    WM_CLOSE:
+      begin
+        { report the request; the app decides whether to close, as on the other
+          backends (do not let DefWindowProc destroy the window). }
+        FillChar(ev, SizeOf(ev), 0);
+        ev.Text := '';
+        ev.Kind := peWindowClose;
+        ev.Window := id;
+        EnqEvent(ev);
+        handled := True;
+      end;
+
+    WM_SETFOCUS, WM_KILLFOCUS:
+      begin
+        FillChar(ev, SizeOf(ev), 0);
+        ev.Text := '';
+        if msg = WM_SETFOCUS then ev.Kind := peWindowFocus
+        else ev.Kind := peWindowBlur;
+        ev.Window := id;
+        EnqEvent(ev);
+        handled := True;
+      end;
+  end;
+end;
+
 function TWin32Host.PollEvent(out ev: TPgEvent): Boolean;
 var
   msg: TMsg;
+  n, k: LongInt;
 begin
-  { message translation is milestone W2; pump the queue so the window shows and
-    stays responsive, but report nothing yet. }
   FillChar(ev, SizeOf(ev), 0);
   ev.Text := '';
-  while PeekMessage(msg, 0, 0, 0, PM_REMOVE) do begin
-    TranslateMessage(msg);
-    DispatchMessage(msg);
+  { pump the native queue (the window procedure fills the FIFO) only when the FIFO
+    is empty, then hand back one event. }
+  if Length(gEvents) = 0 then
+    while PeekMessage(msg, 0, 0, 0, PM_REMOVE) do begin
+      TranslateMessage(msg);
+      DispatchMessage(msg);
+    end;
+  n := Length(gEvents);
+  if n = 0 then begin
+    PollEvent := False;
+    exit;
   end;
-  PollEvent := False;
+  ev := gEvents[0];
+  for k := 1 to n - 1 do gEvents[k - 1] := gEvents[k];
+  SetLength(gEvents, n - 1);
+  PollEvent := True;
 end;
 
 function TWin32Host.SaveShot(id: TPgWindowId; const path: String): Boolean;
@@ -394,6 +622,15 @@ begin
   finally
     img.Free;
   end;
+end;
+
+function TWin32Host.NativeWindow(id: TPgWindowId): HWND;
+var
+  i: LongInt;
+begin
+  i := IndexById(id);
+  if i < 0 then NativeWindow := 0
+  else NativeWindow := FWindows[i].Hwnd;
 end;
 
 {$ELSE}

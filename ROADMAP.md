@@ -671,11 +671,18 @@ Arc 11 cross-build so it needs no Windows host.
   `SaveShot` writes the buffer to a PNG through `fpwritepng`, so a shot needs no
   visible window. Cross-built to Win64 and run under Wine; the binary links the OS
   GDI and FreeType, no SDL. Windows only: off Windows it compiles to a skip stub.
-- W2 Input. Translate the window-procedure messages: `WM_LBUTTONDOWN`/`UP` and the
-  middle and right pairs, `WM_MOUSEMOVE`, `WM_MOUSEWHEEL`, `WM_KEYDOWN`/`UP` (the
-  virtual key codes to the seam's HID scancodes, `WM_CHAR` as `peTextInput`),
-  `WM_SIZE` (resize), `WM_CLOSE` (close), and focus (`WM_SETFOCUS`/`WM_KILLFOCUS`).
-  `PollEvent` pumps the message queue and drains a FIFO the window procedure fills.
+- W2 Input. Done. The window procedure translates the messages into a FIFO that
+  `PollEvent` drains after pumping the queue: `WM_LBUTTONDOWN`/`UP` and the middle
+  and right pairs to mouse down/up (seam buttons 0/1/2), `WM_MOUSEMOVE` to a move,
+  `WM_MOUSEWHEEL` to a wheel event (the delta over `WHEEL_DELTA`, screen point
+  mapped to the client), `WM_KEYDOWN`/`UP` through a virtual-key map (the promised
+  nav keys to HID scancodes), `WM_CHAR` to `peTextInput` (printable only, so the
+  control codes for Return/Tab/Escape and any Ctrl shortcut are suppressed),
+  `WM_SIZE` to `peWindowResized` (rebuilding the canvas), `WM_CLOSE` to
+  `peWindowClose` (not destroying the window), `WM_PAINT` to `peWindowExpose` (after
+  validating and blitting), and `WM_SETFOCUS`/`WM_KILLFOCUS` to focus/blur. The
+  `win32` test posts each message to the real window with `SendMessage` and asserts
+  the translation, so the window procedure runs for real under Wine.
 - W3 Borderless chrome. A `WS_POPUP` window with no frame, and drag-move and resize
   driven from the chrome hit test, either through `WM_NCHITTEST`/`WM_SYSCOMMAND`
   (`SC_MOVE`/`SC_SIZE`, letting Windows run the loop) or a manual tracking fallback.

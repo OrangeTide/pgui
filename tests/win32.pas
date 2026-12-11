@@ -1,7 +1,7 @@
 { SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
 program win32;
 
-{** Win32 host, milestone W1: pixels on screen.
+{** Win32 host, milestones W1 and W2: pixels on screen, and input.
 
   It opens one window through TWin32Host, draws the System 7 chrome and a line of
   text with the software canvas, blits the buffer with StretchDIBits, and (with
@@ -9,12 +9,18 @@ program win32;
   independent of the window server's output, it reads one pixel back from the
   canvas.
 
+  W2 adds CheckInput: it posts window messages (a button, the wheel, motion, keys,
+  a resize, and WM_CLOSE) to the real window with SendMessage, then drains
+  PollEvent and asserts each one translates to the right TPgEvent. The messages run
+  through the host's window procedure, so this is the true input path.
+
   Windows only (cross-built to Win64, run under Wine). Off Windows it prints a
   notice and exits 77, the skip code. }
 
 {$mode objfpc}{$H+}
 
 uses
+  {$IFDEF WINDOWS}windows,{$ENDIF}
   pgcanvas, pgcanvasmem, pgtheme, pghost, pghostwin32, pgfontnative;
 
 const
@@ -43,6 +49,80 @@ begin
 
   host.Present(id);
 end;
+
+{$IFDEF WINDOWS}
+procedure Fail(const msg: String);
+begin
+  WriteLn('win32 input check failed: ', msg);
+  Halt(1);
+end;
+
+function LParam2(x, y: LongInt): LPARAM;
+begin
+  LParam2 := LPARAM((y and $FFFF) shl 16) or LPARAM(x and $FFFF);
+end;
+
+{** W2: post window messages to the real window, then drain PollEvent and check
+  each translates. The messages run through the host's window procedure, so this
+  exercises the true input path. }
+procedure CheckInput(host: TWin32Host; id: TPgWindowId);
+const
+  NewW = 460;
+  NewH = 300;
+var
+  h: HWND;
+  ev: TPgEvent;
+  w, hh: LongInt;
+  gotDown, gotWheel, gotMove, gotTab, gotText, gotResize, gotClose: Boolean;
+begin
+  h := host.NativeWindow(id);
+  if h = 0 then Fail('no native window handle');
+
+  SendMessage(h, WM_LBUTTONDOWN, 0, LParam2(30, 40));
+  SendMessage(h, WM_MOUSEWHEEL, WPARAM(WHEEL_DELTA shl 16), 0);   { wheel up }
+  SendMessage(h, WM_MOUSEMOVE, 0, LParam2(55, 66));
+  SendMessage(h, WM_KEYDOWN, VK_TAB, 0);                          { a nav key }
+  SendMessage(h, WM_CHAR, Ord('a'), 0);                           { a text char }
+  SendMessage(h, WM_SIZE, SIZE_RESTORED, LParam2(NewW, NewH));    { a resize }
+  SendMessage(h, WM_CLOSE, 0, 0);                                 { the close box }
+
+  gotDown := False; gotWheel := False; gotMove := False;
+  gotTab := False; gotText := False; gotResize := False; gotClose := False;
+
+  while host.PollEvent(ev) do
+    case ev.Kind of
+      peMouseDown:
+        if (ev.Button = 0) and (ev.X = 30) and (ev.Y = 40) then gotDown := True
+        else Fail('mouse down fields wrong');
+      peMouseWheel:
+        if ev.Wheel = 1 then gotWheel := True
+        else Fail('wheel direction wrong');
+      peMouseMove:
+        if (ev.X = 55) and (ev.Y = 66) then gotMove := True;
+      peKeyDown:
+        if ev.Key = PgKeyTab then gotTab := True;
+      peTextInput:
+        if ev.Text = 'a' then gotText := True;
+      peWindowResized:
+        if (ev.W = NewW) and (ev.H = NewH) then gotResize := True;
+      peWindowClose:
+        gotClose := True;
+    end;
+
+  if not gotDown then Fail('no mouse-down event');
+  if not gotWheel then Fail('no wheel event');
+  if not gotMove then Fail('no motion event');
+  if not gotTab then Fail('Tab did not map to a key scancode');
+  if not gotText then Fail('the ''a'' key did not arrive as text');
+  if not gotResize then Fail('WM_SIZE did not report a resize');
+  if not gotClose then Fail('WM_CLOSE did not report a close');
+
+  host.GetWindowSize(id, w, hh);
+  if (w <> NewW) or (hh <> NewH) then Fail('the canvas did not follow the resize');
+
+  WriteLn('input ok (W2: button, wheel, motion, keys, resize, close)');
+end;
+{$ENDIF}
 
 var
   host: TWin32Host;
@@ -89,21 +169,21 @@ begin
   end;
 
   if shot then begin
-    if host.SaveShot(id, 'build/win/win32.png') then
-      WriteLn('wrote build/win/win32.png')
-    else begin
+    if not host.SaveShot(id, 'build/win/win32.png') then begin
       WriteLn('screenshot failed');
       theme.Free;
       host.Free;
       Halt(1);
     end;
-    theme.Free;
-    host.Free;
-    WriteLn('ok');
-    Halt(0);
+    WriteLn('wrote build/win/win32.png');
   end;
 
-  WriteLn('window open (W1 has no input yet); exiting.');
+  { W2: drive synthetic input through the window procedure and check the
+    translation. This resizes the window, so it runs after the shot is saved. }
+  {$IFDEF WINDOWS}
+  CheckInput(host, id);
+  {$ENDIF}
+
   theme.Free;
   host.Free;
   WriteLn('ok');
