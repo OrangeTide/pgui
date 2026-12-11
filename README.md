@@ -76,6 +76,11 @@ no SDL, compositing the GUI over a scene:
 
 ![PGUI rendered into a buffer over a game scene](docs/images/enginedemo.png)
 
+The theme is a drop-in choice; the same demo runs under the WinXP theme with
+`enginedemo --theme winxp`:
+
+![The same embedded GUI under the WinXP theme](docs/images/enginedemo-winxp.png)
+
 The full recipe, including the draw-through-GL approach, is in
 [docs/embedding.md](docs/embedding.md).
 
