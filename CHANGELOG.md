@@ -59,7 +59,9 @@ tagged, these entries move under it with the date.
   `make check` to run the suite headless, `make install` to a PREFIX with a
   `pgui-flags` helper for consumers, and the installable `pgui(3)` man page.
 - Documentation: the README, a tutorial, an API reference, the man page, a docs
-  index, and three graded example programs (`counter`, `form`, `browser`).
+  index, and three graded example programs (`counter`, `form`, `browser`). The
+  README now records the three OS-native backends (X11, Win32, and Cocoa) as built
+  beside SDL3, in its intro, features, architecture, and status sections.
 - Project infrastructure: a CI workflow running `make check`, `CONTRIBUTING.md`,
   and a tracked `commit-msg` hook installed with `make hooks`.
 - A Windows port: FPC cross-compiles to Win64 and the suite runs under Wine
