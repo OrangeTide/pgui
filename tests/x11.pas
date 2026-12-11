@@ -1,18 +1,25 @@
 { SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
 program x11;
 
-{** X11 host, milestone X1: pixels on screen.
+{** X11 host, milestones X1 and X2: pixels on screen, and input.
 
   It opens one window through TX11Host, draws the System 7 chrome and a line of
   text with the software canvas, blits the buffer with XPutImage, and (with --shot)
   saves build/x11.png and exits. To confirm the draw path ran independent of the X
   server's output, it reads one pixel back from the canvas.
 
+  X2 adds CheckInput: it synthesizes X events (a button, the wheel, motion, keys,
+  a resize, and the WM_DELETE_WINDOW close message) onto the real server queue with
+  XSendEvent, then drains PollEvent and asserts each one translates to the right
+  TPgEvent. The events travel through the server and XLookupString, so this is the
+  true input path, not a call into a private helper.
+
   Linux only. Off Linux it prints a notice and exits 77, the skip code. }
 
 {$mode objfpc}{$H+}
 
 uses
+  {$IFDEF LINUX}x, xlib, xutil, keysym, ctypes,{$ENDIF}
   pgcanvas, pgcanvasmem, pgtheme, pghost, pghostx11, pgfontnative;
 
 const
@@ -41,6 +48,145 @@ begin
 
   host.Present(id);
 end;
+
+{$IFDEF LINUX}
+procedure Fail(const msg: String);
+begin
+  WriteLn('x11 input check failed: ', msg);
+  Halt(1);
+end;
+
+{** X2: synthesize X events on the host's own connection, then drain PollEvent
+  and check each translates correctly. The events round-trip through the server
+  and XLookupString, so this exercises the real input path headlessly. }
+procedure CheckInput(host: TX11Host; id: TPgWindowId);
+var
+  dpy: PDisplay;
+  win, root: TWindow;
+  scr: LongInt;
+
+  procedure Post(var e: TXEvent; kind: LongInt; mask: LongInt);
+  begin
+    e._type := kind;
+    XSendEvent(dpy, win, TBool(0), mask, @e);
+  end;
+
+  procedure Button(kind, btn, x, y: LongInt; mask: LongInt);
+  var e: TXEvent;
+  begin
+    FillChar(e, SizeOf(e), 0);
+    e.xbutton.display := dpy; e.xbutton.window := win; e.xbutton.root := root;
+    e.xbutton.same_screen := TBool(1); e.xbutton.send_event := TBool(1);
+    e.xbutton.button := btn; e.xbutton.x := x; e.xbutton.y := y;
+    Post(e, kind, mask);
+  end;
+
+  procedure Motion(x, y: LongInt);
+  var e: TXEvent;
+  begin
+    FillChar(e, SizeOf(e), 0);
+    e.xmotion.display := dpy; e.xmotion.window := win; e.xmotion.root := root;
+    e.xmotion.same_screen := TBool(1); e.xmotion.send_event := TBool(1);
+    e.xmotion.x := x; e.xmotion.y := y;
+    Post(e, MotionNotify, PointerMotionMask);
+  end;
+
+  procedure Key(sym: TKeySym);
+  var e: TXEvent;
+  begin
+    FillChar(e, SizeOf(e), 0);
+    e.xkey.display := dpy; e.xkey.window := win; e.xkey.root := root;
+    e.xkey.same_screen := TBool(1); e.xkey.send_event := TBool(1);
+    e.xkey.keycode := XKeysymToKeycode(dpy, sym); e.xkey.state := 0;
+    Post(e, KeyPress, KeyPressMask);
+  end;
+
+  procedure Configure(w, h: LongInt);
+  var e: TXEvent;
+  begin
+    FillChar(e, SizeOf(e), 0);
+    e.xconfigure.display := dpy; e.xconfigure.window := win; e.xconfigure.event := win;
+    e.xconfigure.send_event := TBool(1);
+    e.xconfigure.width := w; e.xconfigure.height := h;
+    Post(e, ConfigureNotify, StructureNotifyMask);
+  end;
+
+  procedure CloseMsg;
+  var e: TXEvent;
+  begin
+    FillChar(e, SizeOf(e), 0);
+    e.xclient.display := dpy; e.xclient.window := win; e.xclient.send_event := TBool(1);
+    e.xclient.message_type := XInternAtom(dpy, 'WM_PROTOCOLS', TBool(0));
+    e.xclient.format := 32;
+    e.xclient.data.l[0] := clong(XInternAtom(dpy, 'WM_DELETE_WINDOW', TBool(0)));
+    Post(e, ClientMessage, 0);
+  end;
+
+const
+  NewW = 460;
+  NewH = 300;
+var
+  ev: TPgEvent;
+  pass, w, h: LongInt;
+  gotDown, gotWheel, gotMove, gotTab, gotText, gotResize, gotClose: Boolean;
+begin
+  dpy := host.NativeDisplay;
+  win := host.NativeWindow(id);
+  if (dpy = nil) or (win = 0) then Fail('no native handles');
+  scr := XDefaultScreen(dpy);
+  root := XRootWindow(dpy, scr);
+
+  Button(ButtonPress, 1, 30, 40, ButtonPressMask);   { left down at (30,40) }
+  Button(ButtonPress, 4, 0, 0, ButtonPressMask);     { wheel up }
+  Motion(55, 66);
+  Key(XK_Tab);                                        { a promised nav key }
+  Key(XK_a);                                          { a text character }
+  Configure(NewW, NewH);                              { a resize }
+  CloseMsg;                                           { the close box }
+
+  gotDown := False; gotWheel := False; gotMove := False;
+  gotTab := False; gotText := False; gotResize := False; gotClose := False;
+
+  { the events travel through the server; sync and drain a few passes so all of
+    them are in the queue before we decide what is missing. }
+  for pass := 1 to 5 do begin
+    XSync(dpy, TBool(0));
+    while host.PollEvent(ev) do
+      case ev.Kind of
+        peMouseDown:
+          if (ev.Button = 0) and (ev.X = 30) and (ev.Y = 40) then gotDown := True
+          else Fail('mouse down fields wrong');
+        peMouseWheel:
+          if ev.Wheel = 1 then gotWheel := True
+          else Fail('wheel direction wrong');
+        peMouseMove:
+          if (ev.X = 55) and (ev.Y = 66) then gotMove := True;
+        peKeyDown:
+          if ev.Key = PgKeyTab then gotTab := True;
+        peTextInput:
+          if ev.Text = 'a' then gotText := True;
+        peWindowResized:
+          if (ev.W = NewW) and (ev.H = NewH) then gotResize := True;
+        peWindowClose:
+          gotClose := True;
+      end;
+  end;
+
+  if not gotDown then Fail('no mouse-down event');
+  if not gotWheel then Fail('no wheel event');
+  if not gotMove then Fail('no motion event');
+  if not gotTab then Fail('Tab did not map to a key scancode');
+  if not gotText then Fail('the ''a'' key did not arrive as text');
+  if not gotResize then Fail('ConfigureNotify did not report a resize');
+  if not gotClose then Fail('WM_DELETE_WINDOW did not report a close');
+
+  { the resize must have rebuilt the canvas to the new size }
+  host.GetWindowSize(id, w, h);
+  if (w <> NewW) or (h <> NewH) then Fail('the canvas did not follow the resize');
+
+  WriteLn('input ok (X2: button, wheel, motion, keys, resize, close)');
+end;
+{$ENDIF}
 
 var
   host: TX11Host;
@@ -87,21 +233,21 @@ begin
   end;
 
   if shot then begin
-    if host.SaveShot(id, 'build/x11.png') then
-      WriteLn('wrote build/x11.png')
-    else begin
+    if not host.SaveShot(id, 'build/x11.png') then begin
       WriteLn('screenshot failed');
       theme.Free;
       host.Free;
       Halt(1);
     end;
-    theme.Free;
-    host.Free;
-    WriteLn('ok');
-    Halt(0);
+    WriteLn('wrote build/x11.png');
   end;
 
-  WriteLn('window open (X1 has no input yet); exiting.');
+  { X2: drive synthetic input through the real server queue and check the
+    translation. This resizes the window, so it runs after the shot is saved. }
+  {$IFDEF LINUX}
+  CheckInput(host, id);
+  {$ENDIF}
+
   theme.Free;
   host.Free;
   WriteLn('ok');

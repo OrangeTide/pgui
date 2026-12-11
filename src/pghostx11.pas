@@ -24,7 +24,7 @@ interface
 
 uses
   pgcanvas, pghost
-  {$IFDEF LINUX}, x, xlib, pgfont, pgcanvasmem{$ENDIF};
+  {$IFDEF LINUX}, x, xlib, xutil, keysym, pgfont, pgcanvasmem{$ENDIF};
 
 {$IFDEF LINUX}
 type
@@ -55,10 +55,15 @@ type
     FFace:    TFontFace;
     FWindows: array of TX11WindowRec;
     FNextId:  TPgWindowId;
+    FWmProtocols: TAtom;   { the WM_PROTOCOLS message type }
+    FWmDelete:    TAtom;   { the WM_DELETE_WINDOW protocol atom }
     function IndexById(id: TPgWindowId): LongInt;
+    function IndexByWin(win: TWindow): LongInt;
     function Add(const rec: TX11WindowRec): LongInt;
     procedure MakeImage(i: LongInt);
     procedure DropImage(i: LongInt);
+    procedure Resized(i, w, h: LongInt);
+    function Translate(const xe: TXEvent; out ev: TPgEvent): Boolean;
     {$ENDIF}
   public
     constructor Create(const fontPath: String; fontSize: LongInt); overload;
@@ -83,6 +88,14 @@ type
       capture. It reads the software canvas buffer directly, so it is valid with
       no mapped window. Returns False on an unknown id or a write failure. }
     function SaveShot(id: TPgWindowId; const path: String): Boolean;
+
+    {$IFDEF LINUX}
+    {** the native handles, for interop with existing Xlib code (and for the
+      input test, which injects events on this very connection). NativeWindow
+      returns 0 for an unknown id. }
+    function NativeDisplay: PDisplay;
+    function NativeWindow(id: TPgWindowId): TWindow;
+    {$ENDIF}
   end;
 
 implementation
@@ -108,6 +121,8 @@ begin
   FRoot := XRootWindow(FDisplay, FScreen);
   FVisual := XDefaultVisual(FDisplay, FScreen);
   FDepth := XDefaultDepth(FDisplay, FScreen);
+  FWmProtocols := XInternAtom(FDisplay, 'WM_PROTOCOLS', TBool(0));
+  FWmDelete := XInternAtom(FDisplay, 'WM_DELETE_WINDOW', TBool(0));
   FFace := TFontFace.CreateFromFile(fontPath, fontSize);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open font: ' + fontPath;
@@ -161,6 +176,18 @@ begin
   IndexById := -1;
 end;
 
+function TX11Host.IndexByWin(win: TWindow): LongInt;
+var
+  i: LongInt;
+begin
+  for i := 0 to High(FWindows) do
+    if FWindows[i].InUse and (FWindows[i].Win = win) then begin
+      IndexByWin := i;
+      exit;
+    end;
+  IndexByWin := -1;
+end;
+
 function TX11Host.Add(const rec: TX11WindowRec): LongInt;
 var
   i: LongInt;
@@ -197,6 +224,19 @@ begin
   end;
 end;
 
+{ Rebuild a window's software canvas and its wrapping XImage at a new size. The
+  old canvas (and the image over it) is dropped first. Used both by the explicit
+  SetWindowSize and by a ConfigureNotify the window manager delivers. }
+procedure TX11Host.Resized(i, w, h: LongInt);
+begin
+  DropImage(i);
+  FWindows[i].Canvas.Free;
+  FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h);
+  FWindows[i].W := w;
+  FWindows[i].H := h;
+  MakeImage(i);
+end;
+
 { ---- windows ---- }
 
 function TX11Host.OpenWindow(const title: String; w, h: LongInt): TPgWindowId;
@@ -215,6 +255,9 @@ begin
   XSelectInput(FDisplay, rec.Win, ExposureMask or KeyPressMask or KeyReleaseMask
     or ButtonPressMask or ButtonReleaseMask or PointerMotionMask
     or StructureNotifyMask or FocusChangeMask);
+  { ask the window manager to send a WM_DELETE_WINDOW client message on the
+    close box instead of killing the connection. }
+  XSetWMProtocols(FDisplay, rec.Win, @FWmDelete, 1);
   XStoreName(FDisplay, rec.Win, PChar(title));
   XMapWindow(FDisplay, rec.Win);
   rec.Gc := XCreateGC(FDisplay, rec.Win, 0, nil);
@@ -287,12 +330,7 @@ begin
   if (w = FWindows[i].W) and (h = FWindows[i].H) then exit;
   if (w <= 0) or (h <= 0) then exit;
   XResizeWindow(FDisplay, FWindows[i].Win, w, h);
-  DropImage(i);
-  FWindows[i].Canvas.Free;
-  FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h);
-  FWindows[i].W := w;
-  FWindows[i].H := h;
-  MakeImage(i);
+  Resized(i, w, h);
   XFlush(FDisplay);
 end;
 
@@ -337,16 +375,183 @@ begin
   WindowCount := n;
 end;
 
+{ Map an X11 keysym to the HID usage code the seam promises, or 0 for a key that
+  is not one of the promised navigation keys (its text comes through peTextInput
+  instead). XK_ISO_Left_Tab is the shifted Tab, so Shift+Tab traverses backward. }
+function MapX11Key(ks: TKeySym): LongInt;
+begin
+  case ks of
+    XK_Return, XK_KP_Enter:   MapX11Key := PgKeyReturn;
+    XK_Escape:                MapX11Key := PgKeyEscape;
+    XK_Tab, XK_ISO_Left_Tab:  MapX11Key := PgKeyTab;
+    XK_F10:                   MapX11Key := PgKeyF10;
+    XK_Right:                 MapX11Key := PgKeyRight;
+    XK_Left:                  MapX11Key := PgKeyLeft;
+    XK_Down:                  MapX11Key := PgKeyDown;
+    XK_Up:                    MapX11Key := PgKeyUp;
+  else
+    MapX11Key := 0;
+  end;
+end;
+
+{ Translate one X event to a PGUI event. Returns False for an X event that maps
+  to nothing (an unmapped key release, a button past the wheel, a non-final
+  Expose, a resize that does not change the size, an unknown window). A
+  ConfigureNotify that does change the size rebuilds the canvas here, as a side
+  effect, before reporting peWindowResized, so the shell repaints at the new
+  size. }
+function TX11Host.Translate(const xe: TXEvent; out ev: TPgEvent): Boolean;
+var
+  i, n: LongInt;
+  ks: TKeySym;
+  st: TXComposeStatus;
+  buf: array[0..31] of Char;
+  s: String;
+begin
+  Translate := False;
+  FillChar(ev, SizeOf(ev), 0);
+  ev.Text := '';
+
+  case xe._type of
+    ButtonPress, ButtonRelease:
+      begin
+        i := IndexByWin(xe.xbutton.window);
+        if i < 0 then exit;
+        ev.Window := FWindows[i].Id;
+        ev.X := xe.xbutton.x;
+        ev.Y := xe.xbutton.y;
+        ev.Shift := (xe.xbutton.state and ShiftMask) <> 0;
+        ev.Ctrl := (xe.xbutton.state and ControlMask) <> 0;
+        case xe.xbutton.button of
+          1: ev.Button := 0;   { left }
+          2: ev.Button := 1;   { middle }
+          3: ev.Button := 2;   { right }
+          4, 5:
+            begin
+              { the vertical wheel arrives as button 4 (up) and 5 (down) press
+                events; ignore their matching releases. }
+              if xe._type <> ButtonPress then exit;
+              ev.Kind := peMouseWheel;
+              if xe.xbutton.button = 4 then ev.Wheel := 1 else ev.Wheel := -1;
+              Translate := True;
+              exit;
+            end;
+        else
+          exit;   { horizontal wheel or an extra button: not in the seam }
+        end;
+        if xe._type = ButtonPress then ev.Kind := peMouseDown
+        else ev.Kind := peMouseUp;
+        Translate := True;
+      end;
+
+    MotionNotify:
+      begin
+        i := IndexByWin(xe.xmotion.window);
+        if i < 0 then exit;
+        ev.Kind := peMouseMove;
+        ev.Window := FWindows[i].Id;
+        ev.X := xe.xmotion.x;
+        ev.Y := xe.xmotion.y;
+        ev.Shift := (xe.xmotion.state and ShiftMask) <> 0;
+        ev.Ctrl := (xe.xmotion.state and ControlMask) <> 0;
+        Translate := True;
+      end;
+
+    KeyPress, KeyRelease:
+      begin
+        i := IndexByWin(xe.xkey.window);
+        if i < 0 then exit;
+        ks := 0;
+        n := XLookupString(@xe.xkey, @buf[0], SizeOf(buf), @ks, @st);
+        ev.Window := FWindows[i].Id;
+        ev.Shift := (xe.xkey.state and ShiftMask) <> 0;
+        ev.Ctrl := (xe.xkey.state and ControlMask) <> 0;
+        i := MapX11Key(ks);
+        if i <> 0 then begin
+          if xe._type = KeyPress then ev.Kind := peKeyDown
+          else ev.Kind := peKeyUp;
+          ev.Key := i;
+          Translate := True;
+          exit;
+        end;
+        { not a promised key: a press of a printable character is text, unless a
+          control shortcut is held (left to the menu bar and later work); a
+          release of such a key reports nothing, as on the Cocoa host. }
+        if xe._type <> KeyPress then exit;
+        if ev.Ctrl then exit;
+        if (n > 0) and (Ord(buf[0]) >= 32) then begin
+          SetString(s, @buf[0], n);
+          ev.Kind := peTextInput;
+          ev.Text := s;
+          Translate := True;
+        end;
+      end;
+
+    ConfigureNotify:
+      begin
+        i := IndexByWin(xe.xconfigure.window);
+        if i < 0 then exit;
+        if (xe.xconfigure.width = FWindows[i].W)
+           and (xe.xconfigure.height = FWindows[i].H) then exit;
+        if (xe.xconfigure.width <= 0) or (xe.xconfigure.height <= 0) then exit;
+        Resized(i, xe.xconfigure.width, xe.xconfigure.height);
+        ev.Kind := peWindowResized;
+        ev.Window := FWindows[i].Id;
+        ev.W := FWindows[i].W;
+        ev.H := FWindows[i].H;
+        Translate := True;
+      end;
+
+    ClientMessage:
+      begin
+        i := IndexByWin(xe.xclient.window);
+        if i < 0 then exit;
+        if (xe.xclient.message_type = FWmProtocols)
+           and (TAtom(xe.xclient.data.l[0]) = FWmDelete) then begin
+          ev.Kind := peWindowClose;
+          ev.Window := FWindows[i].Id;
+          Translate := True;
+        end;
+      end;
+
+    FocusIn, FocusOut:
+      begin
+        i := IndexByWin(xe.xfocus.window);
+        if i < 0 then exit;
+        if xe._type = FocusIn then ev.Kind := peWindowFocus
+        else ev.Kind := peWindowBlur;
+        ev.Window := FWindows[i].Id;
+        Translate := True;
+      end;
+
+    Expose:
+      begin
+        { coalesce a burst: act only on the last rectangle of the series. }
+        if xe.xexpose.count <> 0 then exit;
+        i := IndexByWin(xe.xexpose.window);
+        if i < 0 then exit;
+        ev.Kind := peWindowExpose;
+        ev.Window := FWindows[i].Id;
+        Translate := True;
+      end;
+  end;
+end;
+
 function TX11Host.PollEvent(out ev: TPgEvent): Boolean;
 var
   xe: TXEvent;
 begin
-  { event translation is milestone X2; drain the queue so the window maps and
-    redraws, but report nothing yet. }
   FillChar(ev, SizeOf(ev), 0);
   ev.Text := '';
-  while XPending(FDisplay) > 0 do
+  { pull X events until one translates to a PGUI event, or the queue empties.
+    Some X events (an unmapped key release, a no-op resize) map to nothing. }
+  while XPending(FDisplay) > 0 do begin
     XNextEvent(FDisplay, @xe);
+    if Translate(xe, ev) then begin
+      PollEvent := True;
+      exit;
+    end;
+  end;
   PollEvent := False;
 end;
 
@@ -387,6 +592,20 @@ begin
   finally
     img.Free;
   end;
+end;
+
+function TX11Host.NativeDisplay: PDisplay;
+begin
+  NativeDisplay := FDisplay;
+end;
+
+function TX11Host.NativeWindow(id: TPgWindowId): TWindow;
+var
+  i: LongInt;
+begin
+  i := IndexById(id);
+  if i < 0 then NativeWindow := 0
+  else NativeWindow := FWindows[i].Win;
 end;
 
 {$ELSE}

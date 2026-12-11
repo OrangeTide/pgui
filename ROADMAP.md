@@ -612,10 +612,17 @@ Built and tested on Linux under Xvfb, so it needs no new hardware.
   `fpwritepng`, so a shot needs no mapped window. The `$AARRGGBB` buffer maps
   straight to a little-endian TrueColor visual, so no channel swap. Built and run
   under Xvfb; the binary links Xlib and FreeType, no SDL.
-- X2 Input. Translate `ButtonPress`/`Release`, `MotionNotify`, `KeyPress`/`Release`
-  (keysym to the seam's HID scancodes, the rest as `peTextInput`), `ConfigureNotify`
-  (resize), the `WM_DELETE_WINDOW` client message (close), `FocusIn`/`Out`, and
-  `Expose`. `PollEvent` drains the X queue.
+- X2 Input. Done. `PollEvent` pulls X events until one translates: `ButtonPress`/
+  `Release` to mouse down/up (X buttons 1/2/3 to the seam's 0/1/2, buttons 4/5 to a
+  wheel event), `MotionNotify` to a move, `KeyPress`/`Release` through
+  `XLookupString` (the promised nav keysyms, including shift-Tab, to the HID
+  scancodes, any other printable press to `peTextInput`, a control shortcut
+  suppressing the text), `ConfigureNotify` to `peWindowResized` (rebuilding the
+  canvas to the new size as a side effect), the `WM_DELETE_WINDOW` client message
+  (registered with `XSetWMProtocols`) to `peWindowClose`, `FocusIn`/`Out` to
+  focus/blur, and a final `Expose` to `peWindowExpose`. The `x11` test synthesizes
+  each event onto the host's own server connection with `XSendEvent` and asserts the
+  translation, so the real queue and `XLookupString` are exercised headlessly.
 - X3 Borderless chrome. Remove decorations with `_MOTIF_WM_HINTS`, and drive
   drag-move and resize from the chrome hit test through `_NET_WM_MOVERESIZE` where
   a window manager offers it, else a manual tracking fallback. `SetTitle`,
