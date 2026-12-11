@@ -23,7 +23,12 @@ These are settled. The rest of the document builds on them.
   never pulls in OS-window creation.
 - **Rendering.** SDL3's 2D renderer, one `SDL_Renderer` per window. The canvas
   seam needs only rectangles, lines, text, and 1-bit bitmaps, so there is no
-  reason to carry OpenGL and a loader.
+  reason to carry OpenGL and a loader. Each window draws into a render-target
+  texture rather than straight into the back buffer; `Present` blits that texture
+  and shows it. This keeps a headless screenshot valid on every backend: a back
+  buffer is undefined once presented on Metal and Direct3D, while the texture
+  persists, and the texture has a fixed size, so a read-back after a resize sees
+  no viewport lag.
 - **Text.** Scalable antialiased fonts, not a bitmap font. The rasterizer is
   owned by the backend: FreeType on the native desktop, `stb_truetype` for the
   embedded game case, both behind one flat C API and one `TFontFace`. PGUI ships
@@ -36,7 +41,9 @@ These are settled. The rest of the document builds on them.
   names only where a component is genuinely the same thing. Do not force a name
   that does not fit.
 - **Platforms, first version.** Linux/X11 first, then Windows, which is tested
-  under Wine so the suite needs no Windows host (Arc 11). macOS is deferred (see
+  under Wine so the suite needs no Windows host (Arc 11), then macOS, native on
+  Apple Silicon with the whole suite green (FPC and SDL3 from Homebrew). Deeper
+  macOS integration (the system menu bar, an app bundle) stays deferred (see
   Non-Goals). Wayland is a later stretch goal; on Wayland we run as an X11 client
   for now, which XWayland still supports well.
 - **License.** Multi-licensed: `0BSD OR CC0-1.0 OR Unlicense`. Every source
@@ -742,8 +749,10 @@ now.
 - A published-property model and a form-description format for a visual
   designer. This is the heaviest part of LCL and it is not in.
 - LCL drop-in compatibility.
-- Native macOS support. Deferred. The first ports are Linux/X11 and Windows (the
-  Windows build tested under Wine, Arc 11). macOS comes later.
+- Deep macOS integration: the system menu bar and an app bundle. Deferred. Basic
+  native macOS now works (Apple Silicon, the whole suite green), after Linux/X11
+  and Windows (the Windows build tested under Wine, Arc 11); only the deeper
+  platform fit is still out of scope.
 - The embedded backend and its `stb_truetype` font scheme. Native backend first.
   Planned as Arc 9.
 - Global-menu integration with the macOS system bar or the Linux DBus app-menu.

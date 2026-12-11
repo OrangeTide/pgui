@@ -6,9 +6,10 @@ unit pgfontfind;
   PgFindFont returns a readable TrueType file, or an empty string when it finds
   none. It looks in order: the PGUI_FONT environment variable, then a
   platform-specific search, then the font vendored next to the executable or in
-  the current directory, and a short list of common system locations. On a Unix
-  system the platform step asks fontconfig (fc-match) for a family; on Windows it
-  scans the system Fonts directory. No font path is baked into the source; every
+  the current directory, and a short list of common system locations. On Linux
+  the platform step asks fontconfig (fc-match) for a family; on macOS, which has
+  no fontconfig, it maps the family to a shipped system font; on Windows it scans
+  the system Fonts directory. No font path is baked into the source; every
   candidate is checked at run time.
 
   This keeps a machine's font layout out of the code and out of the build, and
@@ -104,9 +105,47 @@ begin
   end;
 end;
 {$ELSE}
+  {$IFDEF DARWIN}
+var
+  r, lp: String;
+  i: LongInt;
+const
+  { macOS has no fontconfig, so map the requested family to a shipped system
+    font. Plain .ttf files come first; FreeType reads a .ttc collection too, but
+    a single face is the safer default. Geneva is the classic Mac UI face. }
+  macSans: array[0..3] of String = (
+    '/System/Library/Fonts/Supplemental/Arial.ttf',
+    '/System/Library/Fonts/Geneva.ttf',
+    '/System/Library/Fonts/Helvetica.ttc',
+    '/System/Library/Fonts/SFNS.ttf'
+  );
+  macMono: array[0..2] of String = (
+    '/System/Library/Fonts/Monaco.ttf',
+    '/System/Library/Fonts/Menlo.ttc',
+    '/System/Library/Fonts/Supplemental/Courier New.ttf'
+  );
+begin
+  PlatformFont := '';
+  { fontconfig is not part of macOS; try it in case it was installed, then fall
+    back to the system font folders. }
+  r := FcMatch(prefer);
+  if r <> '' then Exit(r);
+  lp := LowerCase(prefer);
+  if (Pos('mono', lp) > 0) or (Pos('courier', lp) > 0) then
+    for i := 0 to High(macMono) do begin
+      r := IfFile(macMono[i]);
+      if r <> '' then Exit(r);
+    end;
+  for i := 0 to High(macSans) do begin
+    r := IfFile(macSans[i]);
+    if r <> '' then Exit(r);
+  end;
+end;
+  {$ELSE}
 begin
   PlatformFont := FcMatch(prefer);
 end;
+  {$ENDIF}
 {$ENDIF}
 
 function PgFindFont(const prefer: String): String;
@@ -123,12 +162,21 @@ const
     'C:\Windows\Fonts\calibri.ttf',
     'C:\Windows\Fonts\cour.ttf'
 {$ELSE}
+  {$IFDEF DARWIN}
+    '/System/Library/Fonts/Supplemental/Arial.ttf',
+    '/System/Library/Fonts/Geneva.ttf',
+    '/System/Library/Fonts/Helvetica.ttc',
+    '/System/Library/Fonts/Monaco.ttf',
+    '/System/Library/Fonts/SFNS.ttf',
+    '/System/Library/Fonts/Supplemental/Verdana.ttf'
+  {$ELSE}
     '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
     '/usr/share/fonts/TTF/DejaVuSans.ttf',
     '/usr/share/fonts/dejavu/DejaVuSans.ttf',
     '/usr/local/share/fonts/DejaVuSans.ttf',
     '/usr/share/fonts/truetype/freefont/FreeSans.ttf',
     '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf'
+  {$ENDIF}
 {$ENDIF}
   );
 begin

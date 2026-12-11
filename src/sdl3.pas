@@ -296,6 +296,8 @@ function SDL_RenderFillRect(renderer: PSDL_Renderer; const rect: PSDL_FRect): By
 function SDL_RenderRect(renderer: PSDL_Renderer; const rect: PSDL_FRect): ByteBool; cdecl; external 'SDL3';
 function SDL_RenderLine(renderer: PSDL_Renderer; x1, y1, x2, y2: cfloat): ByteBool; cdecl; external 'SDL3';
 function SDL_SetRenderClipRect(renderer: PSDL_Renderer; const rect: PSDL_Rect): ByteBool; cdecl; external 'SDL3';
+function SDL_SetRenderTarget(renderer: PSDL_Renderer; texture: PSDL_Texture): ByteBool; cdecl; external 'SDL3';
+function SDL_GetCurrentRenderOutputSize(renderer: PSDL_Renderer; w, h: pcint): ByteBool; cdecl; external 'SDL3';
 function SDL_RenderPresent(renderer: PSDL_Renderer): ByteBool; cdecl; external 'SDL3';
 
 { ---- textures (for the font and 1-bit bitmaps) ---- }

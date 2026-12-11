@@ -33,13 +33,42 @@ BINDIR   := $(PREFIX)/bin
 MANDIR   := $(PREFIX)/share/man
 INSTALL  ?= install
 
-# Headless display for the GUI shot tests. Ask for a 24-bit TrueColor screen.
-# Real displays (X11, Wayland, macOS) are TrueColor, and SDL3 renders into a
-# TrueColor framebuffer; 8-bit paletted (PseudoColor) framebuffers are long
-# deprecated and SDL cannot open a window on one. Older xvfb-run still defaults
-# to an 8-bit screen (640x480x8), so pin a TrueColor depth that matches the
-# displays PGUI actually targets. Newer xvfb-run already defaults to 24-bit.
+# Platform detection. macOS (Darwin) differs from Linux in three ways the build
+# must account for: FPC does not emit -lSDL3 from `external 'SDL3'` on Darwin the
+# way it does for ELF, so the linker needs the library named explicitly; the GUI
+# shot tests run against the real display, since there is no Xvfb; and the C glue
+# is compiled for the same macOS version FPC links against (its aarch64-darwin
+# default, 11.0), so the object files do not warn about a version mismatch. The
+# deployment target is deliberately left at that default and not raised to the
+# running system: FPC 3.2.2 miscompiles the thread-variable table for a newer
+# target, which the current ld rejects as misaligned. The remaining link notes
+# (the Homebrew dylibs were built for a newer macOS) are harmless.
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+  MACOS_MIN  := 11.0
+  DARWIN_FPC := -k-lSDL3
+  DARWIN_CC  := -mmacosx-version-min=$(MACOS_MIN)
+else
+  DARWIN_FPC :=
+  DARWIN_CC  :=
+endif
+
+# How the GUI shot tests are launched. On Linux they run under Xvfb on a
+# 24-bit TrueColor screen. Real displays (X11, Wayland, macOS) are TrueColor, and
+# SDL3 renders into a TrueColor framebuffer; 8-bit paletted (PseudoColor)
+# framebuffers are long deprecated and SDL cannot open a window on one. Older
+# xvfb-run still defaults to an 8-bit screen (640x480x8), so pin a TrueColor
+# depth that matches the displays PGUI actually targets. Newer xvfb-run already
+# defaults to 24-bit.
+#
+# macOS has no Xvfb; there the tests run directly against the window server, as a
+# background app (SDL_MAC_BACKGROUND_APP) so a shot run neither adds a Dock icon
+# nor steals focus from whatever the user is doing.
+ifeq ($(UNAME_S),Darwin)
+XVFB := env SDL_MAC_BACKGROUND_APP=1
+else
 XVFB := xvfb-run -a -s "-screen 0 1280x1024x24"
+endif
 
 # Locate SDL3 and FreeType through pkg-config, so no machine path is baked in.
 SDL_LIBDIR := $(shell pkg-config --variable=libdir sdl3)
@@ -48,9 +77,10 @@ FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
 # -Mobjfpc modern mode, -Sh managed strings, -O2 optimise.
 # -Fo adds BUILDDIR to the object search path so a {$L} directive finds the C
 # glue object. -Fl and the rpath point the linker and the built binary at the
-# SDL3 library directory that pkg-config reports.
+# SDL3 library directory that pkg-config reports. DARWIN_FPC adds the macOS-only
+# link flags and is empty elsewhere.
 FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
-            -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
+            -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR) $(DARWIN_FPC)
 
 .PHONY: all check smoke config menumode fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
         widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
@@ -101,13 +131,13 @@ all: version smoke config menumode fontfind menukbd focus layout scrollbar slide
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
-	$(CC) -c -O2 -Wall -I$(CSRCDIR) $(FT_CFLAGS) -o $@ $<
+	$(CC) -c -O2 -Wall $(DARWIN_CC) -I$(CSRCDIR) $(FT_CFLAGS) -o $@ $<
 
 # The embedded backend's font glue: stb_truetype, a single vendored public-domain
 # header compiled in, so a game links no FreeType. No pkg-config dependency.
 $(BUILDDIR)/pgfont_stb.o: $(CSRCDIR)/pgfont_stb.c $(CSRCDIR)/pgfont.h \
                           $(CSRCDIR)/stb_truetype.h | $(BUILDDIR)
-	$(CC) -c -O2 -Wall -I$(CSRCDIR) -o $@ $<
+	$(CC) -c -O2 -Wall $(DARWIN_CC) -I$(CSRCDIR) -o $@ $<
 
 # svg2xvh: a host build tool that cooks an SVG into an .xvh stroke-vector header,
 # using the vendored nanosvg parser. The cooked .xvh art is committed, so this is
@@ -128,7 +158,7 @@ icons-cook: $(BUILDDIR)/svg2xvh
 # Named pgvec_art.o so it does not clash with the Pascal unit pgvec's own object.
 XVH := $(wildcard assets/icons/*.xvh)
 $(BUILDDIR)/pgvec_art.o: $(CSRCDIR)/pgvec_art.c $(CSRCDIR)/pgvec.h $(XVH) | $(BUILDDIR)
-	$(CC) -c -O2 -Wall -I$(CSRCDIR) -Iassets/icons -o $@ $<
+	$(CC) -c -O2 -Wall $(DARWIN_CC) -I$(CSRCDIR) -Iassets/icons -o $@ $<
 
 smoke: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/smoke.pas

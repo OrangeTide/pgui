@@ -64,8 +64,16 @@ tagged, these entries move under it with the date.
   and a tracked `commit-msg` hook installed with `make hooks`.
 - A Windows port: FPC cross-compiles to Win64 and the suite runs under Wine
   (`make wine-check`), with the SDL3 binding, Windows font discovery, and the
-  System 7 chrome and widgets rendering through SDL3 and a Win64 FreeType. The
-  macOS stays deferred.
+  System 7 chrome and widgets rendering through SDL3 and a Win64 FreeType.
+- A macOS port, native on Apple Silicon (FPC and SDL3 from Homebrew), with the
+  whole suite green. The SDL host now draws each window into a render-target
+  texture and blits it on Present, so a headless screenshot reads back correctly
+  on Metal, where a presented back buffer is undefined. Font discovery maps a
+  family to a shipped system font, since macOS has no fontconfig. The embedded
+  (stb_truetype) backend masks the FP exceptions its rasterizer would otherwise
+  trap. The Makefile detects Darwin: it names the SDL3 library to the linker,
+  runs the GUI tests against the window server as a background app in place of
+  Xvfb, and builds the C glue for the compiler's own deployment target.
 - Windows filesystem support, so the Finder and file dialog work on Windows: `pgfs`
   gained a computer root that lists the drive letters, a `ChildPath` that joins with
   the native separator and turns a drive `C:` into the root `C:\`, an `Up` from a

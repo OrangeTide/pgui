@@ -141,11 +141,19 @@ The two shipped themes are the worked examples. See
 - SDL3, with development headers, for the native backend.
 - FreeType2, with development headers, for font rasterizing.
 - A C compiler and `pkg-config` to build the small font-glue object.
-- An X11 display to run a program. A window manager is optional, and is needed only
-  to drag or resize a window.
+- A display to run a program: X11 on Linux, or the native window server on macOS
+  and Windows. On Linux a window manager is optional, needed only to drag or
+  resize a window; on macOS and Windows the system supplies one.
 
-The test suite also uses `Xvfb` and ImageMagick (`convert`) to run and capture the
-GUI headlessly, but the library and examples do not need them.
+On macOS the dependencies come from Homebrew:
+
+```sh
+brew install fpc sdl3 freetype pkg-config
+```
+
+The test suite also uses ImageMagick (`convert`) to convert and compare the
+captured frames, and on Linux `Xvfb` to run the GUI headlessly. The library and
+examples do not need either.
 
 ## Building
 
@@ -153,13 +161,16 @@ From the repository root:
 
 ```sh
 make            # build the library units, tests, and examples into build/
-make check      # build and run the whole test suite (headless, under Xvfb)
+make check      # build and run the whole test suite, capturing every screen
 make examples   # build just the example programs
 ```
 
 The build compiles the Pascal units into `build/` and a small C object
 (`build/pgfont_ft.o`) that wraps the FreeType rasterizer. SDL3 and FreeType are
-located through `pkg-config`, so no machine path is baked in.
+located through `pkg-config`, so no machine path is baked in. The Makefile reads
+`uname` and adjusts: on Linux `make check` runs the GUI tests under Xvfb, and on
+macOS it runs them against the window server as a background app, so a test run
+adds no Dock icon and does not steal focus.
 
 ## Quick start
 
@@ -291,9 +302,10 @@ Models and composites (`pgtextedit`, `pgmenu`, `pgfs`, `pgbrowse`, `pgicons`,
 
 PGUI works and is tested: every widget has a headless logic test and a rendered
 screenshot check, all wired into `make check`. It is young, so expect rough edges.
-It runs on Linux/X11 and on Windows: the Windows build cross-compiles with FPC and
-is tested under Wine (`make wine-check`), the Finder and file dialog included.
-macOS is deferred. Both backends ship, the native SDL3 one and the embedded one;
+It runs on Linux/X11, on macOS, and on Windows. The macOS build is native (FPC and
+SDL3 from Homebrew) and the whole suite passes on Apple Silicon. The Windows build
+cross-compiles with FPC and is tested under Wine (`make wine-check`), the Finder and
+file dialog included. Both backends ship, the native SDL3 one and the embedded one;
 the text views scroll horizontally; and two themes are available. The API may still
 shift.
 

@@ -10,6 +10,11 @@ unit pghostsdl;
   backend owns the font scheme, and every window's canvas draws its text through
   that face.
 
+  A window draws into a render-target texture, not straight into the back buffer;
+  Present blits that texture to the back buffer and shows it. This keeps a
+  headless screenshot valid on every backend: a back buffer read after Present is
+  undefined on Metal and Direct3D, while the texture persists.
+
   The window id a caller holds is the SDL window id, so an incoming SDL event
   maps straight back to the PGUI window it targets. }
 
@@ -25,6 +30,7 @@ type
     Id:      TPgWindowId;      { equals the SDL window id }
     Win:     PSDL_Window;
     Ren:     PSDL_Renderer;
+    Tex:     PSDL_Texture;     { the render target a frame is drawn into }
     Canvas:  TSdlCanvas;
     W, H:    LongInt;
     HitProc: TPgHitTest;
@@ -41,6 +47,7 @@ type
     function IndexById(id: TPgWindowId): LongInt;
     function IndexBySdl(win: PSDL_Window): LongInt;
     function Add(const rec: TSdlWindowRec): LongInt;
+    procedure MakeTargetTex(i: LongInt);
     function Translate(const e: TSDL_Event; out ev: TPgEvent): Boolean;
   public
     {** start SDL, mask the FPU exceptions SDL would otherwise trap, and open the
@@ -68,8 +75,10 @@ type
     function PollEvent(out ev: TPgEvent): Boolean; override;
     function WindowCount: LongInt; override;
 
-    {** save a window's current back buffer to a BMP file, for tests and
-      headless capture. Returns False on an unknown id or a write failure. }
+    {** save a window's current frame to a BMP file, for tests and headless
+      capture. Reads the render-target texture the frame was drawn into, so the
+      result is valid even after Present. Returns False on an unknown id or a
+      write failure. }
     function SaveShot(id: TPgWindowId; const path: String): Boolean;
   end;
 
@@ -174,6 +183,7 @@ begin
   for i := 0 to High(FWindows) do
     if FWindows[i].InUse then begin
       FWindows[i].Canvas.Free;
+      if FWindows[i].Tex <> nil then SDL_DestroyTexture(FWindows[i].Tex);
       SDL_DestroyRenderer(FWindows[i].Ren);
       SDL_DestroyWindow(FWindows[i].Win);
       FWindows[i].InUse := False;
@@ -224,11 +234,39 @@ begin
   Add := High(FWindows);
 end;
 
+{ Give a window a render-target texture sized to the renderer's output and point
+  the renderer at it, so every frame is drawn into the texture rather than the
+  window's back buffer. Present blits the texture to the back buffer. This keeps a
+  SaveShot read-back valid after Present: a back buffer is undefined once it has
+  been presented on some backends (Metal, D3D), while the texture persists. It
+  also sidesteps the one-frame viewport lag a back-buffer read would see after a
+  resize, since the texture is sized explicitly. Called at open and on each
+  resize; the old texture, if any, is dropped first. }
+procedure TSdlHost.MakeTargetTex(i: LongInt);
+var
+  pw, ph: cint;
+begin
+  if FWindows[i].Tex <> nil then begin
+    SDL_SetRenderTarget(FWindows[i].Ren, nil);
+    SDL_DestroyTexture(FWindows[i].Tex);
+    FWindows[i].Tex := nil;
+  end;
+  if not SDL_GetCurrentRenderOutputSize(FWindows[i].Ren, @pw, @ph) then begin
+    pw := FWindows[i].W;
+    ph := FWindows[i].H;
+  end;
+  if (pw <= 0) or (ph <= 0) then exit;
+  FWindows[i].Tex := SDL_CreateTexture(FWindows[i].Ren,
+    SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, pw, ph);
+  SDL_SetRenderTarget(FWindows[i].Ren, FWindows[i].Tex);
+end;
+
 { ---- windows ---- }
 
 function TSdlHost.OpenWindow(const title: String; w, h: LongInt): TPgWindowId;
 var
   rec: TSdlWindowRec;
+  idx: LongInt;
 begin
   OpenWindow := 0;
   if not FReady then exit;
@@ -250,7 +288,8 @@ begin
   rec.W := w;
   rec.H := h;
   rec.InUse := True;
-  Add(rec);
+  idx := Add(rec);
+  MakeTargetTex(idx);
   SDL_SetWindowHitTest(rec.Win, @HostHitTrampoline, Pointer(Self));
   { let the window deliver peTextInput events for the text widgets }
   SDL_StartTextInput(rec.Win);
@@ -264,11 +303,13 @@ begin
   i := IndexById(id);
   if i < 0 then exit;
   FWindows[i].Canvas.Free;
+  if FWindows[i].Tex <> nil then SDL_DestroyTexture(FWindows[i].Tex);
   SDL_DestroyRenderer(FWindows[i].Ren);
   SDL_DestroyWindow(FWindows[i].Win);
   FWindows[i].InUse := False;
   FWindows[i].Win := nil;
   FWindows[i].Ren := nil;
+  FWindows[i].Tex := nil;
   FWindows[i].Canvas := nil;
 end;
 
@@ -336,7 +377,14 @@ var
   i: LongInt;
 begin
   i := IndexById(id);
-  if i >= 0 then SDL_RenderPresent(FWindows[i].Ren);
+  if i < 0 then exit;
+  { blit the target texture to the back buffer, present it, then re-select the
+    texture so drawing and a later SaveShot still target it. }
+  SDL_SetRenderTarget(FWindows[i].Ren, nil);
+  SDL_RenderClear(FWindows[i].Ren);
+  SDL_RenderTexture(FWindows[i].Ren, FWindows[i].Tex, nil, nil);
+  SDL_RenderPresent(FWindows[i].Ren);
+  SDL_SetRenderTarget(FWindows[i].Ren, FWindows[i].Tex);
 end;
 
 function TSdlHost.WindowCount: LongInt;
@@ -371,6 +419,9 @@ begin
         if i >= 0 then begin
           FWindows[i].W := ev.W;
           FWindows[i].H := ev.H;
+          { resize the target texture to the new output size before the app
+            repaints into it }
+          MakeTargetTex(i);
         end;
       end;
     SDL_EVENT_WINDOW_EXPOSED:

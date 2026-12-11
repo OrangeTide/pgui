@@ -20,6 +20,9 @@ uses
 
 implementation
 
+uses
+  Math;
+
 {$IFDEF WINDOWS}
 { The mingw C runtime objects reference a bare atexit, but msvcrt exposes it only
   as an import stub, which FPC's linker does not thunk. Forward a real atexit to
@@ -49,5 +52,16 @@ end;
 {$LINKLIB msvcrt}
 {$LINKLIB kernel32}
 {$ENDIF}
+
+initialization
+  { stb_truetype's rasterizer does floating-point work that FPC leaves the FPU
+    set to trap by default. On macOS/AArch64 that trap fires the first time a
+    glyph is rendered and aborts the program; other targets have tolerated it so
+    far. Linking this unit is what selects the stb rasterizer, so mask the same
+    set of FP exceptions the native SDL host masks for SDL's own float code. A
+    program that uses the stb backend without a host (a bare font or canvas test,
+    say) is covered by this too. }
+  SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow,
+    exUnderflow, exPrecision]);
 
 end.
