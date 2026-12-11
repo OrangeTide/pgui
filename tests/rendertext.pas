@@ -12,7 +12,8 @@ program rendertext;
 {$mode objfpc}{$H+}
 
 uses
-  Math, ctypes, sdl3, sdl3util, pgcanvas, pgfont, pgfontnative, pgcanvassdl;
+  Math, ctypes, sdl3, sdl3util, pgcanvas, pgfont, pgfontfind, pgfontnative,
+  pgcanvassdl;
 
 var
   fontPath, outPath: String;
@@ -23,7 +24,7 @@ var
   surf: PSDL_Surface;
 begin
   if ParamCount >= 1 then fontPath := ParamStr(1)
-  else fontPath := 'assets/fonts/DejaVuSans.ttf';
+  else fontPath := PgFindFont('');
   outPath := 'build/rendertext.bmp';
 
   { SDL and graphics drivers do FP operations that FPC would otherwise trap.

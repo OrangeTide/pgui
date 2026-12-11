@@ -28,7 +28,9 @@ function PgFindFont(const prefer: String = ''): String;
 implementation
 
 uses
-  SysUtils {$IFDEF UNIX}, ctypes, Unix{$ENDIF};
+  SysUtils
+  {$IFDEF UNIX}, ctypes, Unix, BaseUnix{$ENDIF}
+  {$IFDEF WINDOWS}, Windows{$ENDIF};
 
 {$IFDEF UNIX}
 { Read the environment through libc, so a value set in this process (not only one
@@ -45,8 +47,9 @@ end;
 {$ELSE}
 function EnvVar(const name: String): String;
 begin
-  { On Windows the RTL reads the live process environment. }
-  EnvVar := GetEnvironmentVariable(name);
+  { On Windows the RTL reads the live process environment. Qualify it, since the
+    Windows unit also exports a GetEnvironmentVariable (the three-argument API). }
+  EnvVar := SysUtils.GetEnvironmentVariable(name);
 end;
 {$ENDIF}
 
@@ -55,6 +58,49 @@ function IfFile(const path: String): String;
 begin
   if (path <> '') and FileExists(path) then IfFile := path else IfFile := '';
 end;
+
+{$IFDEF DARWIN}
+function _NSGetExecutablePath(buf: PChar; var bufsize: cuint32): cint;
+  cdecl; external 'c';
+{$ENDIF}
+
+{ The directory the running binary lives in, with a trailing path delimiter.
+  ParamStr(0) can be a bare command name when the binary was found on PATH, so
+  ask the OS for the real image path first; fall back to ParamStr(0) if it will
+  not answer. This is what lets a vendored font sit beside an installed binary
+  and be found no matter the working directory the program runs from. }
+function ExeDir: String;
+{$IFDEF WINDOWS}
+var
+  buf: array[0..1023] of Char;
+  n: DWORD;
+begin
+  n := GetModuleFileName(0, @buf[0], Length(buf));
+  if n > 0 then ExeDir := ExtractFilePath(String(PChar(@buf[0])))
+  else ExeDir := ExtractFilePath(ParamStr(0));
+end;
+{$ELSE}
+  {$IFDEF DARWIN}
+var
+  buf: array[0..4095] of Char;
+  sz: cuint32;
+  p: String;
+begin
+  sz := SizeOf(buf);
+  if _NSGetExecutablePath(@buf[0], sz) = 0 then p := String(PChar(@buf[0]))
+  else p := ParamStr(0);
+  ExeDir := ExtractFilePath(ExpandFileName(p));
+end;
+  {$ELSE}
+var
+  link: String;
+begin
+  link := fpReadLink('/proc/self/exe');
+  if link <> '' then ExeDir := ExtractFilePath(link)
+  else ExeDir := ExtractFilePath(ParamStr(0));
+end;
+  {$ENDIF}
+{$ENDIF}
 
 {$IFDEF UNIX}
 { Ask fontconfig for a family's file through fc-match. Returns '' if fc-match is
@@ -189,8 +235,10 @@ begin
   if r <> '' then Exit(r);
 
   { 3. the vendored font, next to the binary (installed under ../share) or in
-    the current directory (an in-tree run) }
-  exeDir := ExtractFilePath(ParamStr(0));
+    the current directory (an in-tree run). Resolve against the binary's real
+    directory, not the working directory, so a run from anywhere still finds it. }
+  exeDir := '';          { settles a spurious Windows "not initialized" warning }
+  exeDir := ExeDir;
   r := IfFile(exeDir + '../share/pgui/assets/fonts/DejaVuSans.ttf');
   if r <> '' then Exit(r);
   r := IfFile(exeDir + 'assets/fonts/DejaVuSans.ttf');

@@ -310,7 +310,7 @@ begin
   if topMode then modeStr := 'top' else modeStr := 'frame';
   WriteLn('menubar mode=', modeStr, ' theme=', themeName);
 
-  host := TSdlHost.Create('assets/fonts/DejaVuSans.ttf', 14);
+  host := TSdlHost.Create(14);
   if not host.Ready then begin
     WriteLn('host init failed (no display?)');
     host.Free;

@@ -191,7 +191,7 @@ begin
 
   shot := (ParamCount >= 1) and (ParamStr(1) = '--shot');
 
-  host := TCocoaHost.Create('assets/fonts/DejaVuSans.ttf', 15);
+  host := TCocoaHost.Create(15);
   if not host.Ready then begin
     WriteLn('cocoa host init failed: ', host.LastError);
     host.Free;

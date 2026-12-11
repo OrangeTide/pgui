@@ -158,7 +158,7 @@ var
 begin
   shot := (ParamCount >= 1) and (ParamStr(1) = '--shot');
 
-  host := TSdlHost.Create('assets/fonts/DejaVuSans.ttf', 15);
+  host := TSdlHost.Create(15);
   if not host.Ready then begin
     WriteLn('host init failed (no display?)');
     host.Free;

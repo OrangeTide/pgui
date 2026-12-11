@@ -209,9 +209,9 @@ begin
   gWin32Host := Self;
   PgClipGetHook := @Win32ClipGet;
   PgClipSetHook := @Win32ClipSet;
-  FFace := TFontFace.CreateFromFile(fontPath, fontSize);
+  FFace := PgOpenFace(fontPath, fontSize);
   FReady := (FFace <> nil) and FFace.IsValid;
-  if not FReady then FLastError := 'could not open font: ' + fontPath;
+  if not FReady then FLastError := 'could not open a font (tried ' + fontPath + ')';
 end;
 
 constructor TWin32Host.Create(fontSize: LongInt);

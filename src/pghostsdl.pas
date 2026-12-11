@@ -155,7 +155,11 @@ begin
     exUnderflow, exPrecision]);
   FReady := SDL_Init(SDL_INIT_VIDEO);
   if not FReady then FLastError := 'SDL_Init failed: ' + SdlError;
-  FFace := TFontFace.CreateFromFile(fontPath, fontSize);
+  FFace := PgOpenFace(fontPath, fontSize);
+  if FReady and not ((FFace <> nil) and FFace.IsValid) then begin
+    FReady := False;
+    FLastError := 'could not open a font (tried ' + fontPath + ')';
+  end;
   { route the widget clipboard through SDL }
   PgClipGetHook := @SdlClipGet;
   PgClipSetHook := @SdlClipSet;

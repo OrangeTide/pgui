@@ -442,9 +442,9 @@ begin
   { route the widget clipboard through NSPasteboard }
   PgClipGetHook := @CocoaClipGet;
   PgClipSetHook := @CocoaClipSet;
-  FFace := TFontFace.CreateFromFile(fontPath, fontSize);
+  FFace := PgOpenFace(fontPath, fontSize);
   FReady := (FFace <> nil) and FFace.IsValid;
-  if not FReady then FLastError := 'could not open font: ' + fontPath;
+  if not FReady then FLastError := 'could not open a font (tried ' + fontPath + ')';
   gHost := Self;
 end;
 

@@ -910,7 +910,12 @@ own build. `make install` lays them out under `PREFIX`:
   `lib/pgui/pgfont_stb.o`, the stb_truetype one for an embedded build. A program
   links whichever its backend needs; only one per build.
 - `share/pgui/assets/fonts` -- the bundled font, found at run time by the font
-  discovery (see `pgfontfind`) when no `PGUI_FONT` or system font is set.
+  discovery (see `pgfontfind`) when no `PGUI_FONT` or system font is set. The
+  discovery resolves this step against the running binary's real directory (asked
+  of the OS, not `ParamStr(0)`), so an installed or in-tree binary finds the font
+  from any working directory. A host handed an explicit path it cannot open falls
+  back to the same discovery through `pgfont.PgOpenFace`, rather than running with
+  an invalid face.
 - `bin/pgui-flags` -- a script that prints the FPC flags to build against the
   install: the unit path (`-Fu`), the glue object path (`-Fo`), and the SDL
   library path and rpath, resolved from `pkg-config` each time it runs. The glue

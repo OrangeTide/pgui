@@ -372,6 +372,24 @@ begin
 
   WriteLn('input ok (X2: button, wheel, motion, keys, resize, close)');
 end;
+
+{ A host given a font path it cannot open must fall back to PgFindFont, not run
+  with an invalid face, so a binary started from the wrong directory still draws
+  text. Ready reflects the font that actually opened. }
+procedure CheckFontFallback;
+var
+  h: TX11Host;
+begin
+  h := TX11Host.Create('/nonexistent/no-such-font.ttf', 15);
+  if not h.Ready then begin
+    WriteLn('font fallback failed: ', h.LastError);
+    h.Free;
+    Halt(1);
+  end;
+  h.Free;
+  WriteLn('ok   a bad font path falls back to a found font');
+end;
+
 {$ENDIF}
 
 var
@@ -389,7 +407,7 @@ begin
 
   shot := (ParamCount >= 1) and (ParamStr(1) = '--shot');
 
-  host := TX11Host.Create('assets/fonts/DejaVuSans.ttf', 15);
+  host := TX11Host.Create(15);
   if not host.Ready then begin
     WriteLn('x11 host init failed: ', host.LastError);
     host.Free;
@@ -435,6 +453,7 @@ begin
   CheckInput(host, id);
   CheckChrome(host);
   CheckClipboard(host);
+  CheckFontFallback;
   {$ENDIF}
 
   theme.Free;

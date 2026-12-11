@@ -169,3 +169,16 @@ tagged, these entries move under it with the date.
   `TEmbeddedHost.DrawDecorations`. The `examples/embedded.pas` demo is now a small
   window-manager playground. Also widened the keyboard focus ring on the checkbox
   and radio group, which clipped their box and label.
+
+### Fixed
+
+- Robust font paths, so a binary finds its font from any working directory.
+  `PgFindFont`'s vendored-font step now resolves against the running binary's real
+  directory, asked of the OS (`/proc/self/exe` on Linux, `GetModuleFileName` on
+  Windows, `_NSGetExecutablePath` on macOS), instead of `ParamStr(0)` or the
+  current directory. A host given an explicit font path it cannot open falls back
+  to that discovery through the new `pgfont.PgOpenFace`, rather than running with
+  an invalid face, and `Ready` now reflects the font that actually opened (the
+  SDL3 host did not check face validity before). The tests no longer hardcode a
+  relative `assets/fonts/DejaVuSans.ttf`; each takes the font through the
+  font-finding host constructor, as the examples do.

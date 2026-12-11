@@ -711,25 +711,29 @@ Arc 11 cross-build so it needs no Windows host.
   link FreeType static, no SDL. The native build (`make check`) builds the stubs so
   they keep compiling and skip.
 
-## Arc 23 - Run a binary from any directory (robust font paths) (planned)
+## Arc 23 - Run a binary from any directory (robust font paths) (built)
 
 A PGUI program should find its font no matter the working directory it runs from.
 Most examples take the font through `TSdlHost.Create(size)`, which calls
 `PgFindFont` and works from anywhere, but several tests (and any app that copies
 them) pass a hardcoded `assets/fonts/DejaVuSans.ttf` relative to the current
 directory, so run from elsewhere the face fails to open and text comes out blank.
-Harden it:
+Hardened:
 
-- When the host is given an explicit font path it cannot open, fall back to
-  `PgFindFont` instead of running with an invalid face, and have `Ready` reflect
-  whether a usable font was actually opened.
-- Resolve `PgFindFont`'s vendored-font step against the executable's real
-  directory, not the working directory, so an in-tree or installed binary finds
-  the bundled font from anywhere.
-- Drop the hardcoded relative font paths in the tests; take the font the way the
-  examples do.
+- Done. When a host is given an explicit font path it cannot open, it now falls
+  back through the new `pgfont.PgOpenFace` to `PgFindFont` instead of running with
+  an invalid face, and `Ready` reflects the font that actually opened. All four
+  hosts (SDL3, X11, Win32, Cocoa) share this; the SDL host now checks face
+  validity too, which it did not before.
+- Done. `PgFindFont`'s vendored-font step resolves against the executable's real
+  directory (via `/proc/self/exe` on Linux, `GetModuleFileName` on Windows,
+  `_NSGetExecutablePath` on macOS), not `ParamStr(0)` or the working directory, so
+  an in-tree or installed binary finds the bundled font from anywhere.
+- Done. The tests no longer hardcode `assets/fonts/DejaVuSans.ttf`; each takes the
+  font through the font-finding host constructor, the way the examples do. A new
+  `x11` check asserts a bad explicit path falls back to a found font.
 
-Needs only the font discovery and the host (Arcs 1, 10); independent of the
+Needed only the font discovery and the host (Arcs 1, 10); was independent of the
 others.
 
 ## Arc 24 - Embedded fallback font (planned)
@@ -888,7 +892,7 @@ longer needs SDL. Arc 20 ports the SDL3 multi-window backend to macOS and needs
 only that backend and the build. Arc 21 adds a macOS menu bar through a Cocoa
 bridge, on top of Arc 20 and the menu model (Arc 1). Arc 22 opens the way to
 OS-native backends, which stand on the software canvas from Arc 19 and the widget
-core (Arcs 1 through 8) and are independent of each other. Arc 23 hardens the font
+core (Arcs 1 through 8) and are independent of each other. Arc 23 hardened the font
 lookup against the working directory, and Arc 24 adds a compiled-in fallback font;
 both touch only the font discovery and the build (Arcs 1, 10, 18) and are
 independent of each other and of the backends. Arc 25 scopes the first OS-native

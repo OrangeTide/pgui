@@ -57,10 +57,29 @@ type
     function Render(codepoint: LongInt): TGlyphBitmap;
   end;
 
+{** open path at pixelSize; if it will not open (missing or unreadable), fall
+  back to a font PgFindFont locates, so a wrong or stale explicit path still
+  yields text whenever any system or vendored font exists. The returned face can
+  still be invalid when neither opens, so the caller checks IsValid. }
+function PgOpenFace(const path: String; pixelSize: LongInt): TFontFace;
+
 implementation
 
 uses
-  Classes, SysUtils;
+  Classes, SysUtils, pgfontfind;
+
+function PgOpenFace(const path: String; pixelSize: LongInt): TFontFace;
+var
+  alt: String;
+begin
+  PgOpenFace := TFontFace.CreateFromFile(path, pixelSize);
+  if PgOpenFace.IsValid then Exit;
+  alt := PgFindFont('');
+  if (alt <> '') and (alt <> path) then begin
+    PgOpenFace.Free;
+    PgOpenFace := TFontFace.CreateFromFile(alt, pixelSize);
+  end;
+end;
 
 { ---- the flat C rasterizer, resolved from the backend's glue object ---- }
 function pgfont_open_mem(data: Pointer; len, pixelSize: cint): Pointer; cdecl; external;
