@@ -83,14 +83,14 @@ FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
 # glue object. -Fl and the rpath point the linker and the built binary at the
 # SDL3 library directory that pkg-config reports. DARWIN_FPC adds the macOS-only
 # link flags and is empty elsewhere.
-# The Cocoa backend (Arc 25) links no SDL3, which is a point of the port. Its
-# targets use COCOA_FPCFLAGS, the same flags without -lSDL3. The Homebrew library
-# path and rpath stay, since FreeType (pgfontnative) still needs them on macOS.
-COCOA_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
-                  -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
-FPCFLAGS := $(COCOA_FPCFLAGS) $(DARWIN_FPC)
+# The OS-native backends (Arc 22, Arc 25) link no SDL3, which is a point of the
+# ports. Their targets use NATIVE_FPCFLAGS, the same flags without -lSDL3. The
+# library path and rpath stay, since FreeType (pgfontnative) still needs them.
+NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
+                   -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
+FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
 
-.PHONY: all check smoke config menumode macmenu cocoa cocoaapp fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
+.PHONY: all check smoke config menumode macmenu cocoa cocoaapp x11 fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
         widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
@@ -135,7 +135,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode macmenu cocoa cocoaapp fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+all: version smoke config menumode macmenu cocoa cocoaapp x11 fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -186,13 +186,18 @@ macmenu: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 # FreeType glue on Darwin, and builds to a runtime skip (exit 77) elsewhere, so it
 # stays in the uniform build and check lists.
 cocoa: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
-	$(FPC) $(COCOA_FPCFLAGS) $(COCOA_FPC) tests/cocoa.pas
+	$(FPC) $(NATIVE_FPCFLAGS) $(COCOA_FPC) tests/cocoa.pas
 
 # The app shell over the Cocoa host (Arc 25, M25.4): TApp + the pgmenumac menu
 # bridge + the NSPasteboard clipboard. Links Cocoa on Darwin, skips (77) elsewhere.
-# No SDL3: COCOA_FPCFLAGS drops -lSDL3.
+# No SDL3: NATIVE_FPCFLAGS drops -lSDL3.
 cocoaapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
-	$(FPC) $(COCOA_FPCFLAGS) $(COCOA_FPC) tests/cocoaapp.pas
+	$(FPC) $(NATIVE_FPCFLAGS) $(COCOA_FPC) tests/cocoaapp.pas
+
+# The X11 native host test (Arc 22, X1). Xlib auto-links X11; no SDL3. On Linux it
+# builds and runs under Xvfb; off Linux it builds a stub that skips (77).
+x11: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(NATIVE_FPCFLAGS) tests/x11.pas
 
 fontfind: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fontfind.pas
@@ -525,7 +530,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode macmenu cocoa cocoaapp fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+check: version smoke config menumode macmenu cocoa cocoaapp x11 fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
@@ -533,6 +538,7 @@ check: version smoke config menumode macmenu cocoa cocoaapp fontfind menukbd foc
 	@$(BUILDDIR)/macmenu; s=$$?; if [ $$s -eq 77 ]; then echo "macmenu: skipped (macOS only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@env SDL_MAC_BACKGROUND_APP=1 $(BUILDDIR)/cocoa --shot; s=$$?; if [ $$s -eq 77 ]; then echo "cocoa: skipped (macOS only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@env SDL_MAC_BACKGROUND_APP=1 $(BUILDDIR)/cocoaapp --shot; s=$$?; if [ $$s -eq 77 ]; then echo "cocoaapp: skipped (macOS only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
+	@$(XVFB) $(BUILDDIR)/x11 --shot; s=$$?; if [ $$s -eq 77 ]; then echo "x11: skipped (Linux only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(BUILDDIR)/fontfind
 	$(BUILDDIR)/menukbd
 	$(BUILDDIR)/focus

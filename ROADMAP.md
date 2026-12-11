@@ -592,9 +592,40 @@ Targets, roughly in order of payoff:
   (the Arc 21 bridge is reused) and is where Metal, if any, would go. Scoped as
   Arc 25.
 
-X11 and Win32 are not yet broken into milestones; Cocoa is (Arc 25) and goes
-first, as the template. Each needs the widget core and the canvas seam (Arcs 1
-through 8) and the software canvas (Arc 19); none needs the others.
+Cocoa went first (Arc 25) and is the template. X11 follows, broken into milestones
+below; Win32 is still unscoped. Each needs the widget core and the canvas seam
+(Arcs 1 through 8) and the software canvas (Arc 19); none needs the others.
+
+### X11 (Xlib)
+
+A `TWindowHost` over Xlib, drawing `pgcanvasmem.TMemCanvas` to a window with
+`XPutImage` and no SDL, for a lightweight Linux app. FreeType text through
+`pgfontnative`, as the SDL desktop build uses. It follows the Cocoa host's shape:
+software pixels, native window and input only (option (a) of the drawing model).
+Built and tested on Linux under Xvfb, so it needs no new hardware.
+
+- X1 Pixels on screen. Done, as `pghostx11` and the `x11` shot test. It opens a
+  window, wraps each window's `TMemCanvas` RGBA buffer in an `XImage` (whose data
+  pointer is the canvas's own, cleared before the struct is freed so the buffer is
+  not), and implements `OpenWindow`, `CloseWindow`, `CanvasOf`, and `Present`
+  (`XPutImage` then `XFlush`). `SaveShot` writes the buffer to a PNG through
+  `fpwritepng`, so a shot needs no mapped window. The `$AARRGGBB` buffer maps
+  straight to a little-endian TrueColor visual, so no channel swap. Built and run
+  under Xvfb; the binary links Xlib and FreeType, no SDL.
+- X2 Input. Translate `ButtonPress`/`Release`, `MotionNotify`, `KeyPress`/`Release`
+  (keysym to the seam's HID scancodes, the rest as `peTextInput`), `ConfigureNotify`
+  (resize), the `WM_DELETE_WINDOW` client message (close), `FocusIn`/`Out`, and
+  `Expose`. `PollEvent` drains the X queue.
+- X3 Borderless chrome. Remove decorations with `_MOTIF_WM_HINTS`, and drive
+  drag-move and resize from the chrome hit test through `_NET_WM_MOVERESIZE` where
+  a window manager offers it, else a manual tracking fallback. `SetTitle`,
+  `GetWindowSize`, `SetWindowSize`, `SetWindowPosition`.
+- X4 Platform fit. The clipboard through the `CLIPBOARD` selection, wired into the
+  `pgclip` hooks, and the shell (`TApp`) run over the X11 host (an `x11app` test).
+- X5 HiDPI. Deferred, the same cross-backend change the Cocoa host defers (see the
+  Drawing Model section in `DESIGN.md`); 1x for now.
+- X6 Build and tests. The `pghostx11` unit, the X11 link, a Linux-only shot test
+  under Xvfb, and the shell test, all without SDL.
 
 ## Arc 23 - Run a binary from any directory (robust font paths) (planned)
 
