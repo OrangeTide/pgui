@@ -144,10 +144,10 @@ candidate for a later rename.
 
 ## Drawing Model
 
-This section records an open design question, not a settled decision. The shared
-drawing core described first is real and in the code. The native-drawing extension
-after it is a proposal under consideration, and it may be more than the toolkit
-needs. The software canvas earns its place either way.
+The shared drawing core described first is real and in the code. The
+native-drawing extension after it is a recorded possibility, not a plan: the
+native backends draw through the software canvas (decision below), and the push
+model stays on the shelf. The software canvas earns its place either way.
 
 ### What every backend shares today
 
@@ -244,23 +244,27 @@ surfaces. So native subpixel and the shared coverage-sprite cache are mutually
 exclusive by construction, another reason the native path has to be a separate
 seam.
 
-### The open decision
+### The decision
 
-The native backends (X11, Win32, Cocoa) can be built two ways.
+A native backend can be built two ways.
 
-- (a) Native window and input, PGUI's software canvas for pixels. This is how
-  Arc 25 scopes the Cocoa backend today. Simpler, and the result looks like the
-  software canvas everywhere, which is a little rough on text.
+- (a) Native window and input, PGUI's software canvas for pixels. Simpler, and the
+  result looks like the software canvas everywhere, which is a little rough on
+  text.
 - (b) Native drawing as well, the push model above, for native-quality
   anti-aliasing and text per platform.
 
-(b) is not decided, and it may be over-tuned for a System 7 toolkit whose look is
-deliberately flat and rectangular. If it is wanted, the canvas seam needs the
-push-model vocabulary (backend `DrawText`, backend text measurement, float path
-fill and stroke) before the per-OS backends land, so each backend implements one
-agreed interface. That would be its own arc ahead of the native backends in the
-dependency order. Until then the backends follow (a), and the software canvas
-carries the drawing on every platform.
+macOS takes (a): the Cocoa backend is native window and input over the software
+canvas, as Arc 25 scopes it. The push model is not built for it. X11 and Win32
+follow the same shape unless a later decision revisits it.
+
+(b) stays a recorded possibility, not a plan. It may be over-tuned for a System 7
+toolkit whose look is deliberately flat and rectangular. If it is ever wanted, the
+canvas seam needs the push-model vocabulary (backend `DrawText`, backend text
+measurement, float path fill and stroke) before any backend adopts it, so each one
+implements the same agreed interface. That would be its own arc ahead of such a
+backend in the dependency order. Until and unless that happens, the software
+canvas carries the drawing on every platform.
 
 ## Internal Architecture
 
