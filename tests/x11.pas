@@ -56,6 +56,130 @@ begin
   Halt(1);
 end;
 
+{ a chrome hit test for the X3 check: the top strip drags, the bottom-right
+  corner resizes, the rest is normal content. }
+function TestHit(x, y, w, h: LongInt; user: Pointer): TPgHitKind;
+begin
+  if y < 20 then TestHit := phDrag
+  else if (x >= w - 12) and (y >= h - 12) then TestHit := phResizeBR
+  else TestHit := phNormal;
+end;
+
+{** X3: the borderless chrome. Check the pure resize geometry, then that a press
+  on the chrome is consumed for a move/resize (not reported to the app) while a
+  press on the content is reported, and that a manual move and resize move and
+  resize the real window. The WM-less Xvfb server takes the manual path, the
+  fallback X3 provides where _NET_WM_MOVERESIZE is absent. }
+procedure CheckChrome(host: TX11Host);
+var
+  dpy: PDisplay;
+  win, root: TWindow;
+  cwin: TPgWindowId;
+  nx, ny, nw, nh, w, h: LongInt;
+  gr: TWindow;
+  gx, gy: cint;
+  gw, gh, gbw, gdep: cuint;
+  downs: LongInt;
+  ev: TPgEvent;
+
+  procedure Press(wx, wy, rx, ry: LongInt);
+  var e: TXEvent;
+  begin
+    FillChar(e, SizeOf(e), 0);
+    e.xbutton.display := dpy; e.xbutton.window := win; e.xbutton.root := root;
+    e.xbutton.same_screen := TBool(1); e.xbutton.send_event := TBool(1);
+    e.xbutton.button := 1; e.xbutton.x := wx; e.xbutton.y := wy;
+    e.xbutton.x_root := rx; e.xbutton.y_root := ry;
+    e._type := ButtonPress;
+    XSendEvent(dpy, win, TBool(0), ButtonPressMask, @e);
+  end;
+
+  procedure Release;
+  var e: TXEvent;
+  begin
+    FillChar(e, SizeOf(e), 0);
+    e.xbutton.display := dpy; e.xbutton.window := win; e.xbutton.root := root;
+    e.xbutton.same_screen := TBool(1); e.xbutton.send_event := TBool(1);
+    e.xbutton.button := 1;
+    e._type := ButtonRelease;
+    XSendEvent(dpy, win, TBool(0), ButtonReleaseMask, @e);
+  end;
+
+  procedure MoveTo(rx, ry: LongInt);
+  var e: TXEvent;
+  begin
+    FillChar(e, SizeOf(e), 0);
+    e.xmotion.display := dpy; e.xmotion.window := win; e.xmotion.root := root;
+    e.xmotion.same_screen := TBool(1); e.xmotion.send_event := TBool(1);
+    e.xmotion.x_root := rx; e.xmotion.y_root := ry;
+    e._type := MotionNotify;
+    XSendEvent(dpy, win, TBool(0), PointerMotionMask, @e);
+  end;
+
+  { drain the queue, counting mouse-down events and letting a ConfigureNotify
+    rebuild the canvas. }
+  procedure Pump;
+  var pass: LongInt;
+  begin
+    for pass := 1 to 3 do begin
+      XSync(dpy, TBool(0));
+      while host.PollEvent(ev) do
+        if ev.Kind = peMouseDown then Inc(downs);
+    end;
+  end;
+
+begin
+  { 1. pure resize geometry (top-left space), with the min-size clamp. }
+  PgX11Resize(phResizeR, 100, 100, 400, 260, 30, 0, 140, 100, nx, ny, nw, nh);
+  if (nx <> 100) or (ny <> 100) or (nw <> 430) or (nh <> 260) then
+    Fail('resize right edge');
+  PgX11Resize(phResizeT, 100, 100, 400, 260, 0, 40, 140, 100, nx, ny, nw, nh);
+  if (nx <> 100) or (ny <> 140) or (nw <> 400) or (nh <> 220) then
+    Fail('resize top edge');
+  { drag the left edge far past the right: the width clamps to the minimum and
+    the left edge stops so the right edge stays put. }
+  PgX11Resize(phResizeBL, 100, 100, 400, 260, 350, 0, 140, 100, nx, ny, nw, nh);
+  if (nw <> 140) or (nx <> 360) then Fail('resize left-edge min clamp');
+
+  { 2. a real window with the hit test registered. }
+  cwin := host.OpenWindow('chrome', 420, 260);
+  if cwin = 0 then Fail('open chrome window');
+  host.SetHitTest(cwin, @TestHit, nil);
+  dpy := host.NativeDisplay;
+  win := host.NativeWindow(cwin);
+  root := XRootWindow(dpy, XDefaultScreen(dpy));
+  downs := 0;
+  Pump;   { consume the map's Expose/Configure }
+  downs := 0;
+
+  { 3. a content press is reported to the app. }
+  Press(200, 200, 200, 200);
+  Release;
+  Pump;
+  if downs <> 1 then Fail('a content press was not reported as a mouse down');
+
+  { 4. a title press is consumed, and the follow-up motion moves the window. }
+  downs := 0;
+  Press(100, 5, 0, 0);     { window is at (0,0), so root = window here }
+  MoveTo(15, 25);
+  Release;
+  Pump;
+  if downs <> 0 then Fail('a title press leaked a mouse down');
+  XGetGeometry(dpy, win, @gr, @gx, @gy, @gw, @gh, @gbw, @gdep);
+  if (gx <> 15) or (gy <> 25) then Fail('the title drag did not move the window');
+
+  { 5. a corner press resizes: the server ConfigureNotify rebuilds the canvas. }
+  Press(416, 256, 500, 500);   { bottom-right corner in window coords }
+  MoveTo(530, 540);            { +30, +40 }
+  Release;
+  Pump;
+  host.GetWindowSize(cwin, w, h);
+  if (w <> 450) or (h <> 300) then Fail('the corner drag did not resize the window');
+
+  host.CloseWindow(cwin);
+  WriteLn('chrome ok (X3: resize math, hit consult, manual move and resize)');
+end;
+
 {** X2: synthesize X events on the host's own connection, then drain PollEvent
   and check each translates correctly. The events round-trip through the server
   and XLookupString, so this exercises the real input path headlessly. }
@@ -242,10 +366,12 @@ begin
     WriteLn('wrote build/x11.png');
   end;
 
-  { X2: drive synthetic input through the real server queue and check the
-    translation. This resizes the window, so it runs after the shot is saved. }
+  { X2 and X3: drive synthetic input and chrome through the real server queue
+    and check the translation. These resize and move windows, so they run after
+    the shot is saved. }
   {$IFDEF LINUX}
   CheckInput(host, id);
+  CheckChrome(host);
   {$ENDIF}
 
   theme.Free;

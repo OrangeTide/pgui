@@ -24,7 +24,7 @@ interface
 
 uses
   pgcanvas, pghost
-  {$IFDEF LINUX}, x, xlib, xutil, keysym, pgfont, pgcanvasmem{$ENDIF};
+  {$IFDEF LINUX}, x, xlib, xutil, xatom, keysym, pgfont, pgcanvasmem{$ENDIF};
 
 {$IFDEF LINUX}
 type
@@ -57,12 +57,26 @@ type
     FNextId:  TPgWindowId;
     FWmProtocols: TAtom;   { the WM_PROTOCOLS message type }
     FWmDelete:    TAtom;   { the WM_DELETE_WINDOW protocol atom }
+    FMotif:       TAtom;   { _MOTIF_WM_HINTS, to drop the decorations }
+    FNetMove:     TAtom;   { _NET_WM_MOVERESIZE, or 0 if the WM lacks it }
+    { manual move/resize tracking, the fallback when the WM offers no
+      _NET_WM_MOVERESIZE. The EWMH path hands the drag to the WM instead. }
+    FMoving, FResizing: Boolean;
+    FTrackIdx:  LongInt;
+    FTrackKind: TPgHitKind;
+    FTrackRX, FTrackRY: LongInt;            { pointer at press, root coords }
+    FTrackX, FTrackY, FTrackW, FTrackH: LongInt;  { window geometry at press }
     function IndexById(id: TPgWindowId): LongInt;
     function IndexByWin(win: TWindow): LongInt;
     function Add(const rec: TX11WindowRec): LongInt;
     procedure MakeImage(i: LongInt);
     procedure DropImage(i: LongInt);
     procedure Resized(i, w, h: LongInt);
+    procedure SetBorderless(win: TWindow);
+    function WmSupports(a: TAtom): Boolean;
+    function ChromeKind(i, x, y: LongInt): TPgHitKind;
+    procedure BeginChrome(i: LongInt; kind: TPgHitKind; rootX, rootY: LongInt);
+    procedure TrackChrome(rootX, rootY: LongInt);
     function Translate(const xe: TXEvent; out ev: TPgEvent): Boolean;
     {$ENDIF}
   public
@@ -98,6 +112,19 @@ type
     {$ENDIF}
   end;
 
+{$IFDEF LINUX}
+const
+  PgX11MinW = 140;   { a borderless window will not resize below this }
+  PgX11MinH = 100;
+
+{** Compute a window's new top-left rect under a resize of one edge or corner,
+  with a minimum-size clamp that keeps the opposite edge fixed. Pure geometry in
+  a top-left space (y grows down); dx, dy are the pointer's movement since the
+  press, in root pixels. Exposed for the chrome test. }
+procedure PgX11Resize(kind: TPgHitKind; sx, sy, sw, sh, dx, dy, minW, minH: LongInt;
+  out nx, ny, nw, nh: LongInt);
+{$ENDIF}
+
 implementation
 
 {$IFDEF LINUX}
@@ -123,6 +150,12 @@ begin
   FDepth := XDefaultDepth(FDisplay, FScreen);
   FWmProtocols := XInternAtom(FDisplay, 'WM_PROTOCOLS', TBool(0));
   FWmDelete := XInternAtom(FDisplay, 'WM_DELETE_WINDOW', TBool(0));
+  FMotif := XInternAtom(FDisplay, '_MOTIF_WM_HINTS', TBool(0));
+  FTrackIdx := -1;
+  { use the WM's own move/resize only if it advertises the protocol; otherwise
+    fall back to tracking the pointer ourselves (the no-WM and simple-WM case). }
+  FNetMove := XInternAtom(FDisplay, '_NET_WM_MOVERESIZE', TBool(0));
+  if not WmSupports(FNetMove) then FNetMove := 0;
   FFace := TFontFace.CreateFromFile(fontPath, fontSize);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open font: ' + fontPath;
@@ -237,6 +270,173 @@ begin
   MakeImage(i);
 end;
 
+const
+  MwmHintsDecorations = 2;   { _MOTIF_WM_HINTS flags: the decorations field is set }
+
+  { _NET_WM_MOVERESIZE direction codes (EWMH). }
+  NetSizeTopLeft     = 0;
+  NetSizeTop         = 1;
+  NetSizeTopRight    = 2;
+  NetSizeRight       = 3;
+  NetSizeBottomRight = 4;
+  NetSizeBottom      = 5;
+  NetSizeBottomLeft  = 6;
+  NetSizeLeft        = 7;
+  NetMove            = 8;
+
+procedure PgX11Resize(kind: TPgHitKind; sx, sy, sw, sh, dx, dy, minW, minH: LongInt;
+  out nx, ny, nw, nh: LongInt);
+var
+  l, r, t, b: LongInt;
+  moveL, moveR, moveT, moveB: Boolean;
+begin
+  l := sx; t := sy; r := sx + sw; b := sy + sh;
+  moveL := kind in [phResizeL, phResizeTL, phResizeBL];
+  moveR := kind in [phResizeR, phResizeTR, phResizeBR];
+  moveT := kind in [phResizeT, phResizeTL, phResizeTR];
+  moveB := kind in [phResizeB, phResizeBL, phResizeBR];
+  if moveL then l := l + dx;
+  if moveR then r := r + dx;
+  if moveT then t := t + dy;
+  if moveB then b := b + dy;
+  if r - l < minW then
+    if moveL then l := r - minW else r := l + minW;
+  if b - t < minH then
+    if moveT then t := b - minH else b := t + minH;
+  nx := l; ny := t; nw := r - l; nh := b - t;
+end;
+
+function NetDirection(kind: TPgHitKind): LongInt;
+begin
+  case kind of
+    phDrag:      NetDirection := NetMove;
+    phResizeTL:  NetDirection := NetSizeTopLeft;
+    phResizeT:   NetDirection := NetSizeTop;
+    phResizeTR:  NetDirection := NetSizeTopRight;
+    phResizeR:   NetDirection := NetSizeRight;
+    phResizeBR:  NetDirection := NetSizeBottomRight;
+    phResizeB:   NetDirection := NetSizeBottom;
+    phResizeBL:  NetDirection := NetSizeBottomLeft;
+    phResizeL:   NetDirection := NetSizeLeft;
+  else
+    NetDirection := -1;
+  end;
+end;
+
+{ Strip the window-manager decorations through the Motif hint every major WM
+  honors: a decorations value of 0 with the decorations flag set. }
+procedure TX11Host.SetBorderless(win: TWindow);
+var
+  hints: array[0..4] of culong;
+begin
+  FillChar(hints, SizeOf(hints), 0);
+  hints[0] := MwmHintsDecorations;   { flags: the decorations field is meaningful }
+  hints[2] := 0;                     { decorations: none }
+  XChangeProperty(FDisplay, win, FMotif, FMotif, 32, PropModeReplace,
+    PByte(@hints[0]), 5);
+end;
+
+{ True if the window manager lists the atom in _NET_SUPPORTED on the root. }
+function TX11Host.WmSupports(a: TAtom): Boolean;
+var
+  net: TAtom;
+  actualType: TAtom;
+  actualFormat: cint;
+  nitems, after: culong;
+  prop: PByte;
+  list: pculong;   { a format-32 property reads back as an array of C long }
+  i: LongInt;
+begin
+  WmSupports := False;
+  if a = 0 then exit;
+  net := XInternAtom(FDisplay, '_NET_SUPPORTED', TBool(0));
+  prop := nil;
+  if XGetWindowProperty(FDisplay, FRoot, net, 0, 1024, TBool(0), XA_ATOM,
+       @actualType, @actualFormat, @nitems, @after, @prop) <> Success then exit;
+  if (prop <> nil) and (actualType = XA_ATOM) and (actualFormat = 32) then begin
+    list := pculong(prop);
+    for i := 0 to LongInt(nitems) - 1 do
+      if TAtom(list[i]) = a then begin
+        WmSupports := True;
+        break;
+      end;
+  end;
+  if prop <> nil then XFree(prop);
+end;
+
+{ The chrome's reading of a point, phNormal when no hit test is registered. }
+function TX11Host.ChromeKind(i, x, y: LongInt): TPgHitKind;
+begin
+  if not Assigned(FWindows[i].HitProc) then ChromeKind := phNormal
+  else ChromeKind := FWindows[i].HitProc(x, y, FWindows[i].W, FWindows[i].H,
+    FWindows[i].HitUser);
+end;
+
+{ Start a move or resize from a chrome hit. If the WM advertises
+  _NET_WM_MOVERESIZE, hand it the drag (it grabs the pointer and does the work);
+  otherwise track the pointer ourselves from the later motion events. }
+procedure TX11Host.BeginChrome(i: LongInt; kind: TPgHitKind; rootX, rootY: LongInt);
+var
+  ev: TXEvent;
+  gr: TWindow;
+  gx, gy: cint;
+  gw, gh, gbw, gdep: cuint;
+begin
+  if FNetMove <> 0 then begin
+    XUngrabPointer(FDisplay, CurrentTime);
+    FillChar(ev, SizeOf(ev), 0);
+    ev._type := ClientMessage;
+    ev.xclient.window := FWindows[i].Win;
+    ev.xclient.message_type := FNetMove;
+    ev.xclient.format := 32;
+    ev.xclient.data.l[0] := rootX;
+    ev.xclient.data.l[1] := rootY;
+    ev.xclient.data.l[2] := NetDirection(kind);
+    ev.xclient.data.l[3] := 1;   { button 1 }
+    ev.xclient.data.l[4] := 1;   { source: a normal application }
+    XSendEvent(FDisplay, FRoot, TBool(0),
+      SubstructureRedirectMask or SubstructureNotifyMask, @ev);
+    XFlush(FDisplay);
+    exit;
+  end;
+  { manual fallback: remember the window geometry and the pointer, then follow. }
+  XGetGeometry(FDisplay, FWindows[i].Win, @gr, @gx, @gy, @gw, @gh, @gbw, @gdep);
+  FTrackIdx := i;
+  FTrackKind := kind;
+  FMoving := kind = phDrag;
+  FResizing := not FMoving;
+  FTrackRX := rootX;
+  FTrackRY := rootY;
+  FTrackX := gx;
+  FTrackY := gy;
+  FTrackW := gw;
+  FTrackH := gh;
+end;
+
+{ Follow the pointer during a manual move or resize. A resize calls
+  XMoveResizeWindow; the server's ConfigureNotify then rebuilds the canvas and
+  reports peWindowResized, so this emits no event itself. }
+procedure TX11Host.TrackChrome(rootX, rootY: LongInt);
+var
+  nx, ny, nw, nh: LongInt;
+begin
+  if (FTrackIdx < 0) or (FTrackIdx > High(FWindows))
+     or (not FWindows[FTrackIdx].InUse) then begin
+    FMoving := False;
+    FResizing := False;
+    exit;
+  end;
+  if FMoving then begin
+    XMoveWindow(FDisplay, FWindows[FTrackIdx].Win,
+      FTrackX + (rootX - FTrackRX), FTrackY + (rootY - FTrackRY));
+  end else begin
+    PgX11Resize(FTrackKind, FTrackX, FTrackY, FTrackW, FTrackH,
+      rootX - FTrackRX, rootY - FTrackRY, PgX11MinW, PgX11MinH, nx, ny, nw, nh);
+    XMoveResizeWindow(FDisplay, FWindows[FTrackIdx].Win, nx, ny, nw, nh);
+  end;
+  XFlush(FDisplay);
+end;
+
 { ---- windows ---- }
 
 function TX11Host.OpenWindow(const title: String; w, h: LongInt): TPgWindowId;
@@ -258,6 +458,8 @@ begin
   { ask the window manager to send a WM_DELETE_WINDOW client message on the
     close box instead of killing the connection. }
   XSetWMProtocols(FDisplay, rec.Win, @FWmDelete, 1);
+  { PGUI draws its own System 7 chrome, so strip the WM's title bar and border. }
+  SetBorderless(rec.Win);
   XStoreName(FDisplay, rec.Win, PChar(title));
   XMapWindow(FDisplay, rec.Win);
   rec.Gc := XCreateGC(FDisplay, rec.Win, 0, nil);
@@ -407,6 +609,7 @@ var
   st: TXComposeStatus;
   buf: array[0..31] of Char;
   s: String;
+  hk: TPgHitKind;
 begin
   Translate := False;
   FillChar(ev, SizeOf(ev), 0);
@@ -417,6 +620,23 @@ begin
       begin
         i := IndexByWin(xe.xbutton.window);
         if i < 0 then exit;
+        { a left press on the chrome begins a move or resize and is consumed;
+          a left release ends a manual track. }
+        if xe.xbutton.button = 1 then begin
+          if xe._type = ButtonPress then begin
+            hk := ChromeKind(i, xe.xbutton.x, xe.xbutton.y);
+            if hk in [phDrag, phResizeL, phResizeR, phResizeT, phResizeB,
+                      phResizeTL, phResizeTR, phResizeBL, phResizeBR] then begin
+              BeginChrome(i, hk, xe.xbutton.x_root, xe.xbutton.y_root);
+              exit;
+            end;
+          end else if FMoving or FResizing then begin
+            FMoving := False;
+            FResizing := False;
+            FTrackIdx := -1;
+            exit;
+          end;
+        end;
         ev.Window := FWindows[i].Id;
         ev.X := xe.xbutton.x;
         ev.Y := xe.xbutton.y;
@@ -448,6 +668,12 @@ begin
       begin
         i := IndexByWin(xe.xmotion.window);
         if i < 0 then exit;
+        { during a manual move or resize the motion drives the window, not the
+          app. }
+        if FMoving or FResizing then begin
+          TrackChrome(xe.xmotion.x_root, xe.xmotion.y_root);
+          exit;
+        end;
         ev.Kind := peMouseMove;
         ev.Window := FWindows[i].Id;
         ev.X := xe.xmotion.x;

@@ -623,10 +623,19 @@ Built and tested on Linux under Xvfb, so it needs no new hardware.
   focus/blur, and a final `Expose` to `peWindowExpose`. The `x11` test synthesizes
   each event onto the host's own server connection with `XSendEvent` and asserts the
   translation, so the real queue and `XLookupString` are exercised headlessly.
-- X3 Borderless chrome. Remove decorations with `_MOTIF_WM_HINTS`, and drive
-  drag-move and resize from the chrome hit test through `_NET_WM_MOVERESIZE` where
-  a window manager offers it, else a manual tracking fallback. `SetTitle`,
-  `GetWindowSize`, `SetWindowSize`, `SetWindowPosition`.
+- X3 Borderless chrome. Done. The window is stripped of WM decorations through
+  `_MOTIF_WM_HINTS` (decorations 0) at open. A left press the chrome hit test
+  reports as a drag or a resize edge begins a move or resize and is consumed (not
+  reported to the app); a press elsewhere is a normal mouse down. Where the WM
+  advertises `_NET_WM_MOVERESIZE` in `_NET_SUPPORTED`, the drag is handed to the
+  WM (it grabs the pointer); otherwise the host tracks the pointer itself from the
+  motion events, calling `XMoveWindow`/`XMoveResizeWindow`, with the resize going
+  through a pure geometry function (`PgX11Resize`) and a min-size clamp. A manual
+  resize relies on the server's `ConfigureNotify` to rebuild the canvas.
+  `SetTitle`, `GetWindowSize`, `SetWindowSize`, and `SetWindowPosition` are in. The
+  `x11` test checks `PgX11Resize` with known deltas and the clamp, that a chrome
+  press is consumed while a content press is reported, and that a synthetic move
+  and resize move and resize the real window under Xvfb (the WM-less manual path).
 - X4 Platform fit. The clipboard through the `CLIPBOARD` selection, wired into the
   `pgclip` hooks, and the shell (`TApp`) run over the X11 host (an `x11app` test).
 - X5 HiDPI. Deferred, the same cross-backend change the Cocoa host defers (see the
