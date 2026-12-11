@@ -90,7 +90,7 @@ NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
                    -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
 
-.PHONY: all check smoke config menumode macmenu cocoa cocoaapp x11 fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
+.PHONY: all check smoke config menumode macmenu cocoa cocoaapp x11 x11app fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
         widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
@@ -135,7 +135,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode macmenu cocoa cocoaapp x11 fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
 
 # The FreeType glue object, the native backend's font rasterizer.
 $(BUILDDIR)/pgfont_ft.o: $(CSRCDIR)/pgfont_ft.c $(CSRCDIR)/pgfont.h | $(BUILDDIR)
@@ -194,10 +194,15 @@ cocoa: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 cocoaapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(NATIVE_FPCFLAGS) $(COCOA_FPC) tests/cocoaapp.pas
 
-# The X11 native host test (Arc 22, X1). Xlib auto-links X11; no SDL3. On Linux it
-# builds and runs under Xvfb; off Linux it builds a stub that skips (77).
+# The X11 native host test (Arc 22, X1-X3). Xlib auto-links X11; no SDL3. On Linux
+# it builds and runs under Xvfb; off Linux it builds a stub that skips (77).
 x11: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(NATIVE_FPCFLAGS) tests/x11.pas
+
+# The app shell over the X11 host (Arc 22, X4): TApp, widgets, the clipboard. No
+# SDL3. Linux only; off Linux it builds a stub that skips (77).
+x11app: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(NATIVE_FPCFLAGS) tests/x11app.pas
 
 fontfind: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/fontfind.pas
@@ -530,7 +535,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode macmenu cocoa cocoaapp x11 fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app fontfind menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
@@ -539,6 +544,7 @@ check: version smoke config menumode macmenu cocoa cocoaapp x11 fontfind menukbd
 	@env SDL_MAC_BACKGROUND_APP=1 $(BUILDDIR)/cocoa --shot; s=$$?; if [ $$s -eq 77 ]; then echo "cocoa: skipped (macOS only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@env SDL_MAC_BACKGROUND_APP=1 $(BUILDDIR)/cocoaapp --shot; s=$$?; if [ $$s -eq 77 ]; then echo "cocoaapp: skipped (macOS only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@$(XVFB) $(BUILDDIR)/x11 --shot; s=$$?; if [ $$s -eq 77 ]; then echo "x11: skipped (Linux only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
+	@$(XVFB) $(BUILDDIR)/x11app --shot; s=$$?; if [ $$s -eq 77 ]; then echo "x11app: skipped (Linux only)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(BUILDDIR)/fontfind
 	$(BUILDDIR)/menukbd
 	$(BUILDDIR)/focus

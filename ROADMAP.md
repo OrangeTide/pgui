@@ -575,7 +575,7 @@ its own, across both menu modes, so a new window is never menu-less. Tested in
 Needs the menu model and the shell (Arc 1) and the macOS SDL3 build (Arc 20).
 Independent of the native backends below.
 
-## Arc 22 - OS-native backends over the software canvas (planned, not scoped)
+## Arc 22 - OS-native backends over the software canvas (X11 built; Win32 unscoped)
 
 OS-native backends beside SDL3, behind the same `TWindowHost` and `TCanvas` seams,
 for apps that want no SDL dependency and for the deepest platform fit. The pixels
@@ -592,11 +592,12 @@ Targets, roughly in order of payoff:
   (the Arc 21 bridge is reused) and is where Metal, if any, would go. Scoped as
   Arc 25.
 
-Cocoa went first (Arc 25) and is the template. X11 follows, broken into milestones
-below; Win32 is still unscoped. Each needs the widget core and the canvas seam
-(Arcs 1 through 8) and the software canvas (Arc 19); none needs the others.
+Cocoa went first (Arc 25) and is the template. X11 followed and is built (X1
+through X4, with X5 HiDPI deferred by design); Win32 is still unscoped. Each needs
+the widget core and the canvas seam (Arcs 1 through 8) and the software canvas
+(Arc 19); none needs the others.
 
-### X11 (Xlib)
+### X11 (Xlib) - built (X1-X4, X6; X5 deferred)
 
 A `TWindowHost` over Xlib, drawing `pgcanvasmem.TMemCanvas` to a window with
 `XPutImage` and no SDL, for a lightweight Linux app. FreeType text through
@@ -636,12 +637,22 @@ Built and tested on Linux under Xvfb, so it needs no new hardware.
   `x11` test checks `PgX11Resize` with known deltas and the clamp, that a chrome
   press is consumed while a content press is reported, and that a synthetic move
   and resize move and resize the real window under Xvfb (the WM-less manual path).
-- X4 Platform fit. The clipboard through the `CLIPBOARD` selection, wired into the
-  `pgclip` hooks, and the shell (`TApp`) run over the X11 host (an `x11app` test).
-- X5 HiDPI. Deferred, the same cross-backend change the Cocoa host defers (see the
-  Drawing Model section in `DESIGN.md`); 1x for now.
-- X6 Build and tests. The `pghostx11` unit, the X11 link, a Linux-only shot test
-  under Xvfb, and the shell test, all without SDL.
+- X4 Platform fit. Done. The clipboard is wired to the `CLIPBOARD` selection
+  through the `pgclip` hooks: a hidden 1x1 window owns the selection (so copy and
+  paste outlive any one PGUI window), `ClipSet` takes ownership and serves later
+  `SelectionRequest`s (`TARGETS`, `UTF8_STRING`, `STRING`), and `ClipGet` returns
+  the owned text directly or else converts the selection and waits briefly for the
+  owner's `SelectionNotify`, answering requests meanwhile. The new `x11app` test
+  runs the whole shell over the X11 host (`TApp`, widgets, a frame-mode menu, the
+  clipboard) and checks the round-trip; the `x11` host test also drives the real
+  cross-client serve-and-convert path a second window raises.
+- X5 HiDPI. Deferred by design, the same cross-backend change the Cocoa host
+  defers (see the Drawing Model section in `DESIGN.md`); 1x for now.
+- X6 Build and tests. Done. The `pghostx11` unit builds with `NATIVE_FPCFLAGS`
+  (no `-lSDL3`); Xlib auto-links, so the `x11` and `x11app` binaries carry only
+  `libX11` and `libfreetype`, no SDL, which is the point of a native backend. The
+  `x11` shot-and-input test and the `x11app` shell test are Linux-only (exit 77
+  elsewhere) and run under Xvfb in `make check`.
 
 ## Arc 23 - Run a binary from any directory (robust font paths) (planned)
 

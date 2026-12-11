@@ -87,6 +87,20 @@ tagged, these entries move under it with the date.
   through the macOS system bar, which keeps a multi-window app's menu from
   emptying when a menu-less window becomes active. The app owns the commands,
   delivered to whichever window is active.
+- An X11-native window backend (`pghostx11`), a `TWindowHost` over Xlib with no
+  SDL: the `x11` and `x11app` binaries link only `libX11` and `libfreetype`. Each
+  window's software canvas (`TMemCanvas`) RGBA buffer is wrapped in an `XImage` and
+  blitted with `XPutImage`, which is option (a) of the drawing model (native window
+  and input, not native drawing). Input translates the X queue (`XLookupString`
+  for keys, the wheel from buttons 4/5, resize from `ConfigureNotify`,
+  `WM_DELETE_WINDOW` to close); the window is borderless (`_MOTIF_WM_HINTS`) with
+  client-side chrome whose drag and resize use `_NET_WM_MOVERESIZE` where the WM
+  offers it, else a manual pointer-tracking fallback with a min-size clamp; and the
+  clipboard is wired to the `CLIPBOARD` selection. A program selects it by linking
+  `pghostx11` in place of `pghostsdl`. The `x11app` test runs the whole shell
+  (`TApp`, widgets, a menu, the clipboard) over it, and the `x11` test drives
+  synthetic input, chrome, and the clipboard serve/convert through the real server
+  queue under Xvfb. HiDPI is deferred (1x for now). Linux only. See `DESIGN.md`.
 - A macOS-native window backend (`pghostcocoa`), the first OS-native host, over
   `NSApplication` and `NSWindow` with no SDL: the `cocoa` binary links only
   `Cocoa.framework` and `libfreetype`. It draws through the software canvas

@@ -59,6 +59,14 @@ type
     FWmDelete:    TAtom;   { the WM_DELETE_WINDOW protocol atom }
     FMotif:       TAtom;   { _MOTIF_WM_HINTS, to drop the decorations }
     FNetMove:     TAtom;   { _NET_WM_MOVERESIZE, or 0 if the WM lacks it }
+    { the CLIPBOARD selection. A hidden window owns the selection and receives a
+      paste, so the clipboard outlives any single PGUI window. }
+    FClipWin:     TWindow;
+    FClipText:    String;
+    FClipboard:   TAtom;   { CLIPBOARD }
+    FUtf8:        TAtom;   { UTF8_STRING }
+    FTargets:     TAtom;   { TARGETS }
+    FClipProp:    TAtom;   { the property a paste is delivered through }
     { manual move/resize tracking, the fallback when the WM offers no
       _NET_WM_MOVERESIZE. The EWMH path hands the drag to the WM instead. }
     FMoving, FResizing: Boolean;
@@ -77,6 +85,12 @@ type
     function ChromeKind(i, x, y: LongInt): TPgHitKind;
     procedure BeginChrome(i: LongInt; kind: TPgHitKind; rootX, rootY: LongInt);
     procedure TrackChrome(rootX, rootY: LongInt);
+    procedure ServeSelection(const req: TXSelectionRequestEvent);
+    { the CLIPBOARD selection, wired into the pgclip hooks. ClipGet converts the
+      selection and waits briefly for the owner to answer; ClipSet takes
+      ownership and serves later paste requests. }
+    function ClipGet: String;
+    procedure ClipSet(const s: String);
     function Translate(const xe: TXEvent; out ev: TPgEvent): Boolean;
     {$ENDIF}
   public
@@ -130,7 +144,21 @@ implementation
 {$IFDEF LINUX}
 
 uses
-  ctypes, pgfontfind, FPImage, FPWritePNG;
+  ctypes, sysutils, pgfontfind, pgclip, FPImage, FPWritePNG;
+
+var
+  gX11Host: TX11Host = nil;   { the host whose selection serves the clip hooks }
+
+function X11ClipGet: String;
+begin
+  if gX11Host <> nil then X11ClipGet := gX11Host.ClipGet
+  else X11ClipGet := '';
+end;
+
+procedure X11ClipSet(const s: String);
+begin
+  if gX11Host <> nil then gX11Host.ClipSet(s);
+end;
 
 { ---- lifetime ---- }
 
@@ -156,6 +184,16 @@ begin
     fall back to tracking the pointer ourselves (the no-WM and simple-WM case). }
   FNetMove := XInternAtom(FDisplay, '_NET_WM_MOVERESIZE', TBool(0));
   if not WmSupports(FNetMove) then FNetMove := 0;
+  { the clipboard: a hidden 1x1 window owns the CLIPBOARD selection and receives
+    a paste, so copy and paste survive any one PGUI window closing. }
+  FClipboard := XInternAtom(FDisplay, 'CLIPBOARD', TBool(0));
+  FUtf8 := XInternAtom(FDisplay, 'UTF8_STRING', TBool(0));
+  FTargets := XInternAtom(FDisplay, 'TARGETS', TBool(0));
+  FClipProp := XInternAtom(FDisplay, 'PGUI_CLIP', TBool(0));
+  FClipWin := XCreateSimpleWindow(FDisplay, FRoot, -10, -10, 1, 1, 0, 0, 0);
+  gX11Host := Self;
+  PgClipGetHook := @X11ClipGet;
+  PgClipSetHook := @X11ClipSet;
   FFace := TFontFace.CreateFromFile(fontPath, fontSize);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open font: ' + fontPath;
@@ -188,9 +226,15 @@ begin
         XDestroyWindow(FDisplay, FWindows[i].Win);
         FWindows[i].InUse := False;
       end;
+    if FClipWin <> 0 then XDestroyWindow(FDisplay, FClipWin);
     FFace.Free;
     XCloseDisplay(FDisplay);
     FDisplay := nil;
+  end;
+  if gX11Host = Self then begin
+    gX11Host := nil;
+    if PgClipGetHook = @X11ClipGet then PgClipGetHook := nil;
+    if PgClipSetHook = @X11ClipSet then PgClipSetHook := nil;
   end;
   inherited Destroy;
 end;
@@ -435,6 +479,93 @@ begin
     XMoveResizeWindow(FDisplay, FWindows[FTrackIdx].Win, nx, ny, nw, nh);
   end;
   XFlush(FDisplay);
+end;
+
+{ ---- clipboard (the CLIPBOARD selection) ---- }
+
+{ Answer a SelectionRequest from another client (or our own ClipGet). For TARGETS
+  advertise what we can supply; for a text target write FClipText to the
+  requestor's property; otherwise refuse with a None property. }
+procedure TX11Host.ServeSelection(const req: TXSelectionRequestEvent);
+var
+  resp: TXEvent;
+  prop: TAtom;
+  targets: array[0..2] of culong;
+begin
+  prop := req._property;
+  if prop = 0 then prop := req.target;   { an obsolete client left it None }
+
+  FillChar(resp, SizeOf(resp), 0);
+  resp.xselection._type := SelectionNotify;
+  resp.xselection.requestor := req.requestor;
+  resp.xselection.selection := req.selection;
+  resp.xselection.target := req.target;
+  resp.xselection.time := req.time;
+  resp.xselection._property := 0;   { None, until we fill the property below }
+
+  if req.target = FTargets then begin
+    targets[0] := FTargets;
+    targets[1] := FUtf8;
+    targets[2] := XA_STRING;
+    XChangeProperty(FDisplay, req.requestor, prop, XA_ATOM, 32,
+      PropModeReplace, PByte(@targets[0]), 3);
+    resp.xselection._property := prop;
+  end else if (req.target = FUtf8) or (req.target = XA_STRING) then begin
+    XChangeProperty(FDisplay, req.requestor, prop, req.target, 8,
+      PropModeReplace, PByte(PChar(FClipText)), Length(FClipText));
+    resp.xselection._property := prop;
+  end;
+
+  XSendEvent(FDisplay, req.requestor, TBool(0), 0, @resp);
+  XFlush(FDisplay);
+end;
+
+procedure TX11Host.ClipSet(const s: String);
+begin
+  FClipText := s;
+  XSetSelectionOwner(FDisplay, FClipboard, FClipWin, CurrentTime);
+  XFlush(FDisplay);
+end;
+
+function TX11Host.ClipGet: String;
+var
+  owner: TWindow;
+  e: TXEvent;
+  actualType: TAtom;
+  fmt: cint;
+  nitems, after: culong;
+  prop: PByte;
+  tries: LongInt;
+begin
+  ClipGet := '';
+  owner := XGetSelectionOwner(FDisplay, FClipboard);
+  if owner = 0 then exit;                 { no clipboard owner }
+  if owner = FClipWin then begin          { we own it: skip the round trip }
+    ClipGet := FClipText;
+    exit;
+  end;
+  XConvertSelection(FDisplay, FClipboard, FUtf8, FClipProp, FClipWin, CurrentTime);
+  XFlush(FDisplay);
+  { wait for the owner's SelectionNotify, answering any SelectionRequest aimed at
+    our window meanwhile. A bounded wait keeps a silent owner from hanging us. }
+  for tries := 1 to 250 do begin
+    if XCheckTypedWindowEvent(FDisplay, FClipWin, SelectionNotify, @e) then begin
+      if e.xselection._property = 0 then exit;   { the owner refused }
+      prop := nil;
+      if XGetWindowProperty(FDisplay, FClipWin, FClipProp, 0, $7FFFFFFF,
+           TBool(1) { delete }, AnyPropertyType, @actualType, @fmt,
+           @nitems, @after, @prop) = Success then begin
+        if (prop <> nil) and (nitems > 0) then
+          SetString(Result, PChar(prop), nitems);
+        if prop <> nil then XFree(prop);
+      end;
+      exit;
+    end;
+    if XCheckTypedWindowEvent(FDisplay, FClipWin, SelectionRequest, @e) then
+      ServeSelection(e.xselectionrequest);
+    XSync(FDisplay, TBool(0));
+    Sleep(2);
+  end;
 end;
 
 { ---- windows ---- }
@@ -749,6 +880,14 @@ begin
         ev.Window := FWindows[i].Id;
         Translate := True;
       end;
+
+    SelectionRequest:
+      { another client is pasting from our clipboard; answer it. }
+      ServeSelection(xe.xselectionrequest);
+
+    SelectionClear:
+      { we lost the CLIPBOARD selection to another client. }
+      FClipText := '';
 
     Expose:
       begin

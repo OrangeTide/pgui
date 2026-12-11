@@ -19,8 +19,8 @@ program x11;
 {$mode objfpc}{$H+}
 
 uses
-  {$IFDEF LINUX}x, xlib, xutil, keysym, ctypes,{$ENDIF}
-  pgcanvas, pgcanvasmem, pgtheme, pghost, pghostx11, pgfontnative;
+  {$IFDEF LINUX}x, xlib, xutil, xatom, keysym, ctypes, sysutils,{$ENDIF}
+  pgcanvas, pgcanvasmem, pgtheme, pghost, pghostx11, pgfontnative, pgclip;
 
 const
   WinW = 420;
@@ -178,6 +178,68 @@ begin
 
   host.CloseWindow(cwin);
   WriteLn('chrome ok (X3: resize math, hit consult, manual move and resize)');
+end;
+
+{** X4: the clipboard. ClipSet (through the pgclip hook the host wired) takes the
+  CLIPBOARD selection; a separate requestor window then converts the selection,
+  which exercises the host's SelectionRequest serving and the real server round
+  trip, the path the host's own-selection shortcut skips. }
+procedure CheckClipboard(host: TX11Host);
+const
+  Want = 'round trip clip';
+var
+  dpy: PDisplay;
+  root, rw: TWindow;
+  clipboard, utf8, prop: TAtom;
+  e: TXEvent;
+  ev: TPgEvent;
+  at: TAtom;
+  fmt: cint;
+  n, after: culong;
+  p: PByte;
+  got: String;
+  tries: LongInt;
+  done: Boolean;
+begin
+  dpy := host.NativeDisplay;
+  root := XRootWindow(dpy, XDefaultScreen(dpy));
+  clipboard := XInternAtom(dpy, 'CLIPBOARD', TBool(0));
+  utf8 := XInternAtom(dpy, 'UTF8_STRING', TBool(0));
+  prop := XInternAtom(dpy, 'X11TEST_CLIP', TBool(0));
+  rw := XCreateSimpleWindow(dpy, root, -20, -20, 1, 1, 0, 0, 0);
+
+  ClipSet(Want);   { the host takes ownership of CLIPBOARD on its clip window }
+
+  XConvertSelection(dpy, clipboard, utf8, prop, rw, CurrentTime);
+  XFlush(dpy);
+
+  got := '';
+  done := False;
+  for tries := 1 to 200 do begin
+    { grab the paste reply for our window first, so the host's PollEvent (which
+      pulls any event) cannot swallow it. }
+    if XCheckTypedWindowEvent(dpy, rw, SelectionNotify, @e) then begin
+      if e.xselection._property <> 0 then begin
+        p := nil;
+        if XGetWindowProperty(dpy, rw, prop, 0, $7FFFFFFF, TBool(1), utf8,
+             @at, @fmt, @n, @after, @p) = Success then begin
+          if (p <> nil) and (n > 0) then SetString(got, PChar(p), n);
+          if p <> nil then XFree(p);
+        end;
+      end;
+      done := True;
+      break;
+    end;
+    { let the host serve the SelectionRequest our conversion raised. }
+    host.PollEvent(ev);
+    XSync(dpy, TBool(0));
+    Sleep(2);
+  end;
+
+  XDestroyWindow(dpy, rw);
+  if not done then Fail('no SelectionNotify for the paste');
+  if got <> Want then Fail('clipboard serve returned "' + got + '"');
+  WriteLn('clipboard ok (X4: CLIPBOARD serve and convert)');
 end;
 
 {** X2: synthesize X events on the host's own connection, then drain PollEvent
@@ -372,6 +434,7 @@ begin
   {$IFDEF LINUX}
   CheckInput(host, id);
   CheckChrome(host);
+  CheckClipboard(host);
   {$ENDIF}
 
   theme.Free;
