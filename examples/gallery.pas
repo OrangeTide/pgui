@@ -165,6 +165,12 @@ begin
   status := TLabel.Create(win.Content, 'Ready.', 16, 108);
   status.SetBounds(16, 108, 400, 124);
 
+  TLabel.Create(win.Content, 'Progress:', 16, 140);
+  with TProgressBar.Create(win.Content, theme) do begin
+    SetBounds(96, 140, 400, 156);
+    Value := 65;
+  end;
+
   BuildMenu(win);
 
   if shot then begin

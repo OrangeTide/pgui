@@ -830,10 +830,17 @@ begin
 end;
 
 procedure TApp.Run;
+var
+  i: LongInt;
 begin
   FRunning := True;
   while FRunning and (WindowCount > 0) do begin
     Pump;
+    { keep animated windows repainting with no events driving them }
+    for i := 0 to High(FWindows) do
+      if (FWindows[i] <> nil) and (not FWindows[i].FClosing)
+         and (FWindows[i].FWin <> nil) and FWindows[i].FWin.Animated then
+        FWindows[i].FDirty := True;
     Sleep(FIdleMs);
   end;
 end;

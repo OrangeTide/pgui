@@ -131,6 +131,9 @@ type
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); virtual; abstract;
     { a slider: a groove along r with a knob at the value position }
     procedure DrawSlider(cv: TCanvas; const r, knob: TRect); virtual; abstract;
+    { a progress bar: a track r with the filled sub-rect fill (left-anchored).
+      The widget computes fill from its value; the theme only paints. }
+    procedure DrawProgress(cv: TCanvas; const r, fill: TRect); virtual; abstract;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); virtual; abstract;
     procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); virtual; abstract;
 
@@ -187,6 +190,7 @@ type
     procedure DrawSash(cv: TCanvas; const r: TRect); override;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); override;
     procedure DrawSlider(cv: TCanvas; const r, knob: TRect); override;
+    procedure DrawProgress(cv: TCanvas; const r, fill: TRect); override;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); override;
     procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); override;
     function CloseBoxRect(const wc: TWindowChrome): TRect; override;
@@ -240,6 +244,7 @@ type
     procedure DrawSash(cv: TCanvas; const r: TRect); override;
     procedure DrawSlot(cv: TCanvas; const r: TRect; hot, filled: Boolean); override;
     procedure DrawSlider(cv: TCanvas; const r, knob: TRect); override;
+    procedure DrawProgress(cv: TCanvas; const r, fill: TRect); override;
     procedure DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean); override;
     procedure DrawScrollbar(cv: TCanvas; const bar, thumb: TRect); override;
     function CloseBoxRect(const wc: TWindowChrome): TRect; override;
@@ -760,6 +765,14 @@ begin
   cv.FrameRect(knob, clBlack);
 end;
 
+procedure TSystem7Theme.DrawProgress(cv: TCanvas; const r, fill: TRect);
+begin
+  { a sunken white well with a solid dark-gray thermometer fill }
+  cv.FillRect(r, clWhite);
+  if RectW(fill) > 0 then cv.FillRect(fill, clDkGray);
+  cv.FrameRect(r, clBlack);
+end;
+
 procedure TSystem7Theme.DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean);
 var
   cx: LongInt;
@@ -827,6 +840,7 @@ const
   clXpCloseBot   = TColor($FFC1361F);   { close button gradient, bottom }
   clXpText       = clBlack;
   clXpDisText    = TColor($FF8C8C8C);
+  clXpProgress   = TColor($FF1BA01B);   { the segmented progress-bar green }
 
 { one colour a fraction t of the way from a to b, per channel, t in 0..255 }
 function Lerp(a, b: TColor; t: LongInt): TColor;
@@ -1265,6 +1279,33 @@ begin
   Bevel(cv, groove, True);
   VGrad(cv, knob, clXpFaceTop, clXpFaceBot);
   cv.FrameRect(knob, clXpBtnLine);
+end;
+
+procedure TWinXpTheme.DrawProgress(cv: TCanvas; const r, fill: TRect);
+const
+  SegW = 8;   { chunk width }
+  SegGap = 2; { gap between chunks }
+var
+  inner, seg: TRect;
+  x, top, bot, fillRight: LongInt;
+begin
+  { a beveled white trough filled with discrete green chunks, the Luna look }
+  cv.FillRect(r, clXpField);
+  Bevel(cv, r, True);
+  inner := Inset(r, 2);
+  top := inner.Top;
+  bot := inner.Bottom;
+  fillRight := fill.Right;
+  if fillRight > inner.Right then fillRight := inner.Right;
+  x := inner.Left;
+  while x + SegW <= fillRight do begin
+    seg := Rect(x, top, x + SegW, bot);
+    cv.FillRect(seg, clXpProgress);
+    x := x + SegW + SegGap;
+  end;
+  { a partial final chunk so low values still show something }
+  if (x < fillRight) and (fillRight - x >= 2) then
+    cv.FillRect(Rect(x, top, fillRight, bot), clXpProgress);
 end;
 
 procedure TWinXpTheme.DrawTab(cv: TCanvas; const r: TRect; const caption: String; active: Boolean);

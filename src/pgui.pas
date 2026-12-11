@@ -393,6 +393,34 @@ type
     property Step:   LongInt read FStep write FStep;
   end;
 
+  {** A progress bar: a determinate, horizontal value display.
+
+    It shows how far Value has moved from Min to Max as a left-anchored fill in a
+    track. Unlike a slider it is output only: it takes no focus and handles no
+    mouse or keyboard, so a caller just sets Value and the bar repaints. The look
+    comes from the theme (DrawProgress), so the same bar reads as a System 7
+    thermometer or a segmented Luna bar. The breadth is a fixed thickness, so a
+    box gives it a sensible cross size while it grows along its length. For a
+    control with a different shape, color, or animation, subclass TWidget and
+    draw it yourself; see examples/gamebars.pas. }
+  TProgressBar = class(TWidget)
+  private
+    FTheme: TTheme;
+    FMin:   LongInt;
+    FMax:   LongInt;
+    FValue: LongInt;
+    function FillRect: TRect;
+    procedure SetValue(v: LongInt);
+  public
+    constructor Create(AParent: TWidget; ATheme: TTheme);
+    {** set the value range; clamps Value to fit. }
+    procedure SetRange(amin, amax: LongInt);
+    procedure Draw(cv: TCanvas; theme: TTheme); override;
+    property Min:   LongInt read FMin;
+    property Max:   LongInt read FMax;
+    property Value: LongInt read FValue write SetValue;
+  end;
+
   {** A scroll view: a scroll area whose content is a widget tree. Add widgets to
     Content, a column box that sizes to its children; when it is taller than the
     viewport the bar scrolls it. }
@@ -1241,6 +1269,12 @@ type
       at a time, and restores it when the menu closes. The focus target itself
       (Focus) is unchanged, so the ring returns to the same widget. }
     property FocusVisible: Boolean read FFocusVisible write FFocusVisible;
+  public
+    { opt in to continuous repaint. While True, TApp.Run marks this window dirty
+      every frame, so a time-based widget (a progress sweep, a game bar) keeps
+      animating with no events. Off by default; it paints a frame every IdleMs
+      while set, so turn it on only while something actually moves. }
+    Animated: Boolean;
     { pixels reserved below the title bar for a menu bar the shell draws. }
     property MenuInset: LongInt read FMenuInset write SetMenuInset;
     property OnClose:   TNotifyProc read FOnClose write FOnClose;
@@ -2203,6 +2237,57 @@ begin
     UIKeyArrowLeft, UIKeyArrowDown:
       begin SetValue(FValue - FStep); e.Handled := True; end;
   end;
+end;
+
+{ ---- TProgressBar ---- }
+
+const
+  ProgressThick = 16;   { the bar's fixed cross size }
+
+constructor TProgressBar.Create(AParent: TWidget; ATheme: TTheme);
+begin
+  inherited Create(AParent);
+  FTheme := ATheme;
+  FMin := 0;
+  FMax := 100;
+  FValue := 0;
+  FMinH := ProgressThick;   { preferred height; width grows with the box }
+end;
+
+procedure TProgressBar.SetRange(amin, amax: LongInt);
+begin
+  if amax < amin then amax := amin;
+  FMin := amin;
+  FMax := amax;
+  if FValue < FMin then FValue := FMin;
+  if FValue > FMax then FValue := FMax;
+end;
+
+procedure TProgressBar.SetValue(v: LongInt);
+begin
+  if v < FMin then v := FMin;
+  if v > FMax then v := FMax;
+  FValue := v;
+end;
+
+function TProgressBar.FillRect: TRect;
+var
+  ar: TRect;
+  den, num, len: LongInt;
+begin
+  ar := AbsRect;
+  den := FMax - FMin;
+  if den <= 0 then den := 1;
+  num := FValue - FMin;
+  if num < 0 then num := 0;
+  if num > den then num := den;
+  len := RectW(ar) * num div den;
+  FillRect := Rect(ar.Left, ar.Top, ar.Left + len, ar.Bottom);
+end;
+
+procedure TProgressBar.Draw(cv: TCanvas; theme: TTheme);
+begin
+  theme.DrawProgress(cv, AbsRect, FillRect);
 end;
 
 { ---- TTextArea ---- }
