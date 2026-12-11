@@ -18,9 +18,10 @@ The widget code names no window system; the SDL3 backend runs it two ways:
   raise, move, resize, maximize, iconify, keyboard window cycling, and
   snap-to-edge tiling. The game draws the frame; PGUI draws its windows into it.
 
-The backend is a seam, so OS-native backends (X11, Win32, a Cocoa one for the
-macOS menu bar) are planned to sit beside SDL3. See [DESIGN.md](DESIGN.md) for the
-backend plan.
+The backend is a seam, so three OS-native backends sit beside SDL3: X11 (Xlib),
+Win32 (GDI), and Cocoa. Each opens a real OS window and takes its input, then
+draws the shared software canvas straight to the screen with no SDL. See
+[DESIGN.md](DESIGN.md) for the backend plan.
 
 The look is deliberately spare, and a second theme (Windows XP Luna) ships
 alongside System 7. The code is machine-written and in the public domain (see
@@ -43,6 +44,9 @@ alongside System 7. The code is machine-written and in the public domain (see
 - A renderer-neutral core: widgets draw only through a `TCanvas` and a `TTheme`, so
   the toolkit names no backend. An SDL3 backend ships with it, and a portable
   software canvas renders the same UI into a plain pixel buffer with no SDL at all.
+- Four window-host backends behind one seam: SDL3, and three OS-native hosts that
+  draw the software canvas directly, X11 (Xlib), Win32 (GDI), and Cocoa, each with
+  no SDL.
 - Two modes behind one seam: the SDL3 backend runs multi-window, opening an OS
   window for each PGUI window, or embedded, compositing PGUI windows inside a
   game's surface with its own window manager (maximize, iconify, keyboard cycling,
@@ -297,6 +301,9 @@ PGUI is built behind seams so the widgets stay independent of any backend:
   every border, button face, and control from a plain descriptor, not a widget.
 - `pgui` - the widget core: the tree, layout, hit testing, focus, and every widget.
 - `pghost` / `pghostsdl` - the window-host seam and its SDL3 implementation.
+- `pghostx11` / `pghostwin32` / `pghostcocoa` - OS-native hosts, the third through
+  fifth implementations of the host seam: each opens a real OS window, takes its
+  input, and draws the software canvas to the screen with no SDL.
 - `pghostembed` / `pgwm` - the embedded host and its in-surface window manager, the
   second implementation of the host seam, for a game surface.
 - `pgapp` - the shell (`TApp`): owns the windows, runs one event pump, binds each
@@ -316,8 +323,11 @@ suite passes there. The Windows build cross-compiles with FPC and is tested unde
 Wine (`make wine-check`), the Finder and file dialog included. The SDL3 backend
 runs in both modes, multi-window and embedded; the text views scroll horizontally;
 and two themes are available. On macOS, top-mode menus can use the real system
-menu bar through a Cocoa bridge (`pgmenumac`). OS-native backends (X11, Win32,
-Cocoa) are planned but not started. The API may still shift.
+menu bar through a Cocoa bridge (`pgmenumac`). Three OS-native backends are also
+built and tested beside SDL3: X11 over Xlib, Win32 over GDI, and Cocoa. Each opens
+a real OS window and takes its input, then draws the software canvas to the screen
+with no SDL, and each carries borderless System 7 chrome with native move and
+resize, plus clipboard support. The API may still shift.
 
 The current version is 0.1.0 (unreleased; `version.mk` holds the number, and a
 build reports it through `PGUIVersion` in the `pgversion` unit). The
