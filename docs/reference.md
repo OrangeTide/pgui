@@ -106,9 +106,9 @@ layer (glyph rasterizing, the glyph cache, and the `DrawText`/`TextWidth`/
 
 ## pgtheme
 
-- `TWindowFlag` = `(wfClose, wfZoom, wfGrow, wfDrag, wfCollapse, wfMinimize)`;
-  `TWindowFlags` is a set of them. The last two add a collapse (window-shade) box
-  and an iconify box to the title bar, for the embedded window manager.
+- `TWindowFlag` = `(wfClose, wfZoom, wfGrow, wfDrag, wfMinimize)`;
+  `TWindowFlags` is a set of them. `wfMinimize` adds an iconify box to the title
+  bar, for the embedded window manager.
 - `TIconGlyph` - a small glyph. It is either a two-plane (ink and paper) bitmap, or
   vector-backed (a `Vec` reference into the `pgvec` set, drawn as scalable strokes).
   Build through `pgicons`.
@@ -117,8 +117,8 @@ layer (glyph rasterizing, the glyph cache, and the `DrawText`/`TextWidth`/
   chrome and control part (`DrawWindow`, `DrawButton`, `DrawField`,
   `DrawCheckBox`, `DrawMenuBar`, `DrawTile`, `DrawSlider`, and the rest). A custom
   widget calls these so it matches the toolkit. Title-bar box geometry comes from
-  `CloseBoxRect`, `ZoomBoxRect`, `CollapseBoxRect`, and `IconifyBoxRect`, each
-  empty unless the window carries the matching flag.
+  `CloseBoxRect`, `ZoomBoxRect`, and `IconifyBoxRect`, each empty unless the
+  window carries the matching flag.
 - `TSystem7Theme: TTheme` - the classic System 7 look. Create one and hand it to
   the app: `theme := TSystem7Theme.Create;`.
 - `TWinXpTheme: TTheme` - the Windows XP (Luna) look: a blue gradient title bar
@@ -135,9 +135,8 @@ layer (glyph rasterizing, the glyph cache, and the `DrawText`/`TextWidth`/
 and closes OS windows, hands out a `TCanvas` per window, presents frames, reports
 events through `PollEvent`, and runs hit testing for drag and resize. An app does
 not call it directly; `TApp` drives it. A hit test returns a `TPgHitKind`: `phDrag`
-over the title, a `phResize*` over an edge or corner, `phCollapse` or `phIconify`
-over those boxes, else `phNormal`. `SetChromeMetrics(id, titleBarH)` tells a
-self-managing host a window's title-bar height; the native host ignores it.
+over the title, a `phResize*` over an edge or corner, `phIconify` over the iconify
+box, else `phNormal`.
 
 `pghostsdl.TSdlHost: TWindowHost` is the SDL3 implementation:
 
@@ -170,8 +169,8 @@ The embedded backend hosts many PGUI windows inside one surface a game owns.
   `WindowAt`, `TopWindow`, `FrameByZ`, and the `MouseDown`/`MouseMove`/`MouseUp`
   interaction that raises, moves, and resizes. It names no host or canvas. For
   window-manager comforts it also carries: `SetSurface(w, h)`; the window states
-  (`StateOf`, `Maximize`, `Collapse(h)`, `Iconify`, `Restore`, `Iconified`), a
-  toggle for maximize and collapse; a focus apart from the z-top (`Focus`,
+  (`StateOf`, `Maximize`, `Iconify`, `Restore`, `Iconified`), a toggle for
+  maximize; a focus apart from the z-top (`Focus`,
   `SetFocus`, `CycleFocus(forward)`); and snapping on a drag to an edge
   (`SnapZoneAt`, `SnapRectFor`, `DragSnapZone`, `property SnapMargin`).
 - `pgsubcanvas.TSubCanvas: TCanvas` - an offset-and-clip decorator over a base

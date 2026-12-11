@@ -59,7 +59,7 @@ var
   btn: TButton;
 begin
   w := app.NewWindow(title,
-    [wfClose, wfZoom, wfDrag, wfGrow, wfCollapse, wfMinimize], 220, 140);
+    [wfClose, wfZoom, wfDrag, wfGrow, wfMinimize], 220, 140);
   MakeWindow := w;
   if w = nil then exit;
   col := TBox.Create(w.Content, bdColumn);
@@ -80,7 +80,7 @@ var
   w:   TWindow;
   col: TBox;
 begin
-  w := app.NewWindow('Try me', [wfClose, wfDrag, wfCollapse, wfMinimize], 240, 150);
+  w := app.NewWindow('Try me', [wfClose, wfDrag, wfMinimize], 240, 150);
   if w = nil then exit;
   col := TBox.Create(w.Content, bdColumn);
   col.AlignFill := True;
@@ -217,10 +217,11 @@ begin
 
   if shot then begin
     { stage a frame that shows the features at once: one window iconified to the
-      strip, one collapsed to its title bar, and the focus ring on another. }
+      strip, and the focus ring and active title bar on another. Click Window
+      One's title bar (a drag area, not a box) to raise and focus it; the click
+      goes through the manager so only that window shows the active look. }
     ClickBox(id2, theme.IconifyBoxRect(ChromeOf(w2, id2)));
-    ClickBox(id3, theme.CollapseBoxRect(ChromeOf(w3, id3)));
-    host.Wm.SetFocus(id1);
+    ClickBox(id1, Rect(48, 6, 72, 18));
     Composite;
     surf := SDL_RenderReadPixels(ren, nil);
     if (surf <> nil) and SDL_SaveBMP(surf, PAnsiChar('build/embedded.bmp')) then

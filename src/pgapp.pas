@@ -242,10 +242,8 @@ begin
     if PtInRect(th.CloseBoxRect(wc), Pt(x, y)) or
        PtInRect(th.ZoomBoxRect(wc), Pt(x, y)) then
       AppChromeHit := phNormal     { close and zoom reach the widget dispatch }
-    else if PtInRect(th.CollapseBoxRect(wc), Pt(x, y)) then
-      AppChromeHit := phCollapse   { collapse and iconify are window-manager ops }
     else if PtInRect(th.IconifyBoxRect(wc), Pt(x, y)) then
-      AppChromeHit := phIconify
+      AppChromeHit := phIconify    { iconify is a window-manager op }
     else
       AppChromeHit := phDrag;
   end;
@@ -375,7 +373,6 @@ begin
   aw.FWin.OnClose := @AppWinCloseThunk;
   aw.FDirty := True;
   FHost.SetHitTest(id, @AppChromeHit, aw);
-  FHost.SetChromeMetrics(id, FTheme.TitleBarHeight);
   SetLength(FWindows, Length(FWindows) + 1);
   FWindows[High(FWindows)] := aw;
   NewWindow := aw.FWin;

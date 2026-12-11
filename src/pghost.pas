@@ -62,7 +62,6 @@ type
     phNormal, phDrag,
     phResizeTL, phResizeT, phResizeTR, phResizeR,
     phResizeBR, phResizeB, phResizeBL, phResizeL,
-    phCollapse,             { the collapse (window-shade) box }
     phIconify               { the iconify box }
   );
 
@@ -106,11 +105,6 @@ type
       resize. Pass nil to clear it. }
     procedure SetHitTest(id: TPgWindowId; proc: TPgHitTest; user: Pointer); virtual; abstract;
 
-    {** tell the host a window's chrome metrics (its title-bar height), so a
-      backend that manages its own windows knows how far to roll one up when it
-      collapses. The default ignores it; only the embedded backend needs it. }
-    procedure SetChromeMetrics(id: TPgWindowId; titleBarH: LongInt); virtual;
-
     {** show what has been drawn into a window. }
     procedure Present(id: TPgWindowId); virtual; abstract;
 
@@ -135,9 +129,5 @@ begin
   PaintOrder := nil;
 end;
 
-procedure TWindowHost.SetChromeMetrics(id: TPgWindowId; titleBarH: LongInt);
-begin
-  { the native backend lets the OS window manager own this }
-end;
 
 end.

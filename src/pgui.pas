@@ -5244,8 +5244,8 @@ begin
   if not FVisible then exit;
   theme.DrawWindow(cv, Chrome);
   cr := ContentRect;              { below the title bar and any menu inset }
-  { a collapsed (window-shade) or otherwise too-short window has no content area,
-    so it draws only its chrome. Painting it would leak past the empty clip. }
+  { a window too short to have a content area below the title bar draws only its
+    chrome. Painting it would leak past the empty clip. }
   if (RectW(cr) > 0) and (RectH(cr) > 0) then begin
     PerformLayout(cv);           { settle the layout before drawing content }
     cv.SetClip(cr);               { keep content inside the frame }

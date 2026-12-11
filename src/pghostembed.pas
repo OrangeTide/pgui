@@ -82,7 +82,6 @@ type
     procedure SetWindowSize(id: TPgWindowId; w, h: LongInt); override;
     procedure SetWindowPosition(id: TPgWindowId; x, y: LongInt); override;
     procedure SetHitTest(id: TPgWindowId; proc: TPgHitTest; user: Pointer); override;
-    procedure SetChromeMetrics(id: TPgWindowId; titleBarH: LongInt); override;
     procedure Present(id: TPgWindowId); override;
     function PollEvent(out ev: TPgEvent): Boolean; override;
     function WindowCount: LongInt; override;
@@ -166,21 +165,25 @@ begin
   OutPush(re);
 end;
 
-{ When the manager's focus moved, emit blur then focus so the shell repaints the
-  windows with the right active look. }
+{ When the manager's focus moved, reconcile every window's active look: blur all
+  the windows except the focused one, then focus that one. Blurring all the rest
+  (not just the previously focused window) keeps exactly one window showing the
+  active title bar, even for windows that opened and never held focus. }
 procedure TEmbeddedHost.EmitFocusChange;
 var
   now_: TPgWindowId;
+  i: LongInt;
   ev: TPgEvent;
 begin
   now_ := FWm.Focus;
   if now_ = FLastFocus then exit;
-  if FLastFocus <> 0 then begin
-    ev := Default(TPgEvent);
-    ev.Kind := peWindowBlur;
-    ev.Window := FLastFocus;
-    OutPush(ev);
-  end;
+  for i := 0 to High(FWindows) do
+    if FWindows[i].InUse and (FWindows[i].Id <> now_) then begin
+      ev := Default(TPgEvent);
+      ev.Kind := peWindowBlur;
+      ev.Window := FWindows[i].Id;
+      OutPush(ev);
+    end;
   if now_ <> 0 then begin
     ev := Default(TPgEvent);
     ev.Kind := peWindowFocus;
@@ -315,10 +318,6 @@ begin
   FWm.SetHitTest(id, proc, user);
 end;
 
-procedure TEmbeddedHost.SetChromeMetrics(id: TPgWindowId; titleBarH: LongInt);
-begin
-  FWm.SetTitleBarHeight(id, titleBarH);
-end;
 
 function TEmbeddedHost.TitleOf(id: TPgWindowId): String;
 var
@@ -432,7 +431,7 @@ begin
     exit;
   end;
 
-  { remember the window under the pointer, so a collapse or iconify box press that
+  { remember the window under the pointer, so an iconify box press that
     changes its size can tell the shell to re-lay it out }
   wid := FWm.WindowAt(raw.X, raw.Y);
   haveBefore := (wid <> 0) and FWm.GetBounds(wid, before);
@@ -449,10 +448,10 @@ begin
         OutPush(ev);
       end;
     wmConsumed, wmNone:
-      ;   { the manager took it (raise/move/resize/collapse/iconify), or the surface }
+      ;   { the manager took it (raise/move/resize/iconify), or the surface }
   end;
 
-  { a collapse or iconify-from-maximized box press changes the window size }
+  { an iconify-from-maximized box press changes the window size }
   if haveBefore and FWm.GetBounds(wid, after) and
      ((RectW(before) <> RectW(after)) or (RectH(before) <> RectH(after))) then
     EmitResize(wid);

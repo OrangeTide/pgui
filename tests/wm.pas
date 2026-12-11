@@ -109,17 +109,6 @@ begin
   Check((b.Left = 100) and (b.Top = 100) and (b.Right = 300) and (b.Bottom = 260),
         'restore returns the normal bounds');
 
-  { collapse rolls w2 up to a title-bar height, keeping top-left and width }
-  mgr.Collapse(2, TitleH);
-  Check(mgr.StateOf(2) = wsCollapsed, 'collapse sets the collapsed state');
-  mgr.GetBounds(2, b);
-  Check((b.Left = 100) and (b.Top = 100) and (b.Right = 300) and (RectH(b) = TitleH),
-        'collapse rolls the window up to the title bar');
-  mgr.Collapse(2, TitleH);
-  Check(mgr.StateOf(2) = wsNormal, 'collapse again unrolls the window');
-  mgr.GetBounds(2, b);
-  Check(RectH(b) = 160, 'the unrolled window has its full height back');
-
   { iconify hides w2 from the workspace: it answers no hit and lists as an icon }
   mgr.Iconify(2);
   Check(mgr.StateOf(2) = wsIconified, 'iconify sets the iconified state');

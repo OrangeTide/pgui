@@ -44,11 +44,10 @@ type
 
   TWmDrag = (wdNone, wdMove, wdResize);
 
-  {** A window's display state. wsNormal is a plain floating window; wsCollapsed is
-    the System 7 window-shade, rolled up to its title bar; wsMaximized fills the
-    surface; wsIconified is hidden from the workspace, shown only as an icon;
-    wsSnapped is tiled to a surface half or quadrant by a drag to an edge. }
-  TWmWinState = (wsNormal, wsCollapsed, wsMaximized, wsIconified, wsSnapped);
+  {** A window's display state. wsNormal is a plain floating window; wsMaximized
+    fills the surface; wsIconified is hidden from the workspace, shown only as an
+    icon; wsSnapped is tiled to a surface half or quadrant by a drag to an edge. }
+  TWmWinState = (wsNormal, wsMaximized, wsIconified, wsSnapped);
 
   {** Where a drag to a surface edge snaps a window. The side edges give halves,
     the corners give quadrants, and the top edge maximizes. }
@@ -62,11 +61,9 @@ type
     HitUser:      Pointer;
     InUse:        Boolean;
     State:        TWmWinState;
-    NormalBounds: TRect;        { the restore target for maximize, collapse, snap }
-    CollapsedH:   LongInt;      { the shade height when collapsed }
+    NormalBounds: TRect;        { the restore target for maximize and snap }
     PreIconState: TWmWinState;  { the state to return to when de-iconified }
     SnapZone:     TWmSnap;      { the edge a snapped window is tiled to }
-    TitleBarH:    LongInt;      { the collapsed height, from the chrome }
   end;
 
   {** The window manager. Frames are stored back-to-front: index 0 is the
@@ -98,9 +95,6 @@ type
     procedure SetBounds(id: TPgWindowId; const bounds: TRect);
     function GetBounds(id: TPgWindowId; out bounds: TRect): Boolean;
     procedure SetHitTest(id: TPgWindowId; proc: TPgHitTest; user: Pointer);
-    {** the window's collapsed height, so a collapse-box click can roll it up to
-      its title bar without the manager knowing the theme. }
-    procedure SetTitleBarHeight(id: TPgWindowId; h: LongInt);
 
     {** set the workspace size, so maximize has an extent to fill. }
     procedure SetSurface(w, h: LongInt);
@@ -109,14 +103,11 @@ type
     {** maximize the window to the workspace, or restore it if already maximized
       (a toggle). Remembers the normal bounds to restore to. }
     procedure Maximize(id: TPgWindowId);
-    {** roll the window up to collapsedH (its title bar), or unroll it if already
-      collapsed (a toggle). }
-    procedure Collapse(id: TPgWindowId; collapsedH: LongInt);
     {** hide the window from the workspace, leaving only its icon. No effect if it
       is already iconified; restore it with Restore. }
     procedure Iconify(id: TPgWindowId);
-    {** return a window to its normal, maximized, or collapsed state, as it was
-      before it was iconified, collapsed, or maximized. }
+    {** return a window to its normal, maximized, or snapped state, as it was
+      before it was iconified, maximized, or snapped. }
     procedure Restore(id: TPgWindowId);
     {** the iconified windows, bottom-to-top, for the icon strip. Returns the
       count; ids is set to that length. }
@@ -282,14 +273,6 @@ begin
   end;
 end;
 
-procedure TWindowManager.SetTitleBarHeight(id: TPgWindowId; h: LongInt);
-var
-  idx: LongInt;
-begin
-  idx := IndexOf(id);
-  if idx >= 0 then FFrames[idx].TitleBarH := h;
-end;
-
 procedure TWindowManager.SetSurface(w, h: LongInt);
 begin
   FSurfW := w;
@@ -304,12 +287,6 @@ begin
   if idx < 0 then StateOf := wsNormal else StateOf := FFrames[idx].State;
 end;
 
-{ the collapsed rect: the normal top-left and width, rolled up to collapsedH. }
-function CollapsedRect(const nb: TRect; collapsedH: LongInt): TRect;
-begin
-  CollapsedRect := Rect(nb.Left, nb.Top, nb.Right, nb.Top + collapsedH);
-end;
-
 procedure TWindowManager.Maximize(id: TPgWindowId);
 var
   idx: LongInt;
@@ -321,20 +298,6 @@ begin
     FFrames[idx].NormalBounds := FFrames[idx].Bounds;
   FFrames[idx].State := wsMaximized;
   FFrames[idx].Bounds := Rect(0, 0, FSurfW, FSurfH);
-end;
-
-procedure TWindowManager.Collapse(id: TPgWindowId; collapsedH: LongInt);
-var
-  idx: LongInt;
-begin
-  idx := IndexOf(id);
-  if idx < 0 then exit;
-  if FFrames[idx].State = wsCollapsed then begin Restore(id); exit; end;
-  if FFrames[idx].State = wsNormal then
-    FFrames[idx].NormalBounds := FFrames[idx].Bounds;
-  FFrames[idx].CollapsedH := collapsedH;
-  FFrames[idx].State := wsCollapsed;
-  FFrames[idx].Bounds := CollapsedRect(FFrames[idx].NormalBounds, collapsedH);
 end;
 
 procedure TWindowManager.Iconify(id: TPgWindowId);
@@ -359,7 +322,7 @@ begin
   idx := IndexOf(id);
   if idx < 0 then exit;
   case FFrames[idx].State of
-    wsMaximized, wsCollapsed, wsSnapped:
+    wsMaximized, wsSnapped:
       begin
         FFrames[idx].State := wsNormal;
         FFrames[idx].Bounds := FFrames[idx].NormalBounds;
@@ -370,12 +333,6 @@ begin
           begin
             FFrames[idx].State := wsMaximized;
             FFrames[idx].Bounds := Rect(0, 0, FSurfW, FSurfH);
-          end;
-        wsCollapsed:
-          begin
-            FFrames[idx].State := wsCollapsed;
-            FFrames[idx].Bounds :=
-              CollapsedRect(FFrames[idx].NormalBounds, FFrames[idx].CollapsedH);
           end;
         wsSnapped:
           begin
@@ -634,11 +591,6 @@ begin
         FDrag := wdResize;
         FDragId := FFrames[idx].Id;
         FDragKind := hit;
-        MouseDown.Action := wmConsumed;
-      end;
-    phCollapse:
-      begin
-        Collapse(FFrames[idx].Id, FFrames[idx].TitleBarH);
         MouseDown.Action := wmConsumed;
       end;
     phIconify:

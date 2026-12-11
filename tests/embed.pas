@@ -75,7 +75,7 @@ var
   col:   TBox;
   btn:   TButton;
   order: TPgWindowIdArray;
-  b, cbox, ibox: TRect;
+  b, ibox: TRect;
   wc:    TWindowChrome;
   ev:    TPgEvent;
   cx, cy, ox, oy, rm, tbh, ty: LongInt;
@@ -85,8 +85,8 @@ begin
   theme := TSystem7Theme.Create;
   app := TApp.Create(host, theme);
 
-  w1 := app.NewWindow('One', [wfClose, wfDrag, wfGrow, wfCollapse, wfMinimize], 200, 150);
-  w2 := app.NewWindow('Two', [wfClose, wfDrag, wfGrow, wfCollapse, wfMinimize], 200, 150);
+  w1 := app.NewWindow('One', [wfClose, wfDrag, wfGrow, wfMinimize], 200, 150);
+  w2 := app.NewWindow('Two', [wfClose, wfDrag, wfGrow, wfMinimize], 200, 150);
   id1 := app.HostId(w1);
   id2 := app.HostId(w2);
 
@@ -153,19 +153,6 @@ begin
   Check((cx = 260) and (cy = 190), 'an edge drag resizes the window');
 
   { ---- chrome boxes, strip, and keyboard cycling (M17.4) ---- }
-  { a press on w2's collapse box rolls it up to its title bar }
-  host.Wm.GetBounds(id2, b);
-  wc.W := RectW(b); wc.H := RectH(b); wc.Flags := w2.Flags; wc.Active := True;
-  cbox := theme.CollapseBoxRect(wc);
-  host.PushEvent(MouseEv(peMouseDown, b.Left + (cbox.Left + cbox.Right) div 2,
-                                      b.Top + (cbox.Top + cbox.Bottom) div 2));
-  host.PushEvent(MouseEv(peMouseUp, b.Left + (cbox.Left + cbox.Right) div 2,
-                                    b.Top + (cbox.Top + cbox.Bottom) div 2));
-  app.Pump;
-  Check(host.Wm.StateOf(id2) = wsCollapsed, 'a collapse-box press rolls the window up');
-  host.Wm.GetBounds(id2, b);
-  Check(RectH(b) = tbh, 'the collapsed window is its title-bar tall');
-
   { a press on w1's iconify box hides it; it drops from the paint order }
   host.Wm.GetBounds(id1, b);
   wc.W := RectW(b); wc.H := RectH(b); wc.Flags := w1.Flags; wc.Active := True;

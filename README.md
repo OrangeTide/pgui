@@ -14,7 +14,7 @@ PGUI works two ways, behind the same widget code:
   chrome and the content. This is the standalone application case.
 - **Embedded in a game.** The embedded backend composites PGUI windows inside one
   surface the game already owns, with PGUI's own in-surface window manager:
-  stacking, raise, move, resize, collapse, maximize, iconify, keyboard window
+  stacking, raise, move, resize, maximize, iconify, keyboard window
   cycling, and snap-to-edge tiling. The game draws the frame; PGUI draws its
   windows into it.
 
@@ -38,7 +38,7 @@ alongside System 7. The code is machine-written and in the public domain (see
   the toolkit names no backend. A native SDL3 backend ships with it.
 - Two backends behind one seam: a native one that opens OS windows, and an embedded
   one that composites PGUI windows inside a game's surface with its own window
-  manager (collapse, maximize, iconify, keyboard cycling, snap-to-edge).
+  manager (maximize, iconify, keyboard cycling, snap-to-edge).
 - Two themes: the classic System 7 look and a Windows XP (Luna) look, chosen at
   startup from a config key.
 - Native scalable vector icons (`pgvec`): a monochrome stroke format (`.xvh`) cooked
@@ -54,7 +54,7 @@ alongside System 7. The code is machine-written and in the public domain (see
 A game already owns a window and a surface, so the embedded backend draws PGUI
 windows into that one surface rather than opening OS windows. PGUI runs its own
 in-surface window manager, so the hosted windows behave like a little desktop:
-drag by the title bar, resize by the grips, raise on a click, collapse or iconify
+drag by the title bar, resize by the grips, raise on a click, iconify
 from the title boxes, cycle with Ctrl+Tab, and snap to a screen edge by dragging
 there.
 

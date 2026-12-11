@@ -17,7 +17,7 @@ uses
   pgfontnative, pgui, SysUtils;
 
 const
-  WinFlags = [wfClose, wfZoom, wfGrow, wfDrag, wfCollapse, wfMinimize];
+  WinFlags = [wfClose, wfZoom, wfGrow, wfDrag, wfMinimize];
 
 var
   theme:    TTheme;

@@ -88,7 +88,7 @@ begin
   ui := TEmbeddedUI.Create(cv, theme, SurfW, SurfH);
 
   { a help window and an interactive window, placed deterministically }
-  w := ui.App.NewWindow('About', [wfClose, wfDrag, wfCollapse], 250, 110);
+  w := ui.App.NewWindow('About', [wfClose, wfDrag], 250, 110);
   col := TBox.Create(w.Content, bdColumn);
   col.AlignFill := True; col.Pad := 12; col.Gap := 4;
   TLabel.Create(col, 'PGUI drawn into a buffer,', 0, 0);
@@ -96,7 +96,7 @@ begin
   TLabel.Create(col, 'No SDL on this path.', 0, 0);
   ui.Host.SetWindowPosition(ui.App.HostId(w), 40, 40);
 
-  w := ui.App.NewWindow('Counter', [wfClose, wfDrag, wfGrow, wfCollapse], 200, 120);
+  w := ui.App.NewWindow('Counter', [wfClose, wfDrag, wfGrow], 200, 120);
   col := TBox.Create(w.Content, bdColumn);
   col.AlignFill := True; col.Pad := 16; col.Gap := 12; col.Align := baCenter;
   countLabel := TLabel.Create(col, 'Clicks: 0', 0, 0);
