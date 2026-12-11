@@ -294,5 +294,5 @@ build reports it through `PGUIVersion` in the `pgversion` unit). The
 
 ## License
 
-The code is machine-written and carries no copyright. Every source file is offered
-under `0BSD OR CC0-1.0 OR Unlicense`: use it however you like.
+This project is offered under `0BSD OR CC0-1.0 OR Unlicense`: use it however you like.
+The most files are machine-written and carry no copyright.
