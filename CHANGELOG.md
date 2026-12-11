@@ -87,6 +87,21 @@ tagged, these entries move under it with the date.
   through the macOS system bar, which keeps a multi-window app's menu from
   emptying when a menu-less window becomes active. The app owns the commands,
   delivered to whichever window is active.
+- A Win32-native window backend (`pghostwin32`), a `TWindowHost` over the Win32 GDI
+  API with no SDL: the `win32` and `win32app` exes import only the OS DLLs (gdi32,
+  user32, kernel32) and link FreeType static. Each window's software canvas
+  (`TMemCanvas`) RGBA buffer is blitted with `StretchDIBits` through a top-down
+  `BI_RGB` DIB (the `$AARRGGBB` buffer is BGRA in memory, so no channel swap), which
+  is option (a) of the drawing model. Input is translated in the window procedure
+  (`WM_*` messages to the seam's events, virtual keys to HID scancodes, `WM_CHAR` to
+  text); the window is a frameless `WS_POPUP` (the frame removed in `WM_NCCALCSIZE`)
+  whose chrome hit test drives Windows' own move and resize loop through
+  `WM_NCHITTEST`, with a min-size clamp in `WM_GETMINMAXINFO`; and the clipboard uses
+  `CF_UNICODETEXT`. A program selects it by linking `pghostwin32` in place of
+  `pghostsdl`. The `win32app` test runs the whole shell over it, and the `win32` test
+  drives synthetic messages and `WM_NCHITTEST` through the window procedure. HiDPI is
+  deferred (1x). Cross-built to Win64 and tested under Wine (`make wine-check`). See
+  `DESIGN.md`.
 - An X11-native window backend (`pghostx11`), a `TWindowHost` over Xlib with no
   SDL: the `x11` and `x11app` binaries link only `libX11` and `libfreetype`. Each
   window's software canvas (`TMemCanvas`) RGBA buffer is wrapped in an `XImage` and

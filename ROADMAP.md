@@ -575,7 +575,7 @@ its own, across both menu modes, so a new window is never menu-less. Tested in
 Needs the menu model and the shell (Arc 1) and the macOS SDL3 build (Arc 20).
 Independent of the native backends below.
 
-## Arc 22 - OS-native backends over the software canvas (X11 built; Win32 started)
+## Arc 22 - OS-native backends over the software canvas (X11 and Win32 built)
 
 OS-native backends beside SDL3, behind the same `TWindowHost` and `TCanvas` seams,
 for apps that want no SDL dependency and for the deepest platform fit. The pixels
@@ -593,9 +593,10 @@ Targets, roughly in order of payoff:
   Arc 25.
 
 Cocoa went first (Arc 25) and is the template. X11 followed and is built (X1
-through X4, with X5 HiDPI deferred by design); Win32 is now started (W1 done).
-Each needs the widget core and the canvas seam (Arcs 1 through 8) and the software
-canvas (Arc 19); none needs the others.
+through X4, X6; X5 HiDPI deferred by design), and Win32 is now built as well (W1
+through W4, W6; W5 deferred). Each needs the widget core and the canvas seam
+(Arcs 1 through 8) and the software canvas (Arc 19); none needs the others. With
+all three built, Arc 22 is complete.
 
 ### X11 (Xlib) - built (X1-X4, X6; X5 deferred)
 
@@ -654,7 +655,7 @@ Built and tested on Linux under Xvfb, so it needs no new hardware.
   `x11` shot-and-input test and the `x11app` shell test are Linux-only (exit 77
   elsewhere) and run under Xvfb in `make check`.
 
-### Win32 (GDI)
+### Win32 (GDI) - built (W1-W4, W6; W5 deferred)
 
 A `TWindowHost` over the Win32 API, drawing `pgcanvasmem.TMemCanvas` into a window
 with `StretchDIBits` and no SDL, for a Windows app with no SDL dependency. FreeType
@@ -701,10 +702,14 @@ Arc 11 cross-build so it needs no Windows host.
   needs none of the X11 selection dance. The new `win32app` test runs the whole
   shell over the Win32 host (`TApp`, widgets, a frame-mode menu, the clipboard) and
   checks the round-trip, under Wine.
-- W5 HiDPI. Deferred, the same cross-backend change the Cocoa and X11 hosts defer
-  (see the Drawing Model section in `DESIGN.md`); 1x for now.
-- W6 Build and tests. The `pghostwin32` unit cross-built to Win64, a Windows-only
-  shot test and the shell test run under Wine, all without SDL.
+- W5 HiDPI. Deferred by design, the same cross-backend change the Cocoa and X11
+  hosts defer (see the Drawing Model section in `DESIGN.md`); 1x for now.
+- W6 Build and tests. Done. The `pghostwin32` unit cross-builds to Win64 with FPC
+  (no SDL); the `win32` shot-input-chrome test and the `win32app` shell test are
+  Windows-only (exit 77 elsewhere) and run under Wine in `make wine-check` (added to
+  `WINGUITESTS`). The exes import only the OS DLLs (gdi32, user32, kernel32) and
+  link FreeType static, no SDL. The native build (`make check`) builds the stubs so
+  they keep compiling and skip.
 
 ## Arc 23 - Run a binary from any directory (robust font paths) (planned)
 

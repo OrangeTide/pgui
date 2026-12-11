@@ -22,7 +22,7 @@ These are settled. The rest of the document builds on them.
   window for each PGUI window, and embedded draws PGUI windows inside a surface
   the host already owns, with PGUI's own window manager. A game build links only
   the embedded mode and never pulls in OS-window creation. OS-native backends sit
-  behind the same seam: Cocoa and X11 are built, Win32 is planned; see Backends
+  behind the same seam: Cocoa, X11, and Win32 are built; see Backends
   below.
 - **Rendering.** SDL3's 2D renderer, one `SDL_Renderer` per window. The canvas
   seam needs only rectangles, lines, text, and 1-bit bitmaps, so there is no
@@ -47,10 +47,10 @@ These are settled. The rest of the document builds on them.
   then Windows, which is tested under Wine so the suite needs no Windows host
   (Arc 11), then macOS, where the SDL3 backend builds natively on Apple Silicon
   with the whole suite green (FPC and SDL3 from Homebrew). The system menu bar is
-  done (a Cocoa bridge), and the macOS-native Cocoa backend (`pghostcocoa`, no
-  SDL) and the X11-native backend (`pghostx11`, Xlib, no SDL) are both built; the
-  Win32 native backend and a macOS app bundle are still planned (see Backends and
-  Non-Goals). Wayland is a later stretch
+  done (a Cocoa bridge), and the three OS-native backends with no SDL are all built:
+  Cocoa (`pghostcocoa`), X11 (`pghostx11`, Xlib), and Win32 (`pghostwin32`, GDI,
+  cross-built and tested under Wine); a macOS app bundle is still planned (see
+  Backends and Non-Goals). Wayland is a later stretch
   goal; on Wayland we run as an X11 client for now, which XWayland still supports
   well.
 - **License.** Multi-licensed: `0BSD OR CC0-1.0 OR Unlicense`. Every source
@@ -118,8 +118,17 @@ on top.
   queue (`XLookupString` for keys), the clipboard wires to the `CLIPBOARD`
   selection, and HiDPI is deferred (it runs at 1x). A GPU present with `XShmPutImage`
   or GL stays optional. ROADMAP Arc 22.
-- **Win32.** `TWindowHost` over the Win32 API, drawing with `TMemCanvas` into a
-  DIB and `BitBlt`. GL optional. No extra dependency beyond the OS.
+- **Win32.** Built, as `pghostwin32`: `TWindowHost` over the Win32 GDI API with no
+  SDL, for a Windows app with no SDL dependency. Each window's `TMemCanvas` RGBA
+  buffer is blitted with `StretchDIBits` through a top-down `BI_RGB` DIB (the
+  `$AARRGGBB` buffer is BGRA in memory, so no channel swap), with FreeType text
+  through `pgfontnative`. Native window and input only (option (a) of the drawing
+  model). Input is translated in the window procedure (`WM_*` to the seam's events,
+  keys through a virtual-key map, `WM_CHAR` to text); the window is a frameless
+  `WS_POPUP` (the frame removed in `WM_NCCALCSIZE`) whose chrome hit test drives
+  Windows' own move and resize loop through `WM_NCHITTEST`, with a min-size clamp in
+  `WM_GETMINMAXINFO`; and the clipboard uses `CF_UNICODETEXT`. HiDPI is deferred
+  (1x). Cross-built to Win64 and tested under Wine. ROADMAP Arc 22.
 - **Cocoa (macOS).** Built, as `pghostcocoa`: `TWindowHost` over `NSApplication`
   and `NSWindow` with no SDL, reusing the menu bridge for the system bar. Native
   window and input only: it draws through the software canvas (`TMemCanvas`),
@@ -270,9 +279,8 @@ A native backend can be built two ways.
   anti-aliasing and text per platform.
 
 macOS takes (a): the Cocoa backend is native window and input over the software
-canvas, as Arc 25 scopes it. The push model is not built for it. The X11 backend
-(Arc 22) takes (a) as well, and Win32 follows the same shape unless a later
-decision revisits it.
+canvas, as Arc 25 scopes it. The push model is not built for it. The X11 and Win32
+backends (Arc 22) take (a) as well, unless a later decision revisits it.
 
 (b) stays a recorded possibility, not a plan. It may be over-tuned for a System 7
 toolkit whose look is deliberately flat and rectangular. If it is ever wanted, the
@@ -312,8 +320,8 @@ new, and it is where the multi-window and embedded cases diverge.
 
 These are the two hosts that ship today. Both are reached through the SDL3
 backend, though the embedded one names no renderer and runs over any surface. The
-OS-native backends add more hosts behind the same seam: Cocoa (`pghostcocoa`) and
-X11 (`pghostx11`) are built, Win32 is planned; see Backends above.
+OS-native backends add more hosts behind the same seam: Cocoa (`pghostcocoa`),
+X11 (`pghostx11`), and Win32 (`pghostwin32`) are all built; see Backends above.
 
 **Multi-window.** One OS window per top-level PGUI window, created borderless
 through SDL3. The host OS window manager owns placement and stacking. PGUI draws
