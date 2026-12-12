@@ -890,13 +890,16 @@ is ever needed, would be another subsection under the same resolution.
 
 ## Install Modes
 
-PGUI installs three ways, selected at build time by a `PREFIX`.
+PGUI installs four ways, the first three selected at build time by a `PREFIX`.
 
 - **Global.** `PREFIX=/usr/local`, units and the shared pieces under the system
   tree.
 - **User.** `PREFIX=~/.local`, the same layout under the user's home.
 - **Vendored.** Copied into a project's source tree and built with it, no
   install step. This is how a game consumes the embedded backend.
+- **Lite bundle.** `make lite` cuts a flat, drop-in subset for the embedded SDL3
+  target alone, packaged as `pgui-lite-<version>.tar.gz`. A reduced vendored
+  release; see "Consuming PGUI" below.
 
 ## Consuming PGUI
 
