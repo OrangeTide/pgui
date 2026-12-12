@@ -90,7 +90,7 @@ NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
                    -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
 
-.PHONY: all check smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
+.PHONY: all check lite smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
         widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
@@ -185,6 +185,38 @@ font-cook: $(BUILDDIR)/bin2c
 	    --layout-features='' --no-glyph-names --notdef-outline --name-IDs='' \
 	    --output-file=$(FALLBACK_TTF)
 	$(BUILDDIR)/bin2c $(FALLBACK_TTF) pgfont_fallback_ttf $(FALLBACK_HDR)
+
+# ---- lite amalgamation (Arc 26) --------------------------------------------
+# A reduced, drop-in source release for embedding PGUI over SDL3: one flat
+# directory with only the units the embedded SDL3 target needs, the C glue they
+# link, the baked assets, a worked example, and a build note. A user vendors it
+# into their own build with no PGUI Makefile. The unit list is the transitive
+# `uses` closure of examples/embedded.pas; the standalone verify build below
+# fails if that closure ever grows a file not listed here, so drift is caught.
+LITE_UNITS := pgapp pgcanvas pgcanvassdl pgclip pgconfig pgfont pgfontcanvas \
+              pgfontembed pgfontfind pghost pghostembed pgmenu pgsubcanvas \
+              pgtextedit pgtheme pgui pgvec pgwm sdl3 sdl3util
+# The C glue those units link ({$L} directives) and its headers.
+LITE_CGLUE := pgfont_stb.c pgfont.h stb_truetype.h pgvec_art.c pgvec.h
+LITE_STAGE := $(BUILDDIR)/lite/pgui-lite
+LITE_TAR   := $(BUILDDIR)/lite/pgui-lite-$(VERSION).tar.gz
+
+lite: $(FALLBACK_HDR)
+	@rm -rf $(BUILDDIR)/lite && mkdir -p $(LITE_STAGE)
+	@for u in $(LITE_UNITS); do cp $(SRCDIR)/$$u.pas $(LITE_STAGE)/; done
+	@for c in $(LITE_CGLUE); do cp $(CSRCDIR)/$$c $(LITE_STAGE)/; done
+	@cp $(FALLBACK_HDR) $(LITE_STAGE)/
+	@cp assets/icons/*.xvh $(LITE_STAGE)/
+	@cp examples/embedded.pas $(LITE_STAGE)/
+	@cp dist/lite/README.md dist/lite/build.sh $(LITE_STAGE)/
+	@chmod +x $(LITE_STAGE)/build.sh
+	@echo "verifying the lite bundle builds on its own (no src/ in reach)..."
+	@rm -rf $(BUILDDIR)/lite/verify && cp -r $(LITE_STAGE) $(BUILDDIR)/lite/verify
+	@cd $(BUILDDIR)/lite/verify && sh build.sh >/dev/null
+	@rm -rf $(BUILDDIR)/lite/verify
+	@tar czf $(LITE_TAR) -C $(BUILDDIR)/lite pgui-lite
+	@echo "lite bundle ok: $(LITE_STAGE)"
+	@echo "wrote $(LITE_TAR)"
 
 # The vector-icon glue object: the committed .xvh art compiled into one table, the
 # counterpart of the font glue. It finds the .xvh headers through -Iassets/icons.
@@ -736,6 +768,7 @@ clean:
 	rm -f $(BUILDDIR)/*.bmp $(BUILDDIR)/*.ppm
 	rm -f $(BUILDDIR)/gbframes/*.png
 	-rmdir $(BUILDDIR)/gbframes 2>/dev/null; true
+	rm -rf $(BUILDDIR)/lite
 	-rmdir $(BUILDDIR) 2>/dev/null; true
 
 # win-clean drops the Windows cross-build tree: the downloaded SDL3 and FreeType,

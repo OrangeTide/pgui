@@ -940,6 +940,15 @@ for a package. `make uninstall` removes it.
 To vendor instead, copy `src` and `csrc` into the project and build the units
 with it, mirroring the flags in this repo's `Makefile`.
 
+For a game that embeds PGUI over SDL3, `make lite` cuts a smaller drop-in bundle:
+one flat directory with only the units the embedded SDL3 target needs (the
+transitive `uses` closure of `examples/embedded.pas`), the C glue they link, the
+baked `.xvh` and fallback-font headers, a worked example, and a `build.sh` build
+note. It leaves out the multi-window host, the native backends, FreeType, the
+composites, and the Windows cross-build. The target compiles the bundle on its own
+in a throwaway copy, with no `src` in reach, so it catches a dependency that
+outgrows the listed closure, then packages it as `pgui-lite-<version>.tar.gz`.
+
 ## Build
 
 FreePascal and GNU Make. A program selects the host by the units it names

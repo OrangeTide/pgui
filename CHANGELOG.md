@@ -178,6 +178,16 @@ tagged, these entries move under it with the date.
   `make font-cook` recooks it; the `fallbackfont` test renders from it with no file
   on disk.
 
+- A lite source amalgamation for embedding PGUI over SDL3, built by `make lite`.
+  It cuts a flat, drop-in directory with only the source the embedded SDL3 target
+  needs (the transitive `uses` closure of the embedded demo: 20 units, the two C
+  glue files, their headers, and the baked `.xvh` and fallback-font headers), a
+  worked example, and a `build.sh` build note, so a game vendors it with no PGUI
+  Makefile. The target verifies the bundle compiles on its own, with no `src` in
+  reach, then packages it as `pgui-lite-<version>.tar.gz`. It leaves out the
+  multi-window host, the native backends, FreeType, the composites, and the
+  Windows cross-build.
+
 ### Fixed
 
 - Robust font paths, so a binary finds its font from any working directory.

@@ -857,7 +857,7 @@ Needs the widget core and the canvas seam (Arcs 1 through 8), the software canva
 (Arc 19), the macOS SDL3 build's lessons (Arc 20), and the menu bridge (Arc 21).
 The largest arc since Arc 9. Independent of the X11 and Win32 backends.
 
-## Arc 26 - Lite source amalgamation for the embedded SDL3 variant (planned)
+## Arc 26 - Lite source amalgamation for the embedded SDL3 variant (built; release automation deferred)
 
 A reduced, drop-in source release for the embedded backend over SDL3, for a game
 or app that wants to vendor PGUI into its own build with no PGUI Makefile. Not a
@@ -865,22 +865,28 @@ single-file header in the C sense, but one flat directory holding only the sourc
 the embedded SDL3 target needs, each file keeping its SPDX line, so a user adds the
 files to their own build tool and points it at the one directory.
 
-- Work out the exact dependency closure for the embedded SDL3 target: the widget
-  core, layout, themes, the embedded host and its window manager, the subcanvas,
-  the SDL3 canvas and binding, and the stb_truetype font glue, leaving out the
-  multi-window SDL host, FreeType, and the Windows cross-build. Decide whether the
-  icon and Finder composites are included or the set stays to the core widgets and
-  the window manager.
-- A `make` target that copies that closure into a flat output directory with a
-  short build note (compile the units with one `-Fu` at the directory, build the C
-  glue, link SDL3), checked by compiling the result on its own.
-- Package it as a lite release asset posted on the page beside the full release,
-  manual at first.
-- Later, a GitHub Action that builds the amalgamation on a tag and attaches it to
-  the release, so the lite bundle ships on its own.
+- Done. The dependency closure is the transitive `uses` closure of the embedded
+  SDL3 demo (`examples/embedded.pas`): 20 Pascal units (the widget core, layout,
+  both themes, the embedded host and its window manager, the subcanvas, the SDL3
+  canvas and binding, and the stb_truetype font glue) plus the C glue they link
+  (`pgfont_stb.c`, `pgvec_art.c`) with their headers and the baked `.xvh` icon and
+  fallback-font headers. It leaves out the multi-window SDL host, the native X11,
+  Win32, and Cocoa backends, FreeType, and the Windows cross-build. The icon and
+  Finder composites are left out too: the bundle stays to the core widgets and the
+  window manager, since the embedded demo (its basis) uses no composite. A game
+  that wants the Finder takes the full source.
+- Done. The `make lite` target copies that closure into a flat
+  `build/lite/pgui-lite/` with a `README.md` build note and a runnable `build.sh`
+  (compile the two C files, then the units with one `-Fu .`, link SDL3). It is
+  checked by compiling the bundle on its own in a throwaway copy with no `src/` in
+  reach, so a future dependency that outgrows the listed closure fails the build.
+- Done. `make lite` also packages the bundle as `pgui-lite-<version>.tar.gz`, the
+  manual release asset to post beside the full release.
+- Deferred. A GitHub Action that builds the amalgamation on a tag and attaches it
+  to the release is not wired yet; the bundle is produced on demand by `make lite`.
 
-Needs the embedded backend (Arc 9), the SDL3 canvas and binding, and the release
-process (Arc 10); independent of the other planned arcs.
+Needed the embedded backend (Arc 9), the SDL3 canvas and binding, and the release
+process (Arc 10); was independent of the other planned arcs.
 
 ## Dependency spine
 
