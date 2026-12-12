@@ -8,9 +8,11 @@ unit sdl3;
   through `external 'SDL3'`, with no wrapper logic and no state. The friendlier
   Pascal-string and record-builder helpers live one layer up in sdl3util.
 
-  The surface is video, windows, the 2D renderer, textures, and events. PGUI
-  draws through the SDL_Renderer, so no OpenGL or audio symbols are declared
-  here. Add them in their own section if a later backend needs them.
+  The surface is video, windows, the 2D renderer, textures, events, and the
+  OpenGL context calls a game needs to drive its own GL. The native backend draws
+  through the SDL_Renderer; the GL section exists only for the embedded GL canvas
+  and declares no GL function itself (those load through pgopengl). No audio
+  symbols are declared here; add them in their own section if a backend needs them.
 
   Constants and struct layouts are taken from the installed SDL3 headers
   (verified against SDL 3.4). SDL3 returns C `bool`, a single byte, which maps
@@ -331,6 +333,36 @@ function SDL_StopTextInput(window: PSDL_Window): ByteBool; cdecl; external 'SDL3
 function SDL_GetClipboardText: PAnsiChar; cdecl; external 'SDL3';
 function SDL_SetClipboardText(const text: PAnsiChar): ByteBool; cdecl; external 'SDL3';
 procedure SDL_free(mem: Pointer); cdecl; external 'SDL3';
+
+{ ---- OpenGL contexts ----
+  A game that drives its own OpenGL (rather than the SDL 2D renderer) opens its
+  window with SDL_WINDOW_OPENGL, makes a context here, and loads GL entry points
+  through SDL_GL_GetProcAddress. PGUI itself names no GL symbol; see pgopengl. }
+type
+  SDL_GLContext = Pointer;   { opaque; a C caller never inspects it }
+  SDL_GLattr    = cint;
+
+const
+  SDL_GL_RED_SIZE               = 0;
+  SDL_GL_GREEN_SIZE             = 1;
+  SDL_GL_BLUE_SIZE              = 2;
+  SDL_GL_DOUBLEBUFFER           = 5;
+  SDL_GL_DEPTH_SIZE             = 6;
+  SDL_GL_CONTEXT_MAJOR_VERSION  = 17;
+  SDL_GL_CONTEXT_MINOR_VERSION  = 18;
+  SDL_GL_CONTEXT_PROFILE_MASK   = 21;
+
+  SDL_GL_CONTEXT_PROFILE_CORE          = $0001;
+  SDL_GL_CONTEXT_PROFILE_COMPATIBILITY = $0002;
+  SDL_GL_CONTEXT_PROFILE_ES            = $0004;
+
+function SDL_GL_SetAttribute(attr: SDL_GLattr; value: cint): ByteBool; cdecl; external 'SDL3';
+function SDL_GL_CreateContext(window: PSDL_Window): SDL_GLContext; cdecl; external 'SDL3';
+function SDL_GL_MakeCurrent(window: PSDL_Window; context: SDL_GLContext): ByteBool; cdecl; external 'SDL3';
+function SDL_GL_SwapWindow(window: PSDL_Window): ByteBool; cdecl; external 'SDL3';
+function SDL_GL_DestroyContext(context: SDL_GLContext): ByteBool; cdecl; external 'SDL3';
+function SDL_GL_GetProcAddress(const proc: PAnsiChar): Pointer; cdecl; external 'SDL3';
+function SDL_GL_SetSwapInterval(interval: cint): ByteBool; cdecl; external 'SDL3';
 
 implementation
 

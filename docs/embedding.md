@@ -8,9 +8,12 @@ its own renderer, fed from its own input, with no SDL linked at all.
 This guide covers the four things an engine integration needs: the canvas
 contract (how PGUI draws), the two ways to wire a renderer to it, the input feed
 (how the engine's pointer and keyboard reach the widgets), and the per-frame flow.
-The runnable example is [`examples/enginedemo.pas`](../examples/enginedemo.pas),
-which links no SDL: it renders the GUI into a buffer, composites it over a scene,
-feeds a synthetic click, and writes the frame out.
+Two runnable examples match the two ways to wire a renderer.
+[`examples/enginedemo.pas`](../examples/enginedemo.pas) links no SDL: it renders
+the GUI into a buffer, composites it over a scene, feeds a synthetic click, and
+writes the frame out. [`examples/enginegl.pas`](../examples/enginegl.pas) draws
+the GUI through raw OpenGL over a live scene (a spinning triangle); SDL opens the
+window and the GL context, but the GUI never touches the SDL renderer.
 
 ## The canvas contract
 
@@ -65,10 +68,18 @@ To skip the buffer and draw straight through the engine's 2D layer, subclass
 - `FillRect` becomes a filled quad in your renderer's immediate 2D mode.
 - `DrawSprite` uploads the coverage to a small single-channel (alpha or red-only)
   texture, cached in `s^.Backend`, and draws it as a tinted quad; free it in
-  `DoFreeGlyph`. This is exactly what the SDL canvas does, in
-  [`src/pgcanvassdl.pas`](../src/pgcanvassdl.pas), which is the reference for a
-  real GPU backend. Copy its structure and swap SDL's texture calls for yours.
+  `DoFreeGlyph`.
 - The clip hooks set your renderer's scissor rectangle.
+
+[`src/pgcanvasgl.pas`](../src/pgcanvasgl.pas) is a worked reference: a
+`TFontCanvas` that draws straight through OpenGL, with a rectangle as one GL quad
+and a glyph as a cached `GL_ALPHA` texture tinted by `glColor`. Copy its
+structure and swap the GL calls for your renderer's; `enginegl.pas` drives it
+over a live GL scene. The SDL renderer canvas in
+[`src/pgcanvassdl.pas`](../src/pgcanvassdl.pas) is the same shape against SDL's
+2D API, if that is closer to your engine.
+
+![PGUI windows drawn through OpenGL over a spinning triangle](images/enginegl.png)
 
 The direct path avoids the per-frame buffer copy and lets the GUI share the
 engine's texture atlas and batching. It is more code than the buffer path; start

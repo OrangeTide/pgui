@@ -900,9 +900,9 @@ PGUI installs four ways, the first three selected at build time by a `PREFIX`.
 - **User.** `PREFIX=~/.local`, the same layout under the user's home.
 - **Vendored.** Copied into a project's source tree and built with it, no
   install step. This is how a game consumes the embedded backend.
-- **Lite bundle.** `make lite` cuts a flat, drop-in subset for the embedded SDL3
-  target alone, packaged as `pgui-lite-<version>.tar.gz`. A reduced vendored
-  release; see "Consuming PGUI" below.
+- **Lite bundle.** `make lite` cuts a flat, drop-in subset for embedding PGUI in
+  a game, packaged as `pgui-lite-<version>.tar.gz`. A reduced vendored release;
+  see "Consuming PGUI" below.
 
 ## Consuming PGUI
 
@@ -946,11 +946,14 @@ for a package. `make uninstall` removes it.
 To vendor instead, copy `src` and `csrc` into the project and build the units
 with it, mirroring the flags in this repo's `Makefile`.
 
-For a game that embeds PGUI over SDL3, `make lite` cuts a smaller drop-in bundle:
-one flat directory with only the units the embedded SDL3 target needs (the
-transitive `uses` closure of `examples/embedded.pas`), the C glue they link, the
-baked `.xvh` and fallback-font headers, a worked example, and a `build.sh` build
-note. It leaves out the multi-window host, the native backends, FreeType, the
+For a game that embeds PGUI, `make lite` cuts a smaller drop-in bundle: one flat
+directory with only the units the two engine examples need (the transitive
+`uses` closure of `examples/enginedemo.pas` and `examples/enginegl.pas`), the C
+glue they link, the baked `.xvh` and fallback-font headers, both worked examples,
+and a `build.sh` build note. Neither example uses SDL's 2D renderer: one draws
+the GUI into a buffer with no SDL at all, the other through the game's own
+OpenGL, with SDL opening only the window and the GL context. It leaves out the
+SDL renderer canvas and the multi-window host, the native backends, FreeType, the
 composites, and the Windows cross-build. The target compiles the bundle on its own
 in a throwaway copy, with no `src` in reach, so it catches a dependency that
 outgrows the listed closure, then packages it as `pgui-lite-<version>.tar.gz`.

@@ -36,6 +36,14 @@ tagged, these entries move under it with the date.
   `pginput` maps GLFW/raylib and ASCII keys to the seam's HID ids and builds the
   events, and `pgembed.TEmbeddedUI` makes one frame a Feed, Pump, Paint. The
   `enginedemo` example and `docs/embedding.md` show the whole path.
+- A direct OpenGL canvas (`pgcanvasgl.TGLCanvas`): the embedding seam's second
+  backend, drawing PGUI's rectangles and glyphs as GL quads and cached `GL_ALPHA`
+  textures straight into the framebuffer, with no intermediate buffer and no SDL
+  renderer. GL entry points load at runtime through a small loader (`pgopengl`),
+  so no OpenGL library is linked and FPC's GL units are not needed. The `enginegl`
+  example drives it over a live GL scene (a spinning triangle) with SDL opening
+  only the window and the GL context, for which the SDL3 binding gained the GL
+  context calls (`SDL_GL_CreateContext`, `SDL_GL_GetProcAddress`, and the rest).
 - Native vector icons (`pgvec`): a monochrome stroke-vector format (`.xvh`) cooked
   from CC0 SVGs by the host tool `svg2xvh` and compiled in, rendered through a new
   canvas `FillPoly` primitive so icons stay crisp at any size. The built-in desktop
@@ -62,7 +70,7 @@ tagged, these entries move under it with the date.
   index, and three graded example programs (`counter`, `form`, `browser`). The
   README now records the three OS-native backends (X11, Win32, and Cocoa) as built
   beside SDL3, in its intro, features, architecture, and status sections, and the
-  lite embedded-SDL3 bundle (`make lite`) in its embedding and consuming sections.
+  lite embedding bundle (`make lite`) in its embedding and consuming sections.
 - Project infrastructure: a CI workflow running `make check`, `CONTRIBUTING.md`,
   and a tracked `commit-msg` hook installed with `make hooks`.
 - A Windows port: FPC cross-compiles to Win64 and the suite runs under Wine
@@ -179,13 +187,16 @@ tagged, these entries move under it with the date.
   `make font-cook` recooks it; the `fallbackfont` test renders from it with no file
   on disk.
 
-- A lite source amalgamation for embedding PGUI over SDL3, built by `make lite`.
-  It cuts a flat, drop-in directory with only the source the embedded SDL3 target
-  needs (the transitive `uses` closure of the embedded demo: 20 units, the two C
-  glue files, their headers, and the baked `.xvh` and fallback-font headers), a
-  worked example, and a `build.sh` build note, so a game vendors it with no PGUI
-  Makefile. The target verifies the bundle compiles on its own, with no `src` in
-  reach, then packages it as `pgui-lite-<version>.tar.gz`. It leaves out the
+- A lite source amalgamation for embedding PGUI in a game, built by `make lite`.
+  It cuts a flat, drop-in directory with only the source the two engine examples
+  need (the transitive `uses` closure of both: 24 units, the two C glue files,
+  their headers, and the baked `.xvh` and fallback-font headers), both worked
+  examples, and a `build.sh` build note, so a game vendors it with no PGUI
+  Makefile. Neither example uses SDL's 2D renderer: `enginedemo` draws the GUI
+  into a buffer with no SDL at all, and `enginegl` draws it through the game's own
+  OpenGL, with SDL opening only the window and the GL context. The target verifies
+  the bundle compiles on its own, with no `src` in reach, then packages it as
+  `pgui-lite-<version>.tar.gz`. It leaves out the SDL renderer canvas and the
   multi-window host, the native backends, FreeType, the composites, and the
   Windows cross-build.
 

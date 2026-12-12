@@ -19,7 +19,7 @@ All deferred by choice; none is a current commitment.
   coordinates by the display's factor and present at device resolution. It was
   deferred the same way on all three (Arcs 22 and 25) so it lands once, not per
   platform.
-- **Lite-bundle release automation.** `make lite` builds the embedded-SDL3 source
+- **Lite-bundle release automation.** `make lite` builds the lite embedding source
   bundle and its tarball on demand. A GitHub Action to build it on a tag and attach
   it to the release is not wired yet (Arc 26).
 - **macOS app bundle.** A double-clickable `.app` with an icon and `Info.plist`.
@@ -114,4 +114,5 @@ detail is in the git log and the changelog.
 - **Arc 25 - macOS native backend, Cocoa.** `pghostcocoa`: a `TWindowHost` on
   `NSWindow` with no SDL, the template for the X11 and Win32 hosts. HiDPI deferred.
 - **Arc 26 - Lite source amalgamation.** `make lite` cuts a flat, drop-in source
-  bundle for embedding PGUI over SDL3. Release automation deferred.
+  bundle for embedding PGUI in a game, with a buffer example and a direct-OpenGL
+  example and no SDL 2D renderer. Release automation deferred.

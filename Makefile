@@ -187,15 +187,19 @@ font-cook: $(BUILDDIR)/bin2c
 	$(BUILDDIR)/bin2c $(FALLBACK_TTF) pgfont_fallback_ttf $(FALLBACK_HDR)
 
 # ---- lite amalgamation (Arc 26) --------------------------------------------
-# A reduced, drop-in source release for embedding PGUI over SDL3: one flat
-# directory with only the units the embedded SDL3 target needs, the C glue they
-# link, the baked assets, a worked example, and a build note. A user vendors it
-# into their own build with no PGUI Makefile. The unit list is the transitive
-# `uses` closure of examples/embedded.pas; the standalone verify build below
-# fails if that closure ever grows a file not listed here, so drift is caught.
-LITE_UNITS := pgapp pgcanvas pgcanvassdl pgclip pgconfig pgfont pgfontcanvas \
-              pgfontembed pgfontfind pghost pghostembed pgmenu pgsubcanvas \
-              pgtextedit pgtheme pgui pgvec pgwm sdl3 sdl3util
+# A reduced, drop-in source release for embedding PGUI in a game engine: one
+# flat directory with only the units the two engine examples need, the C glue
+# they link, the baked assets, both worked examples, and a build note. A user
+# vendors it into their own build with no PGUI Makefile. Neither example uses
+# the SDL 2D renderer: enginedemo.pas draws into a buffer with no SDL at all,
+# and enginegl.pas draws through raw OpenGL (SDL only opens the window and GL
+# context). The unit list is the transitive `uses` closure of both examples;
+# the standalone verify build below fails if either closure ever grows a file
+# not listed here, so drift is caught.
+LITE_UNITS := pgapp pgcanvas pgcanvasgl pgcanvasmem pgclip pgconfig pgembed \
+              pgfont pgfontcanvas pgfontembed pgfontfind pghost pghostembed \
+              pginput pgmenu pgopengl pgsubcanvas pgtextedit pgtheme pgui pgvec \
+              pgwm sdl3 sdl3util
 # The C glue those units link ({$L} directives) and its headers.
 LITE_CGLUE := pgfont_stb.c pgfont.h stb_truetype.h pgvec_art.c pgvec.h
 LITE_STAGE := $(BUILDDIR)/lite/pgui-lite
@@ -207,7 +211,7 @@ lite: $(FALLBACK_HDR)
 	@for c in $(LITE_CGLUE); do cp $(CSRCDIR)/$$c $(LITE_STAGE)/; done
 	@cp $(FALLBACK_HDR) $(LITE_STAGE)/
 	@cp assets/icons/*.xvh $(LITE_STAGE)/
-	@cp examples/embedded.pas $(LITE_STAGE)/
+	@cp examples/enginedemo.pas examples/enginegl.pas $(LITE_STAGE)/
 	@cp dist/lite/README.md dist/lite/build.sh $(LITE_STAGE)/
 	@chmod +x $(LITE_STAGE)/build.sh
 	@echo "verifying the lite bundle builds on its own (no src/ in reach)..."
@@ -421,7 +425,7 @@ menuapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 # Hand-run examples. Add a name here and drop examples/<name>.pas in to get it.
 # `make examples` builds them all; `make run-<name>` builds and launches one on
 # the caller's DISPLAY (use your own X server, e.g. Xephyr; never screen :0).
-EXAMPLES := hello counter form browser gallery gamebars embedded enginedemo inventory vecicons
+EXAMPLES := hello counter form browser gallery gamebars embedded enginedemo enginegl inventory vecicons
 
 examples: $(EXAMPLES:%=example-%)
 
@@ -441,6 +445,12 @@ example-embedded: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 # portable TMemCanvas. It renders the GUI into a buffer and writes an image.
 example-enginedemo: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) examples/enginedemo.pas
+
+# The OpenGL example: SDL opens the window and GL context (so it links SDL like
+# the native examples), the stb font glue, and the icon art object; it draws the
+# GUI through raw GL, loaded at runtime, not the SDL renderer.
+example-enginegl: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) examples/enginegl.pas
 
 # The vector-icon demo links the native font glue and the icon art object.
 example-vecicons: $(BUILDDIR)/pgfont_ft.o $(BUILDDIR)/pgvec_art.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
@@ -698,6 +708,7 @@ check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win
 	$(XVFB) $(BUILDDIR)/gamebars --shot
 	$(XVFB) $(BUILDDIR)/embedded --shot
 	@$(BUILDDIR)/enginedemo --shot; s=$$?; if [ $$s -eq 77 ]; then echo "enginedemo: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
+	@$(XVFB) env LIBGL_ALWAYS_SOFTWARE=1 $(BUILDDIR)/enginegl --shot; s=$$?; if [ $$s -eq 77 ]; then echo "enginegl: skipped (no GL or no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(XVFB) $(BUILDDIR)/inventory --shot
 	$(XVFB) $(BUILDDIR)/vecicons --shot
 
