@@ -574,13 +574,15 @@ $(WINBUILDDIR)/pgvec_art.o: $(CSRCDIR)/pgvec_art.c $(CSRCDIR)/pgvec.h $(XVH) | $
 win-build: $(SRCDIR)/pgversion.inc $(WINBUILDDIR)/pgvec_art.o | $(WINBUILDDIR)
 	@for t in $(WINTESTS); do \
 	  echo "  FPC(win64) $$t"; \
-	  $(FPC) $(WINFPCFLAGS) tests/$$t.pas >/dev/null || exit 1; \
+	  out=$$($(FPC) $(WINFPCFLAGS) tests/$$t.pas 2>&1) \
+	    || { echo "$$out"; exit 1; }; \
 	done
 
 win-gui-build: $(WINBUILDDIR)/pgfont_ft.o $(WINBUILDDIR)/pgvec_art.o | $(WINBUILDDIR)
 	@for t in $(WINGUITESTS); do \
 	  echo "  FPC(win64,gui) $$t"; \
-	  $(FPC) $(WINGUIFLAGS) tests/$$t.pas >/dev/null || exit 1; \
+	  out=$$($(FPC) $(WINGUIFLAGS) tests/$$t.pas 2>&1) \
+	    || { echo "$$out"; exit 1; }; \
 	done
 
 # Cross-build everything and run it under Wine: the logic tests and the SDL3
