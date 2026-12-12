@@ -109,8 +109,12 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
+          # fp-units-win-fcl (with fp-units-win-base for paszlib) supplies the
+          # win64 fcl-image units FPWriterPNG and FPImage, which the native
+          # Win32 host uses for SaveShot. Without them the win32 GUI test fails
+          # to compile with "Can't find unit FPImage".
           sudo apt-get install -y \
-            fpc fp-units-win-rtl \
+            fpc fp-units-win-rtl fp-units-win-fcl fp-units-win-base \
             gcc-mingw-w64-x86-64 \
             wine64 xvfb \
             build-essential xz-utils unzip curl
