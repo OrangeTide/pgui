@@ -76,7 +76,9 @@ A game build links `pghostembed` and `pgfontembed` (an stb_truetype text backend
 so no FreeType), hands the host a `TCanvas` over its surface, and each frame clears
 the surface, calls `TApp.PaintAll`, and `host.DrawDecorations(theme)` to composite
 the focus ring, the icon strip, and the snap preview. The widget code is the same
-as the multi-window build. See [examples/embedded.pas](examples/embedded.pas).
+as the multi-window build. See [examples/embedded.pas](examples/embedded.pas). To
+vendor just this path, `make lite` cuts a flat, drop-in source bundle (see
+[Installing and consuming](#installing-and-consuming)).
 
 The embedded path is engine-agnostic: it needs no SDL. A game can drive PGUI from
 its own renderer and input. `pgcanvasmem.TMemCanvas` renders the GUI into an RGBA
@@ -290,6 +292,13 @@ fpc $(pgui-flags) myapp.pas             # build a program against it
 path, resolved through `pkg-config` when it runs. You can also vendor the `src/` and
 `csrc/` directories into your own tree and point FPC at them. See "Consuming PGUI"
 in [DESIGN.md](DESIGN.md).
+
+For a game that embeds PGUI over SDL3, `make lite` cuts a smaller drop-in bundle:
+one flat directory with only the source the embedded SDL3 target needs, a worked
+example, and a `build.sh` build note, packaged as `pgui-lite-<version>.tar.gz`. It
+leaves out the multi-window host, the OS-native backends, FreeType, the composites,
+and the Windows cross-build. Add its files to your own build and point FPC at the
+one directory.
 
 ## Architecture
 
