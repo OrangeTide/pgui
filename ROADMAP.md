@@ -1,14 +1,21 @@
 # PGUI Roadmap
 
-The toolkit has working chrome, a few widgets, menus in both modes, keyboard
-focus with Tab traversal, a context popup, and the canvas, theme, and host
-seams. This file plans the work from there to two headline components: a simple
-editable rich-text area, and a Finder-style file-manager window in the System 7
-style. Everything between builds those two from small reusable widgets.
+When this plan began, the toolkit had working chrome, a few widgets, menus in
+both modes, keyboard focus with Tab traversal, a context popup, and the canvas,
+theme, and host seams. This file planned the work from there to two headline
+components: a simple editable rich-text area, and a Finder-style file-manager
+window in the System 7 style. Everything between builds those two from small
+reusable widgets.
 
 The work is grouped into arcs. Each arc is a set of milestones that ship
 together and leave the tree green. The order lets the two headline components
 land as early as their prerequisites allow.
+
+**Status.** Every arc below is built, Arcs 1 through 26, and the tree is green.
+What remains is deferred detail, noted per arc: HiDPI on the OS-native backends
+(they run at 1x), a GitHub Action that attaches the lite bundle to a release, and
+a macOS app bundle. The arcs are kept here as the record of how the toolkit was
+built and why.
 
 ## Principles carried through the arcs
 
@@ -886,7 +893,7 @@ files to their own build tool and points it at the one directory.
   to the release is not wired yet; the bundle is produced on demand by `make lite`.
 
 Needed the embedded backend (Arc 9), the SDL3 canvas and binding, and the release
-process (Arc 10); was independent of the other planned arcs.
+process (Arc 10); was independent of the other arcs.
 
 ## Dependency spine
 

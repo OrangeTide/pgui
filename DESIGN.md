@@ -64,8 +64,8 @@ These are settled. The rest of the document builds on them.
 A backend is the code under the `TWindowHost` and `TCanvas` seams: it opens
 windows (or hosts them in a surface), pumps OS events, draws pixels, and shows
 them. The widget tree, the shell, the themes, and the composites never name one.
-One backend ships today, over SDL3, in two modes. More are planned, all behind the
-same two seams.
+The SDL3 backend ships in two modes, and three OS-native backends (X11, Win32,
+Cocoa) are built beside it, all behind the same two seams.
 
 ### Vocabulary
 
@@ -73,7 +73,7 @@ same two seams.
 presents windows. Reserve "native" for an OS-native backend (X11, Win32, Cocoa),
 not for the SDL3 one, which opens real OS windows but goes through SDL.
 
-### What ships
+### The SDL3 backend
 
 - **SDL3, multi-window.** `pghostsdl`. One borderless OS window per PGUI window,
   drawn by SDL3's 2D renderer, the OS window manager owning placement and
@@ -106,7 +106,10 @@ That makes the "framebuffer backend" not a separate low-priority item but the
 shared substrate. `TMemCanvas` is it, and each OS backend is window-and-event glue
 on top.
 
-### Planned backends
+### The OS-native backends
+
+All three are built, each window-and-event glue over the shared `TMemCanvas`, with
+no SDL. HiDPI (1x for now) and a GPU present path stay deferred on each.
 
 - **X11.** Built, as `pghostx11`: `TWindowHost` over Xlib, drawing each window's
   `TMemCanvas` RGBA buffer into an `XImage` and blitting it with `XPutImage`, no
@@ -159,12 +162,12 @@ later supersedes it.
 
 ### Sequencing
 
-The menu-bar bridge is done. The OS-native backends are the larger program still
-ahead: start with whichever platform matters most, build it as window-and-event
-glue over `TMemCanvas`, and add a GPU present path only if software proves too
-slow. Under this vocabulary `pgfontnative` is a slight misnomer
-(it is the FreeType wiring for the desktop build, not an OS-native thing) and is a
-candidate for a later rename.
+The menu-bar bridge and all three OS-native backends are done, each built as
+window-and-event glue over `TMemCanvas`, with a GPU present path left optional
+since software drawing proved fast enough. Cocoa came first (Arc 25) and was the
+template for X11 and Win32 (Arc 22). Under this vocabulary `pgfontnative` is a
+slight misnomer (it is the FreeType wiring for the desktop build, not an OS-native
+thing) and is a candidate for a later rename.
 
 ## Drawing Model
 
@@ -592,7 +595,7 @@ Core, no SDL, no OS:
   Selection is tracked by node identity, so it survives an expand or collapse.
 
   `TIconView` is a grid of labelled icon tiles on the scroll area, the body of the
-  coming Finder window. Add items with AddItem (a name, a glyph, a tag). A click
+  Finder window. Add items with AddItem (a name, a glyph, a tag). A click
   selects one tile and clears the rest, Shift or Ctrl with the click toggles a tile,
   and a drag on the empty background rubber-bands a rectangle and selects the tiles
   it covers. A double click (timed through the clock) or Return fires OnActivate;
@@ -1026,13 +1029,14 @@ now.
 - LCL drop-in compatibility.
 - A macOS app bundle. Out of scope for now. The SDL3 backend already runs
   natively on macOS (Apple Silicon, the whole suite green), after Linux/X11 and
-  Windows (the Windows build tested under Wine, Arc 11). The system menu bar is
-  no longer a non-goal; it is planned through a Cocoa bridge (see Backends).
-- The embedded backend and its `stb_truetype` font scheme. The multi-window
-  backend came first; the embedded one landed in Arc 9.
-- Global-menu integration with the macOS system bar or the Linux DBus app-menu.
-  `top` mode draws PGUI's own bar for now.
+  Windows (the Windows build tested under Wine, Arc 11), and a native Cocoa
+  backend is built besides (Arc 25). The system menu bar is no longer a non-goal:
+  it is built through a Cocoa bridge (`pgmenumac`, Arc 21; see Backends).
+- Global-menu integration with the Linux DBus app-menu. `top` mode draws PGUI's
+  own bar there. On macOS the Cocoa bridge already uses the real system bar.
 
 ## Open Questions
 
-- **Build flags.** The backend-select define and the Make target names.
+- **Build flags.** Settled: a program selects its backend by the units it names
+  and the C glue object its build links, with no backend-select define; the Make
+  target names follow the unit and example names.
