@@ -61,7 +61,8 @@ tagged, these entries move under it with the date.
 - Documentation: the README, a tutorial, an API reference, the man page, a docs
   index, and three graded example programs (`counter`, `form`, `browser`). The
   README now records the three OS-native backends (X11, Win32, and Cocoa) as built
-  beside SDL3, in its intro, features, architecture, and status sections.
+  beside SDL3, in its intro, features, architecture, and status sections, and the
+  lite embedded-SDL3 bundle (`make lite`) in its embedding and consuming sections.
 - Project infrastructure: a CI workflow running `make check`, `CONTRIBUTING.md`,
   and a tracked `commit-msg` hook installed with `make hooks`.
 - A Windows port: FPC cross-compiles to Win64 and the suite runs under Wine
