@@ -246,9 +246,11 @@ font-cook: $(BUILDDIR)/bin2c
 # standalone verify build below fails if any closure ever grows a file not listed
 # here, so drift is caught.
 LITE_UNITS := pgapp pgbackendgl pgbackendvk pgcanvas pgcanvasmem pgclip pgconfig \
-              pgdrawlist pgembed pgfont pgfontcanvas pgfontembed pgfontfind \
-              pghost pghostembed pginput pgmenu pgopengl pgsubcanvas pgtextedit \
-              pgtheme pgui pgvec pgvulkan pgwm sdl3 sdl3util
+              pgcontainer pgcontrols pgdataview pgdrawlist pgembed pgfont \
+              pgfontcanvas pgfontembed pgfontfind pghost pghostembed pginput \
+              pgmenu pgopengl pgscroll pgsubcanvas pgtextedit pgtextentry \
+              pgtextview pgtheme pgui pgvec pgvulkan pgwidget pgwindow pgwm \
+              sdl3 sdl3util
 # The baked SPIR-V the Vulkan backend includes, copied alongside the units.
 LITE_INC   := pgvkshaders.inc
 # The C glue those units link ({$L} directives) and its headers.
