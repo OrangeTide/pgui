@@ -1,0 +1,279 @@
+{ SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
+unit pgbackendgl;
+
+{** The OpenGL backend for the retained draw-list seam: the worked reference.
+
+  This replays one recorded frame (pgdrawlist.TPgDrawData) through a core-profile
+  OpenGL 3.3 context the game already owns. It is the smallest complete driver on
+  the seam, so a port to another API (Vulkan, Direct3D 12, Metal) can follow its
+  shape step for step. The whole driver is: one shader, one vertex buffer, one
+  index buffer, one atlas texture, and a loop over the commands.
+
+  The contract a backend meets, in the order RenderFrame does it:
+
+    1. Build its GPU objects lazily on the first frame. No GL context exists when
+       the canvas is constructed, so the program, buffers, and texture are made
+       on first use, not in a constructor.
+    2. Upload the atlas only when its version changed. dd.AtlasVersion is bumped
+       by the recorder when a new glyph packs; a backend keeps the version it
+       last uploaded and re-uploads only on a change. The atlas is one 8-bit
+       (GL_R8) coverage texture.
+    3. Upload the frame's vertices and indices.
+    4. Set one orthographic transform from the surface size, origin top-left,
+       and enable alpha blending. GL's clip space is y-up with the framebuffer
+       origin bottom-left, so the projection flips y and the per-command scissor
+       flips against the surface height. Vulkan, D3D12, and Metal are y-down with
+       a top-left origin and need neither flip; that is the one line a port
+       changes here.
+    5. For each command, set the scissor to its clip and draw its index range
+       with the command's base vertex. 16-bit indices are relative to BaseVertex,
+       so glDrawElementsBaseVertex (core since 3.2) offsets them.
+
+  One shader serves solids and text with no branch: the fragment colour is the
+  vertex colour with its alpha scaled by the atlas coverage sampled at the
+  vertex's texture coordinate. A solid fill samples the atlas's reserved white
+  texel, where coverage is 1, so the scale is 1 and the colour comes through
+  flat; a glyph samples its coverage. The vertex colour is a straight
+  (non-premultiplied) R8G8B8A8 value the blend func composites.
+
+  The backend borrows the context current on the calling thread, the same thread
+  every frame. It owns the program, buffers, and atlas texture it builds and
+  frees them in Destroy, so a GL context must still be current then. }
+
+{$mode objfpc}{$H+}
+{$pointermath on}
+
+interface
+
+uses
+  pgcanvas, pgdrawlist, pgopengl;
+
+type
+  TGLBackend = class(TPgDrawBackend)
+  private
+    FReady:  Boolean;        { program, buffers, and texture built and valid }
+    FProg:   GLuint;
+    FVao:    GLuint;
+    FVbo:    GLuint;
+    FEbo:    GLuint;
+    FTex:    GLuint;         { the atlas coverage texture }
+    FTexVersion: LongInt;    { atlas version last uploaded, -1 before any }
+    FuProj:  GLint;
+    FuTex:   GLint;
+    FProj:   array[0..15] of GLfloat;
+    procedure EnsureBuilt;
+    procedure SetProjection(w, h: LongInt);
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure RenderFrame(const dd: TPgDrawData); override;
+  end;
+
+implementation
+
+const
+  VertexSrc =
+    '#version 330 core'#10 +
+    'layout(location=0) in vec2 aPos;'#10 +
+    'layout(location=1) in vec2 aUV;'#10 +
+    'layout(location=2) in vec4 aColor;'#10 +
+    'uniform mat4 uProj;'#10 +
+    'out vec2 vUV;'#10 +
+    'out vec4 vColor;'#10 +
+    'void main() {'#10 +
+    '  vUV = aUV;'#10 +
+    '  vColor = aColor;'#10 +
+    '  gl_Position = uProj * vec4(aPos, 0.0, 1.0);'#10 +
+    '}'#10;
+
+  FragmentSrc =
+    '#version 330 core'#10 +
+    'in vec2 vUV;'#10 +
+    'in vec4 vColor;'#10 +
+    'out vec4 fragColor;'#10 +
+    'uniform sampler2D uTex;'#10 +
+    'void main() {'#10 +
+    '  float cov = texture(uTex, vUV).r;'#10 +
+    '  fragColor = vec4(vColor.rgb, vColor.a * cov);'#10 +
+    '}'#10;
+
+{ ---- shader build ---- }
+
+function CompileShader(shaderType: GLenum; const src: AnsiString): GLuint;
+var
+  sh: GLuint;
+  p: PAnsiChar;
+  status: GLint;
+  log: array[0..1023] of AnsiChar;
+begin
+  sh := glCreateShader(shaderType);
+  p := PAnsiChar(src);
+  glShaderSource(sh, 1, @p, nil);
+  glCompileShader(sh);
+  status := 0;
+  glGetShaderiv(sh, GL_COMPILE_STATUS, @status);
+  if status = 0 then begin
+    glGetShaderInfoLog(sh, SizeOf(log), nil, @log[0]);
+    WriteLn(StdErr, 'pgbackendgl: shader compile failed: ', PAnsiChar(@log[0]));
+    glDeleteShader(sh);
+    CompileShader := 0;
+    exit;
+  end;
+  CompileShader := sh;
+end;
+
+function BuildProgram: GLuint;
+var
+  vs, fs, prog: GLuint;
+  status: GLint;
+  log: array[0..1023] of AnsiChar;
+begin
+  BuildProgram := 0;
+  vs := CompileShader(GL_VERTEX_SHADER, VertexSrc);
+  if vs = 0 then exit;
+  fs := CompileShader(GL_FRAGMENT_SHADER, FragmentSrc);
+  if fs = 0 then begin glDeleteShader(vs); exit; end;
+  prog := glCreateProgram();
+  glAttachShader(prog, vs);
+  glAttachShader(prog, fs);
+  glLinkProgram(prog);
+  glDeleteShader(vs);
+  glDeleteShader(fs);
+  status := 0;
+  glGetProgramiv(prog, GL_LINK_STATUS, @status);
+  if status = 0 then begin
+    glGetProgramInfoLog(prog, SizeOf(log), nil, @log[0]);
+    WriteLn(StdErr, 'pgbackendgl: program link failed: ', PAnsiChar(@log[0]));
+    glDeleteProgram(prog);
+    exit;
+  end;
+  BuildProgram := prog;
+end;
+
+{ ---- lifetime ---- }
+
+constructor TGLBackend.Create;
+begin
+  inherited Create;
+  FReady := False;
+  FProg := 0; FVao := 0; FVbo := 0; FEbo := 0; FTex := 0;
+  FTexVersion := -1;
+end;
+
+procedure TGLBackend.EnsureBuilt;
+begin
+  if FReady or (FProg <> 0) then exit;
+  FProg := BuildProgram;
+  if FProg = 0 then exit;            { stays not ready; RenderFrame becomes a no-op }
+  FuProj := glGetUniformLocation(FProg, 'uProj');
+  FuTex := glGetUniformLocation(FProg, 'uTex');
+
+  glGenVertexArrays(1, @FVao);
+  glGenBuffers(1, @FVbo);
+  glGenBuffers(1, @FEbo);
+  glBindVertexArray(FVao);
+  glBindBuffer(GL_ARRAY_BUFFER, FVbo);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, FEbo);
+  { the TPgVertex layout: vec2 position, vec2 texcoord, 4 normalized bytes colour }
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, SizeOf(TPgVertex), Pointer(0));
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, SizeOf(TPgVertex),
+    Pointer(2 * SizeOf(GLfloat)));
+  glEnableVertexAttribArray(2);
+  glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, SizeOf(TPgVertex),
+    Pointer(4 * SizeOf(GLfloat)));
+  glBindVertexArray(0);
+
+  glGenTextures(1, @FTex);
+  glBindTexture(GL_TEXTURE_2D, FTex);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  FReady := True;
+end;
+
+destructor TGLBackend.Destroy;
+begin
+  if FTex <> 0 then glDeleteTextures(1, @FTex);
+  if FEbo <> 0 then glDeleteBuffers(1, @FEbo);
+  if FVbo <> 0 then glDeleteBuffers(1, @FVbo);
+  if FVao <> 0 then glDeleteVertexArrays(1, @FVao);
+  if FProg <> 0 then glDeleteProgram(FProg);
+  inherited Destroy;
+end;
+
+{ ---- frame ---- }
+
+procedure TGLBackend.SetProjection(w, h: LongInt);
+begin
+  { orthographic, origin top-left, y down in surface pixels, mapped to GL clip
+    space (y up), column-major. }
+  FillChar(FProj, SizeOf(FProj), 0);
+  FProj[0]  := 2.0 / w;
+  FProj[5]  := -2.0 / h;
+  FProj[10] := -1.0;
+  FProj[12] := -1.0;
+  FProj[13] := 1.0;
+  FProj[15] := 1.0;
+end;
+
+procedure TGLBackend.RenderFrame(const dd: TPgDrawData);
+var
+  i: LongInt;
+  cmd: TPgDrawCmd;
+begin
+  EnsureBuilt;
+  if not FReady then exit;
+
+  if dd.AtlasVersion <> FTexVersion then begin
+    glBindTexture(GL_TEXTURE_2D, FTex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, dd.AtlasW, dd.AtlasH, 0,
+      GL_RED, GL_UNSIGNED_BYTE, dd.AtlasPixels);
+    FTexVersion := dd.AtlasVersion;
+  end;
+  if (dd.VertCount = 0) or (dd.CmdCount = 0) then exit;
+
+  glBindVertexArray(FVao);
+  glBindBuffer(GL_ARRAY_BUFFER, FVbo);
+  glBufferData(GL_ARRAY_BUFFER, dd.VertCount * SizeOf(TPgVertex), dd.Verts,
+    GL_STREAM_DRAW);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, FEbo);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, dd.IdxCount * SizeOf(Word), dd.Idx,
+    GL_STREAM_DRAW);
+
+  glViewport(0, 0, dd.SurfW, dd.SurfH);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glEnable(GL_SCISSOR_TEST);
+
+  glUseProgram(FProg);
+  SetProjection(dd.SurfW, dd.SurfH);
+  glUniformMatrix4fv(FuProj, 1, GL_FALSE, @FProj[0]);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, FTex);
+  glUniform1i(FuTex, 0);
+
+  for i := 0 to dd.CmdCount - 1 do begin
+    cmd := dd.Cmds[i];
+    if cmd.IdxCount = 0 then continue;
+    { GL scissor is framebuffer pixels from the bottom-left; flip the top-left
+      surface rect against the surface height. }
+    glScissor(cmd.Clip.Left, dd.SurfH - cmd.Clip.Bottom,
+      RectW(cmd.Clip), RectH(cmd.Clip));
+    glDrawElementsBaseVertex(GL_TRIANGLES, cmd.IdxCount, GL_UNSIGNED_SHORT,
+      Pointer(PtrUint(cmd.IdxOffset) * SizeOf(Word)), cmd.BaseVertex);
+  end;
+
+  glBindVertexArray(0);
+  glUseProgram(0);
+  glDisable(GL_SCISSOR_TEST);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+end;
+
+end.

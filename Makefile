@@ -74,6 +74,12 @@ else
 XVFB := xvfb-run -a -s "-screen 0 1280x1024x24"
 endif
 
+# The Mesa lavapipe software Vulkan driver, if installed. The enginevk check
+# forces it (as enginegl forces software GL) for a deterministic headless render.
+# Empty when absent, so the check falls back to the default driver, or skips (77)
+# when there is no Vulkan device at all.
+LVP_ICD := $(wildcard /usr/share/vulkan/icd.d/lvp_icd.json)
+
 # Locate SDL3 and FreeType through pkg-config, so no machine path is baked in.
 SDL_LIBDIR := $(shell pkg-config --variable=libdir sdl3)
 FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
@@ -91,7 +97,7 @@ NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
 FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
 
 .PHONY: all check lite smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook shaders-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -160,6 +166,32 @@ $(BUILDDIR)/pgfont_stb.o: $(CSRCDIR)/pgfont_stb.c $(CSRCDIR)/pgfont.h \
 $(BUILDDIR)/svg2xvh: $(CSRCDIR)/svg2xvh.c $(CSRCDIR)/nanosvg.h | $(BUILDDIR)
 	$(CC) -O2 -Wall -I$(CSRCDIR) -o $@ $(CSRCDIR)/svg2xvh.c -lm
 
+# shaders-cook: compile the draw-list shaders to SPIR-V and bake them into the
+# committed Pascal include the Vulkan backend pulls in, so a normal build needs
+# no glslc. Run only when the shaders change; the .inc is committed. Needs glslc
+# (shaderc). od and awk format the 32-bit SPIR-V words as a LongWord array.
+SHADER_INC := $(SRCDIR)/pgvkshaders.inc
+shaders-cook:
+	@tmp=$$(mktemp -d); \
+	glslc assets/shaders/pgui.vert -o $$tmp/vert.spv; \
+	glslc assets/shaders/pgui.frag -o $$tmp/frag.spv; \
+	gen() { \
+	  n=$$(( $$(stat -c%s "$$2") / 4 )); \
+	  printf '  %s: array[0..%d] of LongWord = (\n' "$$1" "$$((n-1))"; \
+	  od -An -tu4 -v "$$2" | awk '{for(i=1;i<=NF;i++) printf "$$%08x, ", $$i}' \
+	    | sed 's/, $$//' | fold -s -w 72 | sed 's/^/    /'; \
+	  printf '\n  );\n'; \
+	}; \
+	{ echo '{ SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }'; \
+	  echo '{ Generated from assets/shaders/pgui.vert and pgui.frag by make shaders-cook.'; \
+	  echo '  SPIR-V words in host order, for vkCreateShaderModule. Do not edit by hand. }'; \
+	  echo 'const'; \
+	  gen PgVertSpv $$tmp/vert.spv; \
+	  gen PgFragSpv $$tmp/frag.spv; \
+	} > $(SHADER_INC); \
+	rm -rf $$tmp; \
+	echo "wrote $(SHADER_INC)"
+
 ICON_SVGS := $(wildcard assets/icons/svg/*.svg)
 icons-cook: $(BUILDDIR)/svg2xvh
 	@for s in $(ICON_SVGS); do \
@@ -188,18 +220,22 @@ font-cook: $(BUILDDIR)/bin2c
 
 # ---- lite amalgamation (Arc 26) --------------------------------------------
 # A reduced, drop-in source release for embedding PGUI in a game engine: one
-# flat directory with only the units the two engine examples need, the C glue
-# they link, the baked assets, both worked examples, and a build note. A user
-# vendors it into their own build with no PGUI Makefile. Neither example uses
+# flat directory with only the units the three engine examples need, the C glue
+# they link, the baked assets, the worked examples, and a build note. A user
+# vendors it into their own build with no PGUI Makefile. None of the examples use
 # the SDL 2D renderer: enginedemo.pas draws into a buffer with no SDL at all,
-# and enginegl.pas draws through raw OpenGL (SDL only opens the window and GL
-# context). The unit list is the transitive `uses` closure of both examples;
-# the standalone verify build below fails if either closure ever grows a file
-# not listed here, so drift is caught.
-LITE_UNITS := pgapp pgcanvas pgcanvasgl pgcanvasmem pgclip pgconfig pgembed \
-              pgfont pgfontcanvas pgfontembed pgfontfind pghost pghostembed \
-              pginput pgmenu pgopengl pgsubcanvas pgtextedit pgtheme pgui pgvec \
-              pgwm sdl3 sdl3util
+# enginegl.pas draws through raw OpenGL (SDL only opens the window and GL
+# context), and enginevk.pas draws through Vulkan, headless, with no SDL. The
+# three share the retained draw-list seam (pgdrawlist) and differ only in the
+# backend. The unit list is the transitive `uses` closure of all three; the
+# standalone verify build below fails if any closure ever grows a file not listed
+# here, so drift is caught.
+LITE_UNITS := pgapp pgbackendgl pgbackendvk pgcanvas pgcanvasmem pgclip pgconfig \
+              pgdrawlist pgembed pgfont pgfontcanvas pgfontembed pgfontfind \
+              pghost pghostembed pginput pgmenu pgopengl pgsubcanvas pgtextedit \
+              pgtheme pgui pgvec pgvulkan pgwm sdl3 sdl3util
+# The baked SPIR-V the Vulkan backend includes, copied alongside the units.
+LITE_INC   := pgvkshaders.inc
 # The C glue those units link ({$L} directives) and its headers.
 LITE_CGLUE := pgfont_stb.c pgfont.h stb_truetype.h pgvec_art.c pgvec.h
 LITE_STAGE := $(BUILDDIR)/lite/pgui-lite
@@ -208,10 +244,11 @@ LITE_TAR   := $(BUILDDIR)/lite/pgui-lite-$(VERSION).tar.gz
 lite: $(FALLBACK_HDR)
 	@rm -rf $(BUILDDIR)/lite && mkdir -p $(LITE_STAGE)
 	@for u in $(LITE_UNITS); do cp $(SRCDIR)/$$u.pas $(LITE_STAGE)/; done
+	@for h in $(LITE_INC); do cp $(SRCDIR)/$$h $(LITE_STAGE)/; done
 	@for c in $(LITE_CGLUE); do cp $(CSRCDIR)/$$c $(LITE_STAGE)/; done
 	@cp $(FALLBACK_HDR) $(LITE_STAGE)/
 	@cp assets/icons/*.xvh $(LITE_STAGE)/
-	@cp examples/enginedemo.pas examples/enginegl.pas $(LITE_STAGE)/
+	@cp examples/enginedemo.pas examples/enginegl.pas examples/enginevk.pas $(LITE_STAGE)/
 	@cp dist/lite/README.md dist/lite/build.sh $(LITE_STAGE)/
 	@chmod +x $(LITE_STAGE)/build.sh
 	@echo "verifying the lite bundle builds on its own (no src/ in reach)..."
@@ -425,7 +462,7 @@ menuapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 # Hand-run examples. Add a name here and drop examples/<name>.pas in to get it.
 # `make examples` builds them all; `make run-<name>` builds and launches one on
 # the caller's DISPLAY (use your own X server, e.g. Xephyr; never screen :0).
-EXAMPLES := hello counter form browser gallery gamebars embedded enginedemo enginegl inventory vecicons
+EXAMPLES := hello counter form browser gallery gamebars embedded enginedemo enginegl enginevk inventory vecicons
 
 examples: $(EXAMPLES:%=example-%)
 
@@ -451,6 +488,14 @@ example-enginedemo: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art
 # GUI through raw GL, loaded at runtime, not the SDL renderer.
 example-enginegl: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) examples/enginegl.pas
+
+# The Vulkan example links no SDL either: like the engine demo it is the embedded
+# backend's stb glue over the draw-list canvas, but it replays the GUI through a
+# Vulkan device (loaded at run time via dynlibs, so no vulkan library is linked).
+# It renders headless into an offscreen image and writes a PPM. The baked SPIR-V
+# in src/pgvkshaders.inc is committed, so a normal build needs no glslc.
+example-enginevk: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) examples/enginevk.pas
 
 # The vector-icon demo links the native font glue and the icon art object.
 example-vecicons: $(BUILDDIR)/pgfont_ft.o $(BUILDDIR)/pgvec_art.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
@@ -709,6 +754,8 @@ check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win
 	$(XVFB) $(BUILDDIR)/embedded --shot
 	@$(BUILDDIR)/enginedemo --shot; s=$$?; if [ $$s -eq 77 ]; then echo "enginedemo: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@$(XVFB) env LIBGL_ALWAYS_SOFTWARE=1 $(BUILDDIR)/enginegl --shot; s=$$?; if [ $$s -eq 77 ]; then echo "enginegl: skipped (no GL or no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
+	@if [ -n "$(LVP_ICD)" ]; then icd="VK_ICD_FILENAMES=$(LVP_ICD)"; else icd=""; fi; \
+	    env $$icd $(BUILDDIR)/enginevk; s=$$?; if [ $$s -eq 77 ]; then echo "enginevk: skipped (no Vulkan or no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(XVFB) $(BUILDDIR)/inventory --shot
 	$(XVFB) $(BUILDDIR)/vecicons --shot
 

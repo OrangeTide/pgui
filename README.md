@@ -93,12 +93,17 @@ The theme is a drop-in choice; the same demo runs under the WinXP theme with
 
 ![The same embedded GUI under the WinXP theme](docs/images/enginedemo-winxp.png)
 
-[examples/enginegl.pas](examples/enginegl.pas) takes the draw-through approach
-instead: it renders the GUI through the game's own OpenGL, over a live scene, with
-SDL opening only the window and the GL context. The full recipe for both is in
-[docs/embedding.md](docs/embedding.md). To vendor just this engine-embedding path,
-`make lite` cuts a flat, drop-in source bundle of these two examples and the units
-they need (see [Installing and consuming](#installing-and-consuming)).
+For a GPU engine there is a retained draw-list seam: PGUI records the whole frame
+into one vertex and index buffer against one glyph atlas, and a backend replays it
+in a few batched draws. [examples/enginegl.pas](examples/enginegl.pas) replays it
+through the game's own OpenGL over a live scene, with SDL opening only the window
+and the GL context; [examples/enginevk.pas](examples/enginevk.pas) replays the
+same draw list through Vulkan, headless, with no SDL, proof the seam is not
+GL-specific (a Direct3D 12 or Metal backend follows the same shape). The full
+recipe for all three is in [docs/embedding.md](docs/embedding.md). To vendor just
+this engine-embedding path, `make lite` cuts a flat, drop-in source bundle of the
+examples and the units they need (see
+[Installing and consuming](#installing-and-consuming)).
 
 ## Theming
 
@@ -296,13 +301,13 @@ path, resolved through `pkg-config` when it runs. You can also vendor the `src/`
 in [DESIGN.md](DESIGN.md).
 
 For a game that embeds PGUI, `make lite` cuts a smaller drop-in bundle: one flat
-directory with only the source the two engine examples need, both worked examples,
-and a `build.sh` build note, packaged as `pgui-lite-<version>.tar.gz`. Neither
-example uses SDL's 2D renderer: one draws the GUI into a buffer with no SDL at all,
-the other through the game's own OpenGL. It leaves out the SDL renderer canvas and
-the multi-window host, the OS-native backends, FreeType, the composites, and the
-Windows cross-build. Add its files to your own build and point FPC at the one
-directory.
+directory with only the source the three engine examples need, the worked
+examples, and a `build.sh` build note, packaged as `pgui-lite-<version>.tar.gz`.
+None of the examples use SDL's 2D renderer: one draws the GUI into a buffer with
+no SDL at all, one through the game's own OpenGL, and one through Vulkan headless.
+It leaves out the SDL renderer canvas and the multi-window host, the OS-native
+backends, FreeType, the composites, and the Windows cross-build. Add its files to
+your own build and point FPC at the one directory.
 
 ## Architecture
 

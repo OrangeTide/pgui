@@ -5,15 +5,19 @@
 # own program: pass your source as an argument, or copy an fpc line and swap the
 # file.
 #
-# Two examples ship, neither using the SDL 2D renderer:
+# Three examples ship, none using the SDL 2D renderer. They share one retained
+# draw-list recorder (pgdrawlist) and differ only in the backend that replays it:
 #   enginedemo.pas  draws the GUI into a buffer; it links no SDL.
 #   enginegl.pas    draws the GUI through raw OpenGL; SDL opens the window and
 #                   the GL context, so this one links SDL3.
+#   enginevk.pas    draws the GUI through Vulkan, headless; it links no SDL and
+#                   loads libvulkan at run time.
 #
 # Needs Free Pascal (fpc) and a C compiler (cc). The OpenGL example also needs
 # SDL3 with its dev files; GL entry points are loaded at runtime, so no OpenGL
-# library is linked. Override CC, FPC, or SDL_LIBDIR in the environment if the
-# defaults miss.
+# library is linked. The Vulkan example loads libvulkan at runtime, so it links
+# no Vulkan library either; it needs a Vulkan driver only to run. Override CC,
+# FPC, or SDL_LIBDIR in the environment if the defaults miss.
 set -e
 cd "$(dirname "$0")"
 
@@ -33,11 +37,11 @@ if [ "$(uname)" = "Darwin" ]; then
     FLAGS="$FLAGS -k-lSDL3"
 fi
 
-# Build the sources named on the command line, or both examples by default.
+# Build the sources named on the command line, or all three examples by default.
 if [ "$#" -gt 0 ]; then
     SRCS="$*"
 else
-    SRCS="enginedemo.pas enginegl.pas"
+    SRCS="enginedemo.pas enginegl.pas enginevk.pas"
 fi
 
 for src in $SRCS; do

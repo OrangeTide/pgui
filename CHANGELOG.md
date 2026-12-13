@@ -36,14 +36,33 @@ tagged, these entries move under it with the date.
   `pginput` maps GLFW/raylib and ASCII keys to the seam's HID ids and builds the
   events, and `pgembed.TEmbeddedUI` makes one frame a Feed, Pump, Paint. The
   `enginedemo` example and `docs/embedding.md` show the whole path.
-- A direct OpenGL canvas (`pgcanvasgl.TGLCanvas`): the embedding seam's second
-  backend, drawing PGUI's rectangles and glyphs as GL quads and cached `GL_ALPHA`
-  textures straight into the framebuffer, with no intermediate buffer and no SDL
-  renderer. GL entry points load at runtime through a small loader (`pgopengl`),
-  so no OpenGL library is linked and FPC's GL units are not needed. The `enginegl`
-  example drives it over a live GL scene (a spinning triangle) with SDL opening
-  only the window and the GL context, for which the SDL3 binding gained the GL
-  context calls (`SDL_GL_CreateContext`, `SDL_GL_GetProcAddress`, and the rest).
+- Per-frame lifecycle hooks on the canvas seam: `TCanvas.BeginFrame(surfW, surfH)`
+  and `EndFrame`, default no-ops that `pgembed.TEmbeddedUI` calls around every
+  paint. A GPU driver sets its frame state and builds resources lazily in them, so
+  the embedder drives a software or GPU driver through one path and never names
+  the concrete backend. Existing backends are unaffected.
+- A retained draw-list seam for GPU backends (`pgdrawlist`). `TDrawListCanvas` is
+  a `TFontCanvas` that records a frame into one vertex buffer, one index buffer,
+  and a command list (split only on clip changes) against one `R8` coverage atlas
+  with a white texel, so a solid fill and a glyph share one branchless shader and
+  one texture. A backend implements a single method, `TPgDrawBackend.RenderFrame`:
+  upload the atlas on a version change, upload the geometry, set one ortho
+  transform, and draw each command's index range at its base vertex. Indices are
+  16-bit with a per-command base vertex, so there is no frame-wide vertex cap.
+- Two worked backends on that seam. `pgbackendgl.TGLBackend` replays the draw list
+  through core-profile OpenGL 3.3 (one shader, streaming vertex and index buffers,
+  one `GL_R8` atlas texture, scissor clipping); it runs in a core profile,
+  including the 3.2+ core a modern macOS app must request, and ports to GLES 3 and
+  WebGL 2 with a shader version change. GL entry points load at runtime through a
+  small loader (`pgopengl`), so no OpenGL library is linked. `pgbackendvk.TVkBackend`
+  replays the same draw list through Vulkan (minimal bindings in `pgvulkan`, loaded
+  at runtime via `dynlibs`, with the shaders baked to SPIR-V in `pgvkshaders.inc`
+  by `make shaders-cook`), proving the seam is not GL-specific. The `enginegl`
+  example drives the GL backend over a live core-GL scene (a spinning triangle)
+  with SDL opening only the window and the GL context, for which the SDL3 binding
+  gained the GL context calls; the headless `enginevk` example drives the Vulkan
+  backend with no SDL. Verified rendering identical on Mesa lavapipe and an NVIDIA
+  driver.
 - Native vector icons (`pgvec`): a monochrome stroke-vector format (`.xvh`) cooked
   from CC0 SVGs by the host tool `svg2xvh` and compiled in, rendered through a new
   canvas `FillPoly` primitive so icons stay crisp at any size. The built-in desktop

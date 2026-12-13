@@ -114,5 +114,6 @@ detail is in the git log and the changelog.
 - **Arc 25 - macOS native backend, Cocoa.** `pghostcocoa`: a `TWindowHost` on
   `NSWindow` with no SDL, the template for the X11 and Win32 hosts. HiDPI deferred.
 - **Arc 26 - Lite source amalgamation.** `make lite` cuts a flat, drop-in source
-  bundle for embedding PGUI in a game, with a buffer example and a direct-OpenGL
-  example and no SDL 2D renderer. Release automation deferred.
+  bundle for embedding PGUI in a game, with a buffer example and two GPU examples
+  (OpenGL and Vulkan) on the retained draw-list seam, and no SDL 2D renderer.
+  Release automation deferred.

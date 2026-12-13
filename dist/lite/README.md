@@ -6,17 +6,22 @@ in-surface window manager: stacking, move, resize, maximize, iconify, keyboard
 window cycling, and snap-to-edge tiling. You draw the frame; PGUI draws its
 windows into it.
 
-Neither example in this bundle uses SDL's 2D renderer, because a game drives its
-own. There are two ways to put the GUI on screen, one per example:
+No example in this bundle uses SDL's 2D renderer, because a game drives its own.
+There are three ways to put the GUI on screen, one per example. The two GPU
+paths share one retained draw-list seam: PGUI records the frame into a vertex
+and index buffer against a glyph atlas, and a small backend replays it.
 
 - Into a buffer (`enginedemo.pas`). PGUI renders into a 32-bit RGBA buffer with
   no GPU calls and no SDL at all. You upload that buffer to a texture and draw it
   over your scene. This is the portable path; it runs anywhere you can draw a
   textured quad.
-- Through your OpenGL (`enginegl.pas`). PGUI draws its rectangles and glyphs as
-  GL quads straight into the framebuffer, over whatever the game drew, with no
-  intermediate buffer. Here SDL only opens the window and the GL context; the GUI
-  never goes through the SDL renderer.
+- Through your OpenGL (`enginegl.pas`). A GL backend replays the recorded draw
+  list over whatever the game drew, with no intermediate buffer. Here SDL only
+  opens the window and the GL context; the GUI never goes through the SDL
+  renderer.
+- Through Vulkan (`enginevk.pas`). A Vulkan backend replays the same draw list.
+  This example runs headless, with no SDL, and writes its frame to a PPM, so it
+  doubles as a self-contained proof that the seam is API-correct.
 
 This is one flat directory with no build system of its own. Add the files to your
 own build and point your compiler at this one directory.
@@ -33,9 +38,10 @@ own build and point your compiler at this one directory.
   `stb_truetype.h`.
 - The baked assets: `pgfont_fallback.h`, a small font compiled in as a last
   resort, and the `.xvh` icon headers the vector table includes.
-- Two worked examples and `build.sh`, which builds them. `enginedemo.pas` hosts
-  PGUI windows in a buffer over a scene, with no SDL. `enginegl.pas` hosts them
-  over a live OpenGL scene (a spinning triangle) drawn through the game's own GL.
+- Three worked examples and `build.sh`, which builds them. `enginedemo.pas`
+  hosts PGUI windows in a buffer over a scene, with no SDL. `enginegl.pas` hosts
+  them over a live OpenGL scene (a spinning triangle) drawn through the game's
+  own GL. `enginevk.pas` renders them headless through Vulkan to a PPM.
 
 It leaves out the SDL 2D renderer canvas and the multi-window SDL host, the
 OS-native X11, Win32, and Cocoa backends, FreeType, the Finder and file-dialog
@@ -48,18 +54,21 @@ those.
 - A C compiler for the two glue files.
 - For the OpenGL example only, SDL3 with its development files. GL entry points
   are loaded at runtime through `SDL_GL_GetProcAddress`, so no OpenGL library is
-  linked and Free Pascal's OpenGL units are not needed. The buffer example needs
-  neither SDL nor OpenGL.
+  linked and Free Pascal's OpenGL units are not needed.
+- For the Vulkan example only, a Vulkan loader (`libvulkan.so.1`). It is loaded
+  at runtime, so nothing links against it and no Vulkan units are needed.
+- The buffer example needs none of SDL, OpenGL, or Vulkan.
 
 ## Building
 
-Run `./build.sh`, which builds both examples. It compiles the two C files to
-objects and then compiles each program with everything in this directory:
+Run `./build.sh`, which builds all three examples. It compiles the two C files
+to objects and then compiles each program with everything in this directory:
 
     cc -c -O2 -I. pgfont_stb.c -o pgfont_stb.o
     cc -c -O2 -I. pgvec_art.c  -o pgvec_art.o
     fpc -Mobjfpc -Sh -O2 -Fu. -Fo. -Fl<sdl3-libdir> enginedemo.pas
     fpc -Mobjfpc -Sh -O2 -Fu. -Fo. -Fl<sdl3-libdir> enginegl.pas
+    fpc -Mobjfpc -Sh -O2 -Fu. -Fo. enginevk.pas
 
 `-Fu.` puts the units on the search path, `-Fo.` finds the two objects, and
 `-Fl<sdl3-libdir>` points the linker at your SDL3 (needed only by the OpenGL

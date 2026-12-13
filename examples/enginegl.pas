@@ -3,17 +3,24 @@ program enginegl;
 
 {** Driving PGUI the way a game engine would: over the game's own OpenGL.
 
-  This is the direct GL path. SDL opens the window and makes an OpenGL context,
-  but PGUI does not touch the SDL 2D renderer: the GUI draws through the same
-  immediate-mode GL the game uses. A spinning triangle animates in the workspace
-  background, standing in for the engine's 3D view, and the PGUI windows float
-  over it, drawn by TGLCanvas (pgcanvasgl) straight into the framebuffer with no
-  intermediate buffer. GL entry points are loaded at runtime through
-  SDL_GL_GetProcAddress, so no OpenGL library is linked and FPC's GL units are
-  not needed; a real engine loads them its own way.
+  This is the direct GL path. SDL opens the window and makes an OpenGL 3.3 core
+  context, but PGUI does not touch the SDL 2D renderer: the GUI draws through the
+  same core-profile GL the game uses. A spinning triangle animates in the
+  workspace background, standing in for the engine's 3D view, drawn with the
+  game's own shader, and the PGUI windows float over it.
 
-  Input is SDL's, translated to surface events and fed through the pginput
-  helpers and the pgembed facade, exactly as the portable example does.
+  The GUI uses the retained draw-list seam: TDrawListCanvas (pgdrawlist) records
+  the frame into one vertex and index buffer against one coverage atlas, and
+  TGLBackend (pgbackendgl) replays it with core-profile GL in a handful of
+  batched draws, no intermediate buffer and no SDL renderer. GL entry points are
+  loaded at runtime through SDL_GL_GetProcAddress, so no OpenGL library is linked
+  and FPC's GL units are not needed; a real engine loads them its own way.
+
+  Recording and replay are bracketed by the canvas BeginFrame and EndFrame hooks
+  that the embed facade calls, so the embedder never names the concrete backend:
+  the same loop drives the software canvas or a Vulkan backend. Input is SDL's,
+  translated to surface events and fed through the pginput helpers and the
+  pgembed facade.
 
   Run it with `make run-enginegl`. With `--shot` it fixes the triangle at one
   angle, feeds a synthetic click on a button, reads the framebuffer back, and
@@ -24,7 +31,7 @@ program enginegl;
 
 uses
   ctypes, Math, SysUtils, sdl3, sdl3util,
-  pgcanvas, pgcanvasgl, pgopengl, pgfont, pgfontembed, pgfontfind,
+  pgcanvas, pgdrawlist, pgbackendgl, pgopengl, pgfont, pgfontembed, pgfontfind,
   pghost, pgwm, pghostembed, pgtheme, pgui, pgapp, pginput, pgembed;
 
 const
@@ -36,11 +43,17 @@ var
   win:   PSDL_Window;
   ctx:   SDL_GLContext;
   face:  TFontFace;
-  cv:    TGLCanvas;
+  gl:    TGLBackend;
+  cv:    TDrawListCanvas;
   theme: TTheme;
   ui:    TEmbeddedUI;
   clicks: LongInt = 0;
   countLabel: TLabel = nil;
+
+  { the game's own scene: a shader program and a streaming buffer for a triangle }
+  sceneProg: GLuint = 0;
+  sceneVao:  GLuint = 0;
+  sceneVbo:  GLuint = 0;
 
 procedure OnBump(sender: TWidget);
 begin
@@ -49,41 +62,125 @@ begin
     countLabel.Caption := 'Clicks: ' + IntToStr(clicks);
 end;
 
-{ the engine's own scene: a triangle spun by angle degrees about the view
-  centre, over a cleared background. Raw GL, no PGUI. }
-procedure DrawScene(angle: GLfloat);
+{ ---- the scene's own tiny core-GL renderer ---- }
+
+function CompileShader(shaderType: GLenum; const src: AnsiString): GLuint;
 var
-  aspect: GLdouble;
+  sh: GLuint;
+  p: PAnsiChar;
+  status: GLint;
+  log: array[0..511] of AnsiChar;
 begin
+  sh := glCreateShader(shaderType);
+  p := PAnsiChar(src);
+  glShaderSource(sh, 1, @p, nil);
+  glCompileShader(sh);
+  status := 0;
+  glGetShaderiv(sh, GL_COMPILE_STATUS, @status);
+  if status = 0 then begin
+    glGetShaderInfoLog(sh, SizeOf(log), nil, @log[0]);
+    WriteLn(StdErr, 'scene shader failed: ', PAnsiChar(@log[0]));
+    glDeleteShader(sh);
+    CompileShader := 0;
+    exit;
+  end;
+  CompileShader := sh;
+end;
+
+function SceneInit: Boolean;
+const
+  VsSrc =
+    '#version 330 core'#10 +
+    'layout(location=0) in vec2 aPos;'#10 +
+    'layout(location=1) in vec3 aCol;'#10 +
+    'out vec3 vCol;'#10 +
+    'void main() { vCol = aCol; gl_Position = vec4(aPos, 0.0, 1.0); }'#10;
+  FsSrc =
+    '#version 330 core'#10 +
+    'in vec3 vCol;'#10 +
+    'out vec4 fragColor;'#10 +
+    'void main() { fragColor = vec4(vCol, 1.0); }'#10;
+var
+  vs, fs: GLuint;
+  status: GLint;
+begin
+  SceneInit := False;
+  vs := CompileShader(GL_VERTEX_SHADER, VsSrc);
+  if vs = 0 then exit;
+  fs := CompileShader(GL_FRAGMENT_SHADER, FsSrc);
+  if fs = 0 then begin glDeleteShader(vs); exit; end;
+  sceneProg := glCreateProgram();
+  glAttachShader(sceneProg, vs);
+  glAttachShader(sceneProg, fs);
+  glLinkProgram(sceneProg);
+  glDeleteShader(vs);
+  glDeleteShader(fs);
+  status := 0;
+  glGetProgramiv(sceneProg, GL_LINK_STATUS, @status);
+  if status = 0 then exit;
+
+  glGenVertexArrays(1, @sceneVao);
+  glGenBuffers(1, @sceneVbo);
+  glBindVertexArray(sceneVao);
+  glBindBuffer(GL_ARRAY_BUFFER, sceneVbo);
+  { 5 floats a vertex: position (x, y) then colour (r, g, b) }
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 5 * SizeOf(GLfloat), Pointer(0));
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 5 * SizeOf(GLfloat),
+    Pointer(2 * SizeOf(GLfloat)));
+  glBindVertexArray(0);
+  SceneInit := True;
+end;
+
+{ the engine's scene: a triangle spun by angle degrees, over a cleared
+  background, drawn with the scene's own shader. Raw core GL, no PGUI. }
+procedure DrawScene(angle: GLfloat);
+const
+  bx: array[0..2] of GLfloat = ( 0.00, -0.72,  0.72);
+  by: array[0..2] of GLfloat = ( 0.72, -0.56, -0.56);
+  col: array[0..8] of GLfloat =
+    (0.90, 0.32, 0.28,  0.30, 0.74, 0.44,  0.32, 0.52, 0.90);
+var
+  verts: array[0..14] of GLfloat;
+  i: LongInt;
+  c, s, aspect, x, y: Double;
+begin
+  c := Cos(DegToRad(angle));
+  s := Sin(DegToRad(angle));
+  aspect := SurfW / SurfH;
+  for i := 0 to 2 do begin
+    x := bx[i] * c - by[i] * s;
+    y := bx[i] * s + by[i] * c;
+    verts[i * 5 + 0] := x / aspect;   { keep the triangle from stretching wide }
+    verts[i * 5 + 1] := y;
+    verts[i * 5 + 2] := col[i * 3 + 0];
+    verts[i * 5 + 3] := col[i * 3 + 1];
+    verts[i * 5 + 4] := col[i * 3 + 2];
+  end;
+
   glViewport(0, 0, SurfW, SurfH);
-  glDisable(GL_TEXTURE_2D);
-  glDisable(GL_SCISSOR_TEST);
   glDisable(GL_BLEND);
+  glDisable(GL_SCISSOR_TEST);
   glDisable(GL_DEPTH_TEST);
   glClearColor(0.16, 0.18, 0.22, 1.0);
   glClear(GL_COLOR_BUFFER_BIT);
 
-  aspect := SurfW / SurfH;
-  glMatrixMode(GL_PROJECTION);
-  glLoadIdentity;
-  glOrtho(-aspect, aspect, -1.0, 1.0, -1.0, 1.0);
-  glMatrixMode(GL_MODELVIEW);
-  glLoadIdentity;
-  glRotatef(angle, 0, 0, 1);
-
-  glBegin(GL_TRIANGLES);
-    glColor4f(0.90, 0.32, 0.28, 1.0); glVertex2f( 0.00,  0.72);
-    glColor4f(0.30, 0.74, 0.44, 1.0); glVertex2f(-0.72, -0.56);
-    glColor4f(0.32, 0.52, 0.90, 1.0); glVertex2f( 0.72, -0.56);
-  glEnd;
+  glUseProgram(sceneProg);
+  glBindVertexArray(sceneVao);
+  glBindBuffer(GL_ARRAY_BUFFER, sceneVbo);
+  glBufferData(GL_ARRAY_BUFFER, SizeOf(verts), @verts[0], GL_STREAM_DRAW);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glBindVertexArray(0);
+  glUseProgram(0);
 end;
 
-{ draw one full frame: the game scene, then the GUI over it }
+{ draw one full frame: the game scene, then the GUI over it. The GUI's own GPU
+  setup happens in the canvas BeginFrame hook that PaintOver drives. }
 procedure Frame(angle: GLfloat);
 begin
   DrawScene(angle);
-  cv.BeginFrame2D(SurfW, SurfH);   { 2D pixel projection and blending }
-  ui.PaintOver;                    { windows and decorations over the scene }
+  ui.PaintOver;
 end;
 
 { map one SDL event to a surface-level PGUI event, built with pginput; False
@@ -186,6 +283,10 @@ begin
     WriteLn('SDL init failed: ', SdlError); Halt(2);
   end;
 
+  { ask for a core 3.3 context: the canvas uses no fixed-function GL }
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
@@ -199,10 +300,14 @@ begin
   end;
   SDL_GL_MakeCurrent(win, ctx);
   if not PgLoadGL(@SDL_GL_GetProcAddress) then begin
-    WriteLn('this GL context is missing entry points the demo needs');
+    WriteLn('this GL context is missing core-profile entry points the demo needs');
     SDL_GL_DestroyContext(ctx); SDL_Quit; Halt(77);
   end;
   SDL_GL_SetSwapInterval(1);
+  if not SceneInit then begin
+    WriteLn('scene shader setup failed');
+    SDL_GL_DestroyContext(ctx); SDL_Quit; Halt(77);
+  end;
 
   fontPath := PgFindFont('');
   if fontPath = '' then begin
@@ -210,7 +315,8 @@ begin
   end;
 
   face := TFontFace.CreateFromFile(fontPath, 15);
-  cv := TGLCanvas.Create(face);
+  gl := TGLBackend.Create;
+  cv := TDrawListCanvas.Create(face, gl);
   theme := PgMakeTheme(themeName);
   ui := TEmbeddedUI.Create(cv, theme, SurfW, SurfH);
 
@@ -218,7 +324,7 @@ begin
   col := TBox.Create(w.Content, bdColumn);
   col.AlignFill := True; col.Pad := 12; col.Gap := 4;
   TLabel.Create(col, 'PGUI drawn through the game''s', 0, 0);
-  TLabel.Create(col, 'own OpenGL, over a live scene.', 0, 0);
+  TLabel.Create(col, 'own core-profile OpenGL.', 0, 0);
   TLabel.Create(col, 'No SDL renderer on this path.', 0, 0);
   ui.Host.SetWindowPosition(ui.App.HostId(w), 36, 36);
 
@@ -262,6 +368,7 @@ begin
   ui.Free;
   theme.Free;
   cv.Free;
+  gl.Free;
   face.Free;
   SDL_GL_DestroyContext(ctx);
   SDL_DestroyWindow(win);
