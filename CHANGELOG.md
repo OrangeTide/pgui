@@ -32,9 +32,13 @@ All notable changes to PGUI are recorded here. The format follows
   text.
 - The OpenGL backend (`pgbackendgl`) saves and restores every piece of GL state
   it changes (program, vertex array, buffers, active texture and binding, blend
-  function and the blend, cull, depth-test, and scissor-test enables, unpack
-  alignment, viewport, and scissor box), so a game that owns the context finds it
-  untouched after a frame. It also restores on the no-geometry early-out.
+  function and equation and the blend, cull, depth-test, and scissor-test
+  enables, unpack alignment and row length, viewport, and scissor box), so a game
+  that owns the context finds it untouched after a frame. It also restores on the
+  no-geometry early-out. It forces the blend equation to `GL_FUNC_ADD` and the
+  unpack row length to 0 while it draws, so the GUI composites and the atlas
+  uploads correctly whatever the caller left set, rather than inheriting a
+  non-additive equation or a nonzero row length.
 
 ## [0.2.0] - 2026-12-13
 

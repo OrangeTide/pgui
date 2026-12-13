@@ -41,12 +41,14 @@ unit pgbackendgl;
   frees them in Destroy, so a GL context must still be current then.
 
   State. RenderFrame reads back every piece of GL state it changes (the bound
-  program, VAO, array buffer, active unit and its 2D texture, the blend
-  function and the blend, cull, depth-test, and scissor-test enables, the unpack
-  alignment, the viewport, and the scissor box) and restores it before it
-  returns, so a game that owns the context finds it exactly as it left it. That
-  read-back costs a little per frame, which an embedded GUI drawn once a frame
-  does not notice.
+  program, VAO, array buffer, active unit and its 2D texture, the blend function
+  and equation and the blend, cull, depth-test, and scissor-test enables, the
+  unpack alignment and row length, the viewport, and the scissor box) and
+  restores it before it returns, so a game that owns the context finds it exactly
+  as it left it. The blend equation is forced to GL_FUNC_ADD and the unpack row
+  length to 0 for the duration, so the GUI composites and the atlas uploads
+  correctly whatever the caller left set. That read-back costs a little per
+  frame, which an embedded GUI drawn once a frame does not notice.
 
   Assumptions. The GUI is drawn over the whole framebuffer: RenderFrame sets the
   viewport to the surface size and maps surface pixels straight to clip space,
@@ -241,8 +243,9 @@ end;
 type
   TSavedGL = record
     Prog, Vao, ArrayBuf, ActiveTex, Tex2D: GLint;
-    UnpackAlign: GLint;
+    UnpackAlign, UnpackRow: GLint;
     BlendSrcRGB, BlendDstRGB, BlendSrcA, BlendDstA: GLint;
+    BlendEqRGB, BlendEqA: GLint;
     Viewport, Scissor: array[0..3] of GLint;
     EnBlend, EnCull, EnDepth, EnScissor: GLboolean;
   end;
@@ -256,10 +259,13 @@ begin
   glGetIntegerv(GL_VERTEX_ARRAY_BINDING, @s.Vao);
   glGetIntegerv(GL_ARRAY_BUFFER_BINDING, @s.ArrayBuf);
   glGetIntegerv(GL_UNPACK_ALIGNMENT, @s.UnpackAlign);
+  glGetIntegerv(GL_UNPACK_ROW_LENGTH, @s.UnpackRow);
   glGetIntegerv(GL_BLEND_SRC_RGB, @s.BlendSrcRGB);
   glGetIntegerv(GL_BLEND_DST_RGB, @s.BlendDstRGB);
   glGetIntegerv(GL_BLEND_SRC_ALPHA, @s.BlendSrcA);
   glGetIntegerv(GL_BLEND_DST_ALPHA, @s.BlendDstA);
+  glGetIntegerv(GL_BLEND_EQUATION_RGB, @s.BlendEqRGB);
+  glGetIntegerv(GL_BLEND_EQUATION_ALPHA, @s.BlendEqA);
   glGetIntegerv(GL_VIEWPORT, @s.Viewport[0]);
   glGetIntegerv(GL_SCISSOR_BOX, @s.Scissor[0]);
   s.EnBlend   := glIsEnabled(GL_BLEND);
@@ -284,11 +290,13 @@ begin
   glBindBuffer(GL_ARRAY_BUFFER, GLuint(s.ArrayBuf));
   glBlendFuncSeparate(GLenum(s.BlendSrcRGB), GLenum(s.BlendDstRGB),
     GLenum(s.BlendSrcA), GLenum(s.BlendDstA));
+  glBlendEquationSeparate(GLenum(s.BlendEqRGB), GLenum(s.BlendEqA));
   SetCap(GL_BLEND, s.EnBlend);
   SetCap(GL_CULL_FACE, s.EnCull);
   SetCap(GL_DEPTH_TEST, s.EnDepth);
   SetCap(GL_SCISSOR_TEST, s.EnScissor);
   glPixelStorei(GL_UNPACK_ALIGNMENT, s.UnpackAlign);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, s.UnpackRow);
   glViewport(s.Viewport[0], s.Viewport[1], s.Viewport[2], s.Viewport[3]);
   glScissor(s.Scissor[0], s.Scissor[1], s.Scissor[2], s.Scissor[3]);
 end;
@@ -311,6 +319,7 @@ begin
     if dd.AtlasVersion <> FTexVersion then begin
       glBindTexture(GL_TEXTURE_2D, FTex);
       glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+      glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);   { rows are tightly packed }
       glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, dd.AtlasW, dd.AtlasH, 0,
         GL_RED, GL_UNSIGNED_BYTE, dd.AtlasPixels);
       FTexVersion := dd.AtlasVersion;
@@ -330,6 +339,7 @@ begin
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
     glEnable(GL_SCISSOR_TEST);
 
     glUseProgram(FProg);

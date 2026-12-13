@@ -60,6 +60,8 @@ const
   GL_UNPACK_ALIGNMENT      = $0CF5;
   GL_SRC_ALPHA             = $0302;
   GL_ONE_MINUS_SRC_ALPHA   = $0303;
+  GL_FUNC_ADD              = $8006;
+  GL_UNPACK_ROW_LENGTH     = $0CF2;
   GL_COLOR_BUFFER_BIT      = $4000;
   GL_DEPTH_BUFFER_BIT      = $0100;
   GL_TEXTURE_MAG_FILTER    = $2800;
@@ -91,6 +93,8 @@ const
   GL_ARRAY_BUFFER_BINDING  = $8894;
   GL_TEXTURE_BINDING_2D    = $8069;
   GL_ACTIVE_TEXTURE        = $84E0;
+  GL_BLEND_EQUATION_RGB    = $8009;
+  GL_BLEND_EQUATION_ALPHA  = $883D;
 
   GL_ARRAY_BUFFER          = $8892;
   GL_ELEMENT_ARRAY_BUFFER  = $8893;
@@ -113,6 +117,7 @@ var
   glDisable:       procedure(cap: GLenum); cdecl;
   glBlendFunc:     procedure(sfactor, dfactor: GLenum); cdecl;
   glBlendFuncSeparate: procedure(srcRGB, dstRGB, srcAlpha, dstAlpha: GLenum); cdecl;
+  glBlendEquationSeparate: procedure(modeRGB, modeAlpha: GLenum); cdecl;
   glScissor:       procedure(x, y: GLint; w, h: GLsizei); cdecl;
   glPixelStorei:   procedure(pname: GLenum; param: GLint); cdecl;
   glGetIntegerv:   procedure(pname: GLenum; params: PGLint); cdecl;
@@ -202,6 +207,7 @@ begin
   Pointer(glDisable)        := Bind('glDisable');
   Pointer(glBlendFunc)      := Bind('glBlendFunc');
   Pointer(glBlendFuncSeparate) := Bind('glBlendFuncSeparate');
+  Pointer(glBlendEquationSeparate) := Bind('glBlendEquationSeparate');
   Pointer(glScissor)        := Bind('glScissor');
   Pointer(glPixelStorei)    := Bind('glPixelStorei');
   Pointer(glGetIntegerv)    := Bind('glGetIntegerv');
