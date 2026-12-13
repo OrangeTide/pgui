@@ -32,6 +32,16 @@ unit pgbackendvk;
   geometry and defer frees; that is the one change from this reference to
   production, and it does not touch the seam.
 
+  Assumptions. Blending is straight (non-premultiplied) alpha into a linear
+  (UNORM) colour attachment; an _SRGB render-pass format would blend the coverage
+  in the wrong space. The GUI fills the target handed to SetTarget: the backend
+  sets the viewport and scissor to that size and maps surface pixels straight to
+  clip space, so a caller that wants the GUI in a sub-rectangle gives SetTarget
+  its own target. Unlike a global API there is no shared device state to restore,
+  but the backend records its pipeline, descriptor set, push constants, viewport,
+  and scissor into the host's command buffer, so a host that records further draws
+  into that same buffer after the GUI must re-bind its own state.
+
   64-bit only, through pgvulkan. The backend borrows the device and frees it not;
   it owns and frees its own objects in Destroy, with the device still valid. }
 
