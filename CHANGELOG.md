@@ -24,6 +24,12 @@ All notable changes to PGUI are recorded here. The format follows
   walk whole UTF-8 sequences, so a multibyte character is one glyph with one
   advance, and a codepoint at or above `GlyphCacheMax` actually reaches the
   draw-live path (and the atlas).
+- Editing keys work on the native backends. `MapX11Key`, `MapWin32Key`, and
+  `MapMacKey` did not map Backspace, forward Delete, Home, or End, so only the
+  SDL host delivered them and text could not be edited on the X11, Win32, or
+  Cocoa hosts. They are mapped now, and the text gates drop DEL (`0x7F`) and, on
+  Cocoa, the function-key private-use range, which the hosts had let through as
+  text.
 - The OpenGL backend (`pgbackendgl`) saves and restores every piece of GL state
   it changes (program, vertex array, buffers, active texture and binding, blend
   function and the blend, cull, depth-test, and scissor-test enables, unpack

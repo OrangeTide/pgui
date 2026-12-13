@@ -136,6 +136,10 @@ begin
     VK_RETURN: MapWin32Key := PgKeyReturn;
     VK_ESCAPE: MapWin32Key := PgKeyEscape;
     VK_TAB:    MapWin32Key := PgKeyTab;
+    VK_BACK:   MapWin32Key := PgKeyBackspace;
+    VK_DELETE: MapWin32Key := PgKeyDelete;
+    VK_HOME:   MapWin32Key := PgKeyHome;
+    VK_END:    MapWin32Key := PgKeyEnd;
     VK_F10:    MapWin32Key := PgKeyF10;
     VK_RIGHT:  MapWin32Key := PgKeyRight;
     VK_LEFT:   MapWin32Key := PgKeyLeft;
@@ -515,8 +519,9 @@ begin
       begin
         { a printable character is text; control codes (Return, Tab, Escape, and
           anything under a Ctrl shortcut arrive as codes under 32) are suppressed,
-          since the navigation keys already came through as scancodes. }
-        if wp >= 32 then begin
+          since the navigation keys already came through as scancodes. DEL
+          ($7F), which Ctrl+Backspace sends, is a control code too. }
+        if (wp >= 32) and (wp <> 127) then begin
           wch := WideChar(Word(wp));
           u := wch;
           FillChar(ev, SizeOf(ev), 0);

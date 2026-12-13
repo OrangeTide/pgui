@@ -73,14 +73,18 @@ const
   { Key codes an event's Key field carries, the USB HID usage ids a key press
     maps to. The seam promises these few, enough to drive menus from the
     keyboard; a backend reports the same values. }
-  PgKeyReturn = 40;
-  PgKeyEscape = 41;
-  PgKeyTab    = 43;
-  PgKeyF10    = 67;
-  PgKeyRight  = 79;
-  PgKeyLeft   = 80;
-  PgKeyDown   = 81;
-  PgKeyUp     = 82;
+  PgKeyReturn    = 40;
+  PgKeyEscape    = 41;
+  PgKeyBackspace = 42;
+  PgKeyTab       = 43;
+  PgKeyHome      = 74;
+  PgKeyDelete    = 76;   { forward delete }
+  PgKeyEnd       = 77;
+  PgKeyF10       = 67;
+  PgKeyRight     = 79;
+  PgKeyLeft      = 80;
+  PgKeyDown      = 81;
+  PgKeyUp        = 82;
 
 type
 

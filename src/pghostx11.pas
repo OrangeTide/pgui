@@ -710,6 +710,10 @@ begin
     XK_Return, XK_KP_Enter:   MapX11Key := PgKeyReturn;
     XK_Escape:                MapX11Key := PgKeyEscape;
     XK_Tab, XK_ISO_Left_Tab:  MapX11Key := PgKeyTab;
+    XK_BackSpace:             MapX11Key := PgKeyBackspace;
+    XK_Delete:                MapX11Key := PgKeyDelete;
+    XK_Home:                  MapX11Key := PgKeyHome;
+    XK_End:                   MapX11Key := PgKeyEnd;
     XK_F10:                   MapX11Key := PgKeyF10;
     XK_Right:                 MapX11Key := PgKeyRight;
     XK_Left:                  MapX11Key := PgKeyLeft;
@@ -829,7 +833,7 @@ begin
           release of such a key reports nothing, as on the Cocoa host. }
         if xe._type <> KeyPress then exit;
         if ev.Ctrl then exit;
-        if (n > 0) and (Ord(buf[0]) >= 32) then begin
+        if (n > 0) and (Ord(buf[0]) >= 32) and (Ord(buf[0]) <> 127) then begin
           SetString(s, @buf[0], n);
           ev.Kind := peTextInput;
           ev.Text := s;

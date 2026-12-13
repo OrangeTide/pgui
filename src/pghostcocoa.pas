@@ -209,6 +209,10 @@ begin
     36, 76: MapMacKey := PgKeyReturn;   { Return, keypad Enter }
     53:     MapMacKey := PgKeyEscape;
     48:     MapMacKey := PgKeyTab;
+    51:     MapMacKey := PgKeyBackspace; { Delete (backspace) }
+    117:    MapMacKey := PgKeyDelete;    { forward delete }
+    115:    MapMacKey := PgKeyHome;
+    119:    MapMacKey := PgKeyEnd;
     109:    MapMacKey := PgKeyF10;
     124:    MapMacKey := PgKeyRight;
     123:    MapMacKey := PgKeyLeft;
@@ -217,6 +221,29 @@ begin
   else
     MapMacKey := 0;
   end;
+end;
+
+{ The first Unicode codepoint of a UTF-8 string, or 0 if empty. Cocoa reports a
+  function key's "characters" as a private-use code ($F700..$F8FF), and DEL is
+  $7F; decoding the first codepoint lets the text gate drop those. }
+function MacFirstCP(const s: String): LongInt;
+var
+  b, cp, n, k: LongInt;
+begin
+  if Length(s) = 0 then begin MacFirstCP := 0; exit; end;
+  b := Ord(s[1]);
+  if b < $80 then begin MacFirstCP := b; exit; end
+  else if (b and $E0) = $C0 then begin cp := b and $1F; n := 1; end
+  else if (b and $F0) = $E0 then begin cp := b and $0F; n := 2; end
+  else if (b and $F8) = $F0 then begin cp := b and $07; n := 3; end
+  else begin MacFirstCP := b; exit; end;
+  for k := 2 to 1 + n do begin
+    if (k > Length(s)) or ((Ord(s[k]) and $C0) <> $80) then begin
+      MacFirstCP := b; exit;
+    end;
+    cp := (cp shl 6) or (Ord(s[k]) and $3F);
+  end;
+  MacFirstCP := cp;
 end;
 
 { Enqueue a mouse event, converting the window-base point to window pixels with a
@@ -326,6 +353,7 @@ var
   mapped: LongInt;
   flags: NSUInteger;
   s: String;
+  cp: LongInt;
 begin
   mapped := MapMacKey(e.keyCode);
   flags := e.modifierFlags;
@@ -346,7 +374,9 @@ begin
   if (flags and (NSControlKeyMask or NSCommandKeyMask)) <> 0 then exit;
   if e.characters <> nil then begin
     s := String(e.characters.UTF8String);
-    if (Length(s) > 0) and (Ord(s[1]) >= 32) then begin
+    cp := MacFirstCP(s);
+    if (cp >= 32) and (cp <> 127)
+       and not ((cp >= $F700) and (cp <= $F8FF)) then begin
       ev.Kind := peTextInput;
       ev.Text := s;
       EnqEvent(ev);
