@@ -5,6 +5,14 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The OpenGL backend (`pgbackendgl`) saves and restores every piece of GL state
+  it changes (program, vertex array, buffers, active texture and binding, blend
+  function and the blend, cull, depth-test, and scissor-test enables, unpack
+  alignment, viewport, and scissor box), so a game that owns the context finds it
+  untouched after a frame. It also restores on the no-geometry early-out.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

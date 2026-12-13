@@ -38,7 +38,24 @@ unit pgbackendgl;
 
   The backend borrows the context current on the calling thread, the same thread
   every frame. It owns the program, buffers, and atlas texture it builds and
-  frees them in Destroy, so a GL context must still be current then. }
+  frees them in Destroy, so a GL context must still be current then.
+
+  State. RenderFrame reads back every piece of GL state it changes (the bound
+  program, VAO, array buffer, active unit and its 2D texture, the blend
+  function and the blend, cull, depth-test, and scissor-test enables, the unpack
+  alignment, the viewport, and the scissor box) and restores it before it
+  returns, so a game that owns the context finds it exactly as it left it. That
+  read-back costs a little per frame, which an embedded GUI drawn once a frame
+  does not notice.
+
+  Assumptions. The GUI is drawn over the whole framebuffer: RenderFrame sets the
+  viewport to the surface size and maps surface pixels straight to clip space,
+  so a caller that wants the GUI in a sub-rectangle renders to its own target
+  and composites the result. Blending is straight (non-premultiplied) alpha into
+  a linear (non-sRGB) framebuffer; a GL_FRAMEBUFFER_SRGB target would blend the
+  coverage in the wrong space. The vertex and index buffers are re-uploaded whole
+  each frame with GL_STREAM_DRAW, which orphans the old storage, the plain idiom
+  for per-frame geometry. }
 
 {$mode objfpc}{$H+}
 {$pointermath on}
@@ -219,61 +236,122 @@ begin
   FProj[15] := 1.0;
 end;
 
+{ The caller's GL state that RenderFrame changes, read back so RenderFrame can
+  put it all the way back before it returns. }
+type
+  TSavedGL = record
+    Prog, Vao, ArrayBuf, ActiveTex, Tex2D: GLint;
+    UnpackAlign: GLint;
+    BlendSrcRGB, BlendDstRGB, BlendSrcA, BlendDstA: GLint;
+    Viewport, Scissor: array[0..3] of GLint;
+    EnBlend, EnCull, EnDepth, EnScissor: GLboolean;
+  end;
+
+procedure SaveGL(out s: TSavedGL);
+begin
+  glGetIntegerv(GL_ACTIVE_TEXTURE, @s.ActiveTex);
+  glActiveTexture(GL_TEXTURE0);
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, @s.Tex2D);
+  glGetIntegerv(GL_CURRENT_PROGRAM, @s.Prog);
+  glGetIntegerv(GL_VERTEX_ARRAY_BINDING, @s.Vao);
+  glGetIntegerv(GL_ARRAY_BUFFER_BINDING, @s.ArrayBuf);
+  glGetIntegerv(GL_UNPACK_ALIGNMENT, @s.UnpackAlign);
+  glGetIntegerv(GL_BLEND_SRC_RGB, @s.BlendSrcRGB);
+  glGetIntegerv(GL_BLEND_DST_RGB, @s.BlendDstRGB);
+  glGetIntegerv(GL_BLEND_SRC_ALPHA, @s.BlendSrcA);
+  glGetIntegerv(GL_BLEND_DST_ALPHA, @s.BlendDstA);
+  glGetIntegerv(GL_VIEWPORT, @s.Viewport[0]);
+  glGetIntegerv(GL_SCISSOR_BOX, @s.Scissor[0]);
+  s.EnBlend   := glIsEnabled(GL_BLEND);
+  s.EnCull    := glIsEnabled(GL_CULL_FACE);
+  s.EnDepth   := glIsEnabled(GL_DEPTH_TEST);
+  s.EnScissor := glIsEnabled(GL_SCISSOR_TEST);
+end;
+
+procedure SetCap(cap: GLenum; on_: GLboolean);
+begin
+  if on_ <> GL_FALSE then glEnable(cap) else glDisable(cap);
+end;
+
+procedure RestoreGL(const s: TSavedGL);
+begin
+  glUseProgram(GLuint(s.Prog));
+  { active unit is still GL_TEXTURE0 here (SaveGL left it so); restore unit 0's
+    binding, then the caller's active unit. }
+  glBindTexture(GL_TEXTURE_2D, GLuint(s.Tex2D));
+  glActiveTexture(GLenum(s.ActiveTex));
+  glBindVertexArray(GLuint(s.Vao));
+  glBindBuffer(GL_ARRAY_BUFFER, GLuint(s.ArrayBuf));
+  glBlendFuncSeparate(GLenum(s.BlendSrcRGB), GLenum(s.BlendDstRGB),
+    GLenum(s.BlendSrcA), GLenum(s.BlendDstA));
+  SetCap(GL_BLEND, s.EnBlend);
+  SetCap(GL_CULL_FACE, s.EnCull);
+  SetCap(GL_DEPTH_TEST, s.EnDepth);
+  SetCap(GL_SCISSOR_TEST, s.EnScissor);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, s.UnpackAlign);
+  glViewport(s.Viewport[0], s.Viewport[1], s.Viewport[2], s.Viewport[3]);
+  glScissor(s.Scissor[0], s.Scissor[1], s.Scissor[2], s.Scissor[3]);
+end;
+
 procedure TGLBackend.RenderFrame(const dd: TPgDrawData);
 var
   i: LongInt;
   cmd: TPgDrawCmd;
+  sv: TSavedGL;
 begin
   EnsureBuilt;
   if not FReady then exit;
 
-  if dd.AtlasVersion <> FTexVersion then begin
+  { Save every piece of GL state the body changes and put it all back at the
+    end, so a game that owns the context finds it untouched. SaveGL leaves the
+    active texture unit at GL_TEXTURE0, which the atlas upload and the draw rely
+    on. The finally runs on the no-geometry early-out too. }
+  SaveGL(sv);
+  try
+    if dd.AtlasVersion <> FTexVersion then begin
+      glBindTexture(GL_TEXTURE_2D, FTex);
+      glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, dd.AtlasW, dd.AtlasH, 0,
+        GL_RED, GL_UNSIGNED_BYTE, dd.AtlasPixels);
+      FTexVersion := dd.AtlasVersion;
+    end;
+    if (dd.VertCount = 0) or (dd.CmdCount = 0) then exit;
+
+    glBindVertexArray(FVao);
+    glBindBuffer(GL_ARRAY_BUFFER, FVbo);
+    glBufferData(GL_ARRAY_BUFFER, dd.VertCount * SizeOf(TPgVertex), dd.Verts,
+      GL_STREAM_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, FEbo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, dd.IdxCount * SizeOf(Word), dd.Idx,
+      GL_STREAM_DRAW);
+
+    glViewport(0, 0, dd.SurfW, dd.SurfH);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_SCISSOR_TEST);
+
+    glUseProgram(FProg);
+    SetProjection(dd.SurfW, dd.SurfH);
+    glUniformMatrix4fv(FuProj, 1, GL_FALSE, @FProj[0]);
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, FTex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, dd.AtlasW, dd.AtlasH, 0,
-      GL_RED, GL_UNSIGNED_BYTE, dd.AtlasPixels);
-    FTexVersion := dd.AtlasVersion;
+    glUniform1i(FuTex, 0);
+
+    for i := 0 to dd.CmdCount - 1 do begin
+      cmd := dd.Cmds[i];
+      if cmd.IdxCount = 0 then continue;
+      { GL scissor is framebuffer pixels from the bottom-left; flip the top-left
+        surface rect against the surface height. }
+      glScissor(cmd.Clip.Left, dd.SurfH - cmd.Clip.Bottom,
+        RectW(cmd.Clip), RectH(cmd.Clip));
+      glDrawElementsBaseVertex(GL_TRIANGLES, cmd.IdxCount, GL_UNSIGNED_SHORT,
+        Pointer(PtrUint(cmd.IdxOffset) * SizeOf(Word)), cmd.BaseVertex);
+    end;
+  finally
+    RestoreGL(sv);
   end;
-  if (dd.VertCount = 0) or (dd.CmdCount = 0) then exit;
-
-  glBindVertexArray(FVao);
-  glBindBuffer(GL_ARRAY_BUFFER, FVbo);
-  glBufferData(GL_ARRAY_BUFFER, dd.VertCount * SizeOf(TPgVertex), dd.Verts,
-    GL_STREAM_DRAW);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, FEbo);
-  glBufferData(GL_ELEMENT_ARRAY_BUFFER, dd.IdxCount * SizeOf(Word), dd.Idx,
-    GL_STREAM_DRAW);
-
-  glViewport(0, 0, dd.SurfW, dd.SurfH);
-  glDisable(GL_DEPTH_TEST);
-  glDisable(GL_CULL_FACE);
-  glEnable(GL_BLEND);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-  glEnable(GL_SCISSOR_TEST);
-
-  glUseProgram(FProg);
-  SetProjection(dd.SurfW, dd.SurfH);
-  glUniformMatrix4fv(FuProj, 1, GL_FALSE, @FProj[0]);
-  glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, FTex);
-  glUniform1i(FuTex, 0);
-
-  for i := 0 to dd.CmdCount - 1 do begin
-    cmd := dd.Cmds[i];
-    if cmd.IdxCount = 0 then continue;
-    { GL scissor is framebuffer pixels from the bottom-left; flip the top-left
-      surface rect against the surface height. }
-    glScissor(cmd.Clip.Left, dd.SurfH - cmd.Clip.Bottom,
-      RectW(cmd.Clip), RectH(cmd.Clip));
-    glDrawElementsBaseVertex(GL_TRIANGLES, cmd.IdxCount, GL_UNSIGNED_SHORT,
-      Pointer(PtrUint(cmd.IdxOffset) * SizeOf(Word)), cmd.BaseVertex);
-  end;
-
-  glBindVertexArray(0);
-  glUseProgram(0);
-  glDisable(GL_SCISSOR_TEST);
-  glBindBuffer(GL_ARRAY_BUFFER, 0);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 end;
 
 end.

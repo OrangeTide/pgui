@@ -79,6 +79,19 @@ const
   GL_NO_ERROR              = 0;
   GL_TEXTURE0              = $84C0;
 
+  { state-query names, for saving and restoring the caller's GL state }
+  GL_VIEWPORT              = $0BA2;
+  GL_SCISSOR_BOX           = $0C10;
+  GL_BLEND_SRC_RGB         = $80C9;
+  GL_BLEND_DST_RGB         = $80C8;
+  GL_BLEND_SRC_ALPHA       = $80CB;
+  GL_BLEND_DST_ALPHA       = $80CA;
+  GL_CURRENT_PROGRAM       = $8B8D;
+  GL_VERTEX_ARRAY_BINDING  = $85B5;
+  GL_ARRAY_BUFFER_BINDING  = $8894;
+  GL_TEXTURE_BINDING_2D    = $8069;
+  GL_ACTIVE_TEXTURE        = $84E0;
+
   GL_ARRAY_BUFFER          = $8892;
   GL_ELEMENT_ARRAY_BUFFER  = $8893;
   GL_STREAM_DRAW           = $88E0;
@@ -99,8 +112,11 @@ var
   glEnable:        procedure(cap: GLenum); cdecl;
   glDisable:       procedure(cap: GLenum); cdecl;
   glBlendFunc:     procedure(sfactor, dfactor: GLenum); cdecl;
+  glBlendFuncSeparate: procedure(srcRGB, dstRGB, srcAlpha, dstAlpha: GLenum); cdecl;
   glScissor:       procedure(x, y: GLint; w, h: GLsizei); cdecl;
   glPixelStorei:   procedure(pname: GLenum; param: GLint); cdecl;
+  glGetIntegerv:   procedure(pname: GLenum; params: PGLint); cdecl;
+  glIsEnabled:     function(cap: GLenum): GLboolean; cdecl;
   glReadPixels:    procedure(x, y: GLint; w, h: GLsizei; format, typ: GLenum;
                      pixels: Pointer); cdecl;
   glFinish:        procedure; cdecl;
@@ -185,8 +201,11 @@ begin
   Pointer(glEnable)         := Bind('glEnable');
   Pointer(glDisable)        := Bind('glDisable');
   Pointer(glBlendFunc)      := Bind('glBlendFunc');
+  Pointer(glBlendFuncSeparate) := Bind('glBlendFuncSeparate');
   Pointer(glScissor)        := Bind('glScissor');
   Pointer(glPixelStorei)    := Bind('glPixelStorei');
+  Pointer(glGetIntegerv)    := Bind('glGetIntegerv');
+  Pointer(glIsEnabled)      := Bind('glIsEnabled');
   Pointer(glReadPixels)     := Bind('glReadPixels');
   Pointer(glFinish)         := Bind('glFinish');
   Pointer(glGetError)       := Bind('glGetError');
