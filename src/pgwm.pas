@@ -82,6 +82,7 @@ type
     FDragSnap:      TWmSnap;      { the snap zone under the pointer during a move }
     function IndexOf(id: TPgWindowId): LongInt;
     function TopAt(x, y: LongInt): LongInt;    { z-index of the topmost window at a point, or -1 }
+    function TopVisible: TPgWindowId;          { the topmost non-iconified window, or 0 }
     procedure BringIndexToFront(idx: LongInt);
     procedure ApplyResize(idx, x, y: LongInt);
     procedure ApplySnap(idx: LongInt; zone: TWmSnap);
@@ -197,6 +198,18 @@ begin
   TopAt := -1;
 end;
 
+{ The topmost window that is on the workspace, so focus never lands on an
+  iconified (hidden) one, where input would go to a window the user cannot see. }
+function TWindowManager.TopVisible: TPgWindowId;
+var
+  i: LongInt;
+begin
+  for i := High(FFrames) downto 0 do
+    if FFrames[i].InUse and (FFrames[i].State <> wsIconified) then
+      exit(FFrames[i].Id);
+  TopVisible := 0;
+end;
+
 procedure TWindowManager.BringIndexToFront(idx: LongInt);
 var
   f: TWmFrame;
@@ -236,8 +249,9 @@ begin
     FFrames[i] := FFrames[i + 1];
   SetLength(FFrames, Length(FFrames) - 1);
   if FDragId = id then begin FDrag := wdNone; FDragId := 0; end;
-  { focus falls to the new top window when the focused one is gone }
-  if FFocus = id then FFocus := TopWindow;
+  { focus falls to the top visible window when the focused one is gone, never to
+    an iconified one }
+  if FFocus = id then FFocus := TopVisible;
 end;
 
 procedure TWindowManager.SetBounds(id: TPgWindowId; const bounds: TRect);
@@ -311,6 +325,9 @@ begin
     FFrames[idx].NormalBounds := FFrames[idx].Bounds;
   FFrames[idx].PreIconState := FFrames[idx].State;
   FFrames[idx].State := wsIconified;
+  { the focused window just left the workspace: move focus to a visible one, so
+    keys and text do not route to a window the user cannot see }
+  if FFocus = id then FFocus := TopVisible;
   { a drag in progress on this window ends when it vanishes }
   if FDragId = id then begin FDrag := wdNone; FDragId := 0; end;
 end;

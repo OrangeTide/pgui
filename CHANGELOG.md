@@ -18,6 +18,12 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Fixed
 
+- The embedded window manager (`pgwm`) moves focus off a window it hides.
+  Iconifying the focused window, or removing it, left focus on it (removal fell
+  to the top window even when that was iconified), so keys and text routed to a
+  window the user could not see. Focus now falls to the topmost non-iconified
+  window, and the host emits the blur and focus events because the focused id
+  actually changes.
 - The multi-line text area (`TTextArea`) keeps the caret in view after an edit.
   `Changed` marked the wrap stale but then scrolled to the caret using the line
   layout from before the edit, so pressing Enter on the bottom visible line left
