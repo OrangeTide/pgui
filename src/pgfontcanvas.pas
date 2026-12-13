@@ -195,6 +195,31 @@ end;
 
 { ---- text ---- }
 
+{ Decode the UTF-8 codepoint at byte i (1-based) of s, advancing i past it. A
+  malformed lead or a truncated sequence falls back to the single byte as
+  Latin-1, so i always advances and a bad string cannot loop forever. The text
+  the widgets carry is UTF-8, the same bytes pgtextedit measures and edits. }
+function Utf8Next(const s: String; var i: LongInt): LongInt;
+var
+  b, cp, n, k: LongInt;
+begin
+  b := Ord(s[i]);
+  if b < $80 then begin Inc(i); Utf8Next := b; exit; end
+  else if (b and $E0) = $C0 then begin cp := b and $1F; n := 1; end
+  else if (b and $F0) = $E0 then begin cp := b and $0F; n := 2; end
+  else if (b and $F8) = $F0 then begin cp := b and $07; n := 3; end
+  else begin Inc(i); Utf8Next := b; exit; end;   { stray byte: Latin-1 }
+  Inc(i);
+  for k := 1 to n do begin
+    if (i > Length(s)) or ((Ord(s[i]) and $C0) <> $80) then begin
+      Utf8Next := b; exit;   { truncated: fall back to the lead byte }
+    end;
+    cp := (cp shl 6) or (Ord(s[i]) and $3F);
+    Inc(i);
+  end;
+  Utf8Next := cp;
+end;
+
 procedure TFontCanvas.DrawText(x, y: LongInt; const s: String; c: TColor);
 var
   i, pen, baseline, cp, prev: LongInt;
@@ -206,8 +231,9 @@ begin
   pen := x;
   baseline := y + FAscent;
   prev := 0;
-  for i := 1 to Length(s) do begin
-    cp := Ord(s[i]);
+  i := 1;
+  while i <= Length(s) do begin
+    cp := Utf8Next(s, i);
     if prev <> 0 then pen := pen + FFace.Kern(prev, cp);
     cached := (cp >= 0) and (cp < GlyphCacheMax);
     if cached then
@@ -231,8 +257,9 @@ begin
   w := 0;
   prev := 0;
   if (FFace = nil) or not FFace.IsValid then begin TextWidth := 0; exit; end;
-  for i := 1 to Length(s) do begin
-    cp := Ord(s[i]);
+  i := 1;
+  while i <= Length(s) do begin
+    cp := Utf8Next(s, i);
     if prev <> 0 then w := w + FFace.Kern(prev, cp);
     w := w + FFace.Advance(cp);
     prev := cp;

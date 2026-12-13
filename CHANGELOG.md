@@ -18,6 +18,12 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Fixed
 
+- Text now renders as UTF-8. `pgfontcanvas.DrawText` and `TextWidth` decoded
+  each byte as a codepoint, so non-ASCII showed as per-byte Latin-1 mojibake and
+  the pen advance disagreed with the UTF-8-aware `pgtextedit` engine. They now
+  walk whole UTF-8 sequences, so a multibyte character is one glyph with one
+  advance, and a codepoint at or above `GlyphCacheMax` actually reaches the
+  draw-live path (and the atlas).
 - The OpenGL backend (`pgbackendgl`) saves and restores every piece of GL state
   it changes (program, vertex array, buffers, active texture and binding, blend
   function and the blend, cull, depth-test, and scissor-test enables, unpack
