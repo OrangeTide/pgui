@@ -223,6 +223,22 @@ begin
   end;
 end;
 
+{ Map a letter or digit codepoint to its HID usage id, for delivering a
+  command/control shortcut (Cmd+C and the like) as a key press. Upper and lower
+  case map to the same letter. Returns 0 for anything else. The widget layer
+  reads these as UIKeyA..UIKeyZ and UIKey0..UIKey9 (see pgui). }
+function MapMacLetter(cp: LongInt): LongInt;
+begin
+  case cp of
+    Ord('a')..Ord('z'): MapMacLetter := 4 + (cp - Ord('a'));    { HID 'a' = 4 }
+    Ord('A')..Ord('Z'): MapMacLetter := 4 + (cp - Ord('A'));
+    Ord('1')..Ord('9'): MapMacLetter := 30 + (cp - Ord('1'));   { HID '1' = 30 }
+    Ord('0'):           MapMacLetter := 39;                      { HID '0' = 39 }
+  else
+    MapMacLetter := 0;
+  end;
+end;
+
 { The first Unicode codepoint of a UTF-8 string, or 0 if empty. Cocoa reports a
   function key's "characters" as a private-use code ($F700..$F8FF), and DEL is
   $7F; decoding the first codepoint lets the text gate drop those. }
@@ -369,9 +385,21 @@ begin
     EnqEvent(ev);
     exit;
   end;
-  { any other key is text, unless a command/control shortcut is held (which the
-    menu bar and later milestones handle, not the text path). }
-  if (flags and (NSControlKeyMask or NSCommandKeyMask)) <> 0 then exit;
+  { a command or control shortcut: deliver the letter or digit as a key press so
+    the widget layer can act on it (copy, paste, undo). charactersIgnoringModifiers
+    gives the logical key without the shortcut mapping, so Cmd+C reads as 'c'. It
+    is not text. }
+  if (flags and (NSControlKeyMask or NSCommandKeyMask)) <> 0 then begin
+    if e.charactersIgnoringModifiers <> nil then begin
+      mapped := MapMacLetter(MacFirstCP(String(e.charactersIgnoringModifiers.UTF8String)));
+      if mapped <> 0 then begin
+        ev.Kind := peKeyDown;
+        ev.Key := mapped;
+        EnqEvent(ev);
+      end;
+    end;
+    exit;
+  end;
   if e.characters <> nil then begin
     s := String(e.characters.UTF8String);
     cp := MacFirstCP(s);

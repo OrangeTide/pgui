@@ -150,6 +150,21 @@ begin
   end;
 end;
 
+{ Map a letter or digit virtual-key code to its HID usage id, for delivering a
+  control shortcut (Ctrl+C and the like) as a key press. The letter and digit VK
+  codes are the ASCII values. Returns 0 for anything else. The widget layer reads
+  these as UIKeyA..UIKeyZ and UIKey0..UIKey9 (see pgui). }
+function MapWin32Letter(vk: WPARAM): LongInt;
+begin
+  case vk of
+    Ord('A')..Ord('Z'): MapWin32Letter := 4 + LongInt(vk - Ord('A'));  { HID 'a' = 4 }
+    Ord('1')..Ord('9'): MapWin32Letter := 30 + LongInt(vk - Ord('1')); { HID '1' = 30 }
+    Ord('0'):           MapWin32Letter := 39;                          { HID '0' = 39 }
+  else
+    MapWin32Letter := 0;
+  end;
+end;
+
 { Map a chrome hit-test result to the Win32 non-client hit code, so WM_NCHITTEST
   tells Windows a drag area is the caption and an edge is a resize border; Windows
   then runs its own move or resize loop. phNormal and anything else stay HTCLIENT,
@@ -511,6 +526,23 @@ begin
           ev.Ctrl := (GetKeyState(VK_CONTROL) and $8000) <> 0;
           EnqEvent(ev);
           handled := True;
+        end else if (msg = WM_KEYDOWN)
+                    and ((GetKeyState(VK_CONTROL) and $8000) <> 0) then begin
+          { a control shortcut: deliver the letter or digit as a key press so the
+            widget layer can act on it (copy, paste, undo). The matching WM_CHAR
+            is a control code and is dropped below, so this is not also text. }
+          mapped := MapWin32Letter(wp);
+          if mapped <> 0 then begin
+            FillChar(ev, SizeOf(ev), 0);
+            ev.Text := '';
+            ev.Kind := peKeyDown;
+            ev.Window := id;
+            ev.Key := mapped;
+            ev.Shift := (GetKeyState(VK_SHIFT) and $8000) <> 0;
+            ev.Ctrl := True;
+            EnqEvent(ev);
+            handled := True;
+          end;
         end;
         { non-navigation keys are left for TranslateMessage to turn into WM_CHAR. }
       end;

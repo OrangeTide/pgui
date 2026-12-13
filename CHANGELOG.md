@@ -36,11 +36,13 @@ All notable changes to PGUI are recorded here. The format follows
   the Shift modifier from a host key event, so every Ctrl editing shortcut and
   Ctrl-arrow word move was dead when input ran through the shell, even on a
   backend that reported Ctrl held.
-- The X11 backend delivers Ctrl shortcuts to the widgets. `MapX11Key` mapped only
-  the navigation keys, so a letter or digit press dropped out entirely once Ctrl
-  was held, and copy, paste, select-all, and undo never reached a text widget. A
-  press with Ctrl held is now delivered as a key press carrying the letter's or
-  digit's HID id, while a plain press stays text, so typing is unchanged.
+- The native backends deliver the Ctrl editing shortcuts to the widgets, not only
+  the SDL backend. The X11, Win32, and Cocoa key handlers mapped only the
+  navigation keys, so a letter or digit press dropped out entirely once the
+  shortcut modifier was held, and copy, paste, select-all, and undo never reached
+  a text widget. A press with Ctrl held (or Command on macOS) is now delivered as
+  a key press carrying the letter's or digit's HID id, while a plain press stays
+  text, so typing is unchanged.
 - An embedded window no longer paints past its own rect. The offset sub-canvas
   (`pgsubcanvas`) never clipped, and nothing else did, so on the shared surface a
   window could draw over a neighbour, the icon strip, or the window above.
