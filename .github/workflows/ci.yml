@@ -99,6 +99,10 @@ jobs:
   # builds the FreeType glue and a static FreeType, SDL3.dll is fetched by the
   # Makefile, and Xvfb backs the software-rendered GUI tests. finder and filedlg
   # are out (Unix-shaped filesystem model).
+  #
+  # The static FreeType (built from an upstream tarball) and SDL3.dll are cached,
+  # keyed on their pinned versions, so a normal run reuses them and never hits the
+  # network. A version bump in the Makefile changes the key and rebuilds once.
   wine:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -118,6 +122,18 @@ jobs:
             gcc-mingw-w64-x86-64 \
             wine64 xvfb \
             build-essential xz-utils unzip curl
+
+      - name: Resolve the Windows cross-dep versions for the cache key
+        id: wincross
+        run: echo "key=$(make -s wincross-versions)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Win64 FreeType and SDL3.dll
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/win/ft
+            build/win/SDL3.dll
+          key: wincross-${{ runner.os }}-${{ steps.wincross.outputs.key }}
 
       - name: Cross-build and test under Wine
         run: |

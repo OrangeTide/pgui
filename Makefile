@@ -106,11 +106,17 @@ NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
 FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
 
 .PHONY: all check lite smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas drawlist input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook shaders-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas drawlist input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook shaders-cook hooks version show-version wincross-versions release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
 	@echo $(VERSION)
+
+# Print the pinned Windows cross-build dependency versions, the single source
+# the CI cache key is built from (the wine job), so a version bump here, and
+# only a bump, invalidates the cache and triggers a fresh download and build.
+wincross-versions:
+	@echo ft$(FT_WIN_VER)-sdl$(SDL3_WIN_VER)
 
 # The version constant, generated from VERSION into an include the pgversion unit
 # pulls in. The cmp guard keeps the mtime stable when the value has not changed,
@@ -607,16 +613,24 @@ $(WINBUILDDIR):
 	mkdir -p $(WINBUILDDIR)
 
 # SDL3.dll for Win64, from the SDL release, needed to run the SDL tests under Wine.
+# Retries ride out a transient network blip; CI caches the result (the wine job).
 $(WINBUILDDIR)/SDL3.dll: | $(WINBUILDDIR)
-	curl -fsSL -o $(WINBUILDDIR)/sdl3.zip \
+	curl -fsSL --retry 3 --retry-delay 2 -o $(WINBUILDDIR)/sdl3.zip \
 	  "https://github.com/libsdl-org/SDL/releases/download/release-$(SDL3_WIN_VER)/SDL3-$(SDL3_WIN_VER)-win32-x64.zip"
 	cd $(WINBUILDDIR) && unzip -o sdl3.zip SDL3.dll && rm -f sdl3.zip
 
 # FreeType built static for Win64 with mingw, minimal (no zlib, png, or harfbuzz),
 # so the font glue links the same {$LINKLIB freetype} as the native build.
+# Savannah is upstream but flaky, so retry and then fall back to the SourceForge
+# mirror; a transient outage no longer fails the build. CI caches the built lib
+# (see the wine job), so this download and compile run only on a version bump.
 $(WINFTDIR)/lib/libfreetype.a: | $(WINBUILDDIR)
-	curl -fsSL -o $(WINBUILDDIR)/ft.tar.xz \
-	  "https://download.savannah.gnu.org/releases/freetype/freetype-$(FT_WIN_VER).tar.xz"
+	curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors \
+	  -o $(WINBUILDDIR)/ft.tar.xz \
+	  "https://download.savannah.gnu.org/releases/freetype/freetype-$(FT_WIN_VER).tar.xz" \
+	|| curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors \
+	  -o $(WINBUILDDIR)/ft.tar.xz \
+	  "https://downloads.sourceforge.net/project/freetype/freetype2/$(FT_WIN_VER)/freetype-$(FT_WIN_VER).tar.xz"
 	rm -rf $(WINBUILDDIR)/ft-src && mkdir -p $(WINBUILDDIR)/ft-src
 	tar xf $(WINBUILDDIR)/ft.tar.xz -C $(WINBUILDDIR)/ft-src --strip-components=1
 	cd $(WINBUILDDIR)/ft-src && ./configure --host=x86_64-w64-mingw32 \
