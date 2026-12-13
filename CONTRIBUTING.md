@@ -73,14 +73,14 @@ one that couples the widgets to SDL or to a particular look.
 
 ## Releasing
 
-The version lives in one place, `version.mk`. The build refines it with the git
-tag: a tagged clean tree reports the bare number, any other tree gets a
+The version lives in one place, the `VERSION` file. The build refines it with
+the git tag: a tagged clean tree reports the bare number, any other tree gets a
 `-dev-g<sha>` suffix. A program reads its version through `PGUIVersion` in the
 `pgversion` unit, and `make show-version` prints the resolved string.
 
 To cut a release:
 
-1. Bump `PGUI_VERSION` in `version.mk`.
+1. Bump the number in the `VERSION` file.
 2. Update the version in `docs/pgui.3` (the `.TH` line) and `README.md`, and move
    the CHANGELOG entries from Unreleased under the new version with the date.
 3. Commit, then tag that commit `v<version>`.

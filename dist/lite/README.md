@@ -42,6 +42,8 @@ own build and point your compiler at this one directory.
   hosts PGUI windows in a buffer over a scene, with no SDL. `enginegl.pas` hosts
   them over a live OpenGL scene (a spinning triangle) drawn through the game's
   own GL. `enginevk.pas` renders them headless through Vulkan to a PPM.
+- `VERSION`, a one-line file naming the PGUI release this bundle was cut from,
+  for a consumer that reads the version without running the build.
 
 It leaves out the SDL 2D renderer canvas and the multi-window SDL host, the
 OS-native X11, Win32, and Cocoa backends, FreeType, the Finder and file-dialog

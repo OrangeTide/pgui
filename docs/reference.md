@@ -515,8 +515,8 @@ on any backend that can blend, so icons stay crisp and smooth at any size.
 ## pgversion
 
 - `PGUIVersion: String` - the version the program built against, for example
-  `0.1.0` on a tagged build or `0.1.0-dev-g<sha>` otherwise. Generated from
-  `version.mk` and the git tag at build time.
+  `0.2.0` on a tagged build or `0.2.0-dev-g<sha>` otherwise. Generated from
+  the `VERSION` file and the git tag at build time.
 
 ## pgfs
 

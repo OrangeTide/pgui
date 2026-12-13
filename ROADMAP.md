@@ -79,7 +79,7 @@ detail is in the git log and the changelog.
 - **Arc 9 - Embedded backend and the meta window manager.** `pghostembed`: PGUI
   composites its windows inside one host surface with its own in-surface window
   manager.
-- **Arc 10 - Versioning cleanup.** One authoritative version in `version.mk`,
+- **Arc 10 - Versioning cleanup.** One authoritative version in the `VERSION` file,
   surfaced through `pgversion` and the build.
 - **Arc 11 - Windows port.** PGUI cross-compiles to Win64 and the suite runs under
   Wine, so it needs no Windows host.

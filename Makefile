@@ -10,13 +10,22 @@ SRCDIR   := src
 CSRCDIR  := csrc
 BUILDDIR := build
 
-# The version. version.mk holds the authoritative number; the git tag refines it.
-# A tagged clean tree reports the bare number; any other tree gets a -dev suffix
-# naming the commit; a tree with no git falls back to the bare number.
-include version.mk
+# The version. The tracked VERSION file holds the authoritative number; the git
+# tag refines it. A tagged clean tree reports the bare number; any other tree
+# gets a -dev suffix naming the commit; a tree with no git falls back to the bare
+# number. VERSION is a plain one-line file so a consumer without make can read
+# it, and it ships in the lite bundle.
+PGUI_VERSION := $(shell cat VERSION)
 GIT_DESC := $(shell git describe --tags --dirty --match 'v$(PGUI_VERSION)' 2>/dev/null)
 ifeq ($(GIT_DESC),)
-GIT_SUFFIX := $(shell git describe --always --dirty 2>/dev/null | sed 's/^/-dev-g/')
+# No v$(PGUI_VERSION) tag yet (an untagged tree, or the number bumped ahead of
+# the last tag). Mark the build with the short commit, plus -dirty for a
+# modified tree. A tree with no git at all leaves GIT_REV empty and the suffix
+# falls away, so VERSION is the bare number. Do not fall back to a plain
+# describe here: it would find an older tag and report that instead.
+GIT_REV   := $(shell git rev-parse --short HEAD 2>/dev/null)
+GIT_DIRTY := $(shell git diff-index --quiet HEAD -- 2>/dev/null || echo -dirty)
+GIT_SUFFIX := $(if $(GIT_REV),-dev-g$(GIT_REV)$(GIT_DIRTY))
 else
 GIT_SUFFIX := $(patsubst v$(PGUI_VERSION)%,%,$(GIT_DESC))
 endif
@@ -116,11 +125,11 @@ FORCE:
 version: $(SRCDIR)/pgversion.inc | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/version.pas
 
-# Guard a release: version.mk, the git tag, docs, and the tree must agree.
+# Guard a release: the VERSION file, the git tag, docs, and the tree must agree.
 release-check:
 	@v=$(PGUI_VERSION); \
 	if ! git rev-parse --verify --quiet "refs/tags/v$$v" >/dev/null; then \
-	    echo "release-check: no tag v$$v (version.mk says $$v)" >&2; exit 1; \
+	    echo "release-check: no tag v$$v (VERSION says $$v)" >&2; exit 1; \
 	fi; \
 	if [ "$$(git rev-parse "v$$v^{commit}")" != "$$(git rev-parse HEAD)" ]; then \
 	    echo "release-check: tag v$$v is not at HEAD" >&2; exit 1; \
@@ -249,6 +258,7 @@ lite: $(FALLBACK_HDR)
 	@cp $(FALLBACK_HDR) $(LITE_STAGE)/
 	@cp assets/icons/*.xvh $(LITE_STAGE)/
 	@cp examples/enginedemo.pas examples/enginegl.pas examples/enginevk.pas $(LITE_STAGE)/
+	@cp VERSION $(LITE_STAGE)/
 	@cp dist/lite/README.md dist/lite/build.sh $(LITE_STAGE)/
 	@chmod +x $(LITE_STAGE)/build.sh
 	@echo "verifying the lite bundle builds on its own (no src/ in reach)..."

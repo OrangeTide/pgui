@@ -14,7 +14,7 @@ var
 begin
   WriteLn('PGUIVersion = ', PGUIVersion);
   { The base version (PGUI_VERSION) is passed by the Makefile. A match proves the
-    constant is present, non-empty, and built from version.mk. }
+    constant is present, non-empty, and built from the VERSION file. }
   if ParamCount >= 1 then begin
     base := ParamStr(1);
     if Copy(PGUIVersion, 1, Length(base)) <> base then begin

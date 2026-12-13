@@ -347,8 +347,8 @@ a real OS window and takes its input, then draws the software canvas to the scre
 with no SDL, and each carries borderless System 7 chrome with native move and
 resize, plus clipboard support. The API may still shift.
 
-The current version is 0.1.0 (unreleased; `version.mk` holds the number, and a
-build reports it through `PGUIVersion` in the `pgversion` unit). The
+The current version is 0.2.0 (unreleased; the `VERSION` file holds the number,
+and a build reports it through `PGUIVersion` in the `pgversion` unit). The
 [changelog](CHANGELOG.md) records what has landed.
 
 ## License

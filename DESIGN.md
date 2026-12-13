@@ -971,7 +971,7 @@ stb_truetype glue (`pgfont_stb.o`) through `example-embedded` and uses
 needs only a caller-supplied canvas, though the example happens to use SDL3 to
 provide one.
 
-The version is a tracked `version.mk` as the single source of truth, which the
+The version is a tracked `VERSION` file as the single source of truth, which the
 git tag only refines: a tagged clean tree reports the bare number, any other tree
 gets a `-dev-g<sha>` suffix, and a tree with no git falls back to the number. The
 build generates it into `src/pgversion.inc`, which the `pgversion` unit exposes as

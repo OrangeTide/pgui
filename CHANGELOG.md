@@ -3,31 +3,12 @@
 All notable changes to PGUI are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-Nothing is released yet, so every change sits under Unreleased. When a version is
-tagged, these entries move under it with the date.
-
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-13
 
 ### Added
 
-- The widget core: `TWidget` with ownership, parent-relative bounds, hit testing,
-  a two-phase layout (`Measure` and `Arrange`), and mouse and key dispatch.
-- The layout box `TBox`: a row or column with padding, a gap, packing, alignment,
-  a per-child grow weight, and `AlignFill` to fill both axes.
-- Containers: `TPanel`, `TGroupBox`, `TScrollView`, `TTabView`, and `TSplit`.
-- Scrolling: `TScrollBar` and the shared `TScrollArea` behind the lists, tree,
-  table, icon view, and text widgets.
-- Text input over a text-edit engine (`pgtextedit`): `TTextField`, `TInputLine`,
-  the wrapping `TTextArea`, caret and selection, undo and redo, and clipboard
-  cut, copy, and paste. Host-seam text input and clipboard in `pgclip`.
-- Form controls: `TButton`, `TLabel`, `TCheckBox`, `TRadioGroup`, `TSpinner`,
-  `TSlider`, and `TCombo`.
-- Selection views: `TList`, sortable `TTable` with stable row ids, and the
-  `TTree` outline with twisties.
-- Dialogs: the modal stack in `TWindow`, `TModal`, `TDialog`, `TNotice`, and the
-  floating `TPopupMenu`.
-- Icon views: a glyph (`TIconGlyph`), the built-in glyph set (`pgicons`),
-  `TIconCell`, and the `TIconView` grid with rubber-band select and inline rename.
 - An engine-agnostic embedding path, so a game can drive PGUI from its own
   renderer with no SDL. `pgfontcanvas.TFontCanvas` factors the text layer (glyph
   rasterizing, the cache, layout) out of the canvas, so a backend implements only
@@ -63,35 +44,54 @@ tagged, these entries move under it with the date.
   gained the GL context calls; the headless `enginevk` example drives the Vulkan
   backend with no SDL. Verified rendering identical on Mesa lavapipe and an NVIDIA
   driver.
+- The embedded backend: PGUI windows hosted inside one surface a game owns. The
+  `pgwm` window manager stacks, raises, moves, and resizes them; `pghostembed` is
+  the host over a caller-supplied canvas, drawing each window through a
+  `pgsubcanvas` offset-and-clip canvas; `pgfontembed` is the stb_truetype text
+  backend, so a game links no FreeType. The `examples/embedded.pas` demo hosts
+  three PGUI windows in one SDL window.
+- Window-manager friendliness for the embedded backend: per-window states
+  (maximize, iconify) with toggles, a focus tracked apart from the
+  z-top, keyboard window cycling with Ctrl+Tab, and snap-to-edge tiling on a drag
+  (halves, quadrants, and a top-edge maximize). The title bar gains an iconify
+  box both themes draw; the embedded host composites the focus ring, an
+  icon strip for iconified windows, and a snap preview through
+  `TEmbeddedHost.DrawDecorations`. The `examples/embedded.pas` demo is now a small
+  window-manager playground. Also widened the keyboard focus ring on the checkbox
+  and radio group, which clipped their box and label.
 - Native vector icons (`pgvec`): a monochrome stroke-vector format (`.xvh`) cooked
   from CC0 SVGs by the host tool `svg2xvh` and compiled in, rendered through a new
   canvas `FillPoly` primitive so icons stay crisp at any size. The built-in desktop
   icons (the Finder, the icon view, the file dialog) are drawn from this CC0 set,
   retiring the ASCII-art bitmap glyphs.
-- The filesystem model (`pgfs`) with a provider seam, and the `TFinderWindow` and
-  `TFileDialog` composites built on it.
-- The code editor: `TEditor` with a row API and style runs, a pluggable
-  highlighter (`pgsyntax`) with a Pascal highlighter, and the `TFindBar` live
-  search.
-- Item widgets: `TItemSlot`, `TItemGrid`, and `TActionBar`.
-- The menu model (`pgmenu`) and the `TApp` shell with one event loop and a
-  frame-mode or top-mode menu bar, resolved from config with `PgMenuMode`, where
-  `auto` follows the platform (top on macOS and a global-menu Linux desktop).
-- The native backend: the window-host seam (`pghost`), the SDL3 host
-  (`pghostsdl`), the FreeType text backend (`pgfontnative`), and default-font
-  discovery (`pgfontfind`), so a host needs no hardcoded font path.
-- The System 7 theme (`TSystem7Theme`) behind the `TTheme` seam, and the config
-  reader (`pgconfig`).
-- Build and install: a Makefile that builds the toolkit, tests, and examples,
-  `make check` to run the suite headless, `make install` to a PREFIX with a
-  `pgui-flags` helper for consumers, and the installable `pgui(3)` man page.
-- Documentation: the README, a tutorial, an API reference, the man page, a docs
-  index, and three graded example programs (`counter`, `form`, `browser`). The
-  README now records the three OS-native backends (X11, Win32, and Cocoa) as built
-  beside SDL3, in its intro, features, architecture, and status sections, and the
-  lite embedding bundle (`make lite`) in its embedding and consuming sections.
-- Project infrastructure: a CI workflow running `make check`, `CONTRIBUTING.md`,
-  and a tracked `commit-msg` hook installed with `make hooks`.
+- An abstract browse model (`pgbrowse`), so the Finder window drives any data, not
+  only files: a `TBrowseModel` of named items (container or leaf, with an icon) and
+  navigation. The filesystem is one model, through the `TFsBrowser` adapter.
+  `TFinderWindow` binds a `TBrowseModel`; the `TFsModel` constructor still works. The
+  `examples/inventory.pas` demo shows the Finder over a game inventory.
+- Generic columns for a details view: `TBrowseModel` carries `ColumnCount`,
+  `ColumnTitle`, `ColumnWidth`, `ColumnRightAlign`, and `ItemCell`, defaulting to a
+  single Name column. `TFsBrowser` supplies the file columns (Name, Size, Kind), and
+  the file dialog reads a model's columns instead of hardcoding them.
+  `pgfinder.TBrowseTable` is a details (table) view of any browse model, so a
+  non-file model shows its own fields; `examples/inventory.pas` adds a details
+  window over the inventory (Name, Type, Qty).
+- Windows filesystem support, so the Finder and file dialog work on Windows: `pgfs`
+  gained a computer root that lists the drive letters, a `ChildPath` that joins with
+  the native separator and turns a drive `C:` into the root `C:\`, an `Up` from a
+  drive root to the drives view, and `USERPROFILE` as the home place. The Finder and
+  file dialog are back in the Windows (Wine) render set.
+- Horizontal scrolling in the editor: `TScrollArea` grew an opt-in horizontal bar
+  with a bottom gutter, and `TEditor` turns it on so a long line pans into view as
+  the caret reaches the right edge (`ScrollX`, `ScrollToX`, Shift-wheel to pan).
+- A second theme, `TWinXpTheme`, the Windows XP (Luna) look: a blue gradient title
+  bar with a right-side red close button, beige controls, gradient button faces,
+  and sunken wells. `PgMakeTheme(name)` selects a theme from the `theme` config
+  key (`system7` or `winxp`). The gradients compose from rows of `FillRect`, so the
+  canvas seam is unchanged.
+- An auto menu-mode: `PgMenuMode` resolves the `TApp` menu-bar placement from the
+  `menu` config key, where `auto` follows the platform (top on macOS and a
+  global-menu Linux desktop, frame otherwise).
 - A Windows port: FPC cross-compiles to Win64 and the suite runs under Wine
   (`make wine-check`), with the SDL3 binding, Windows font discovery, and the
   System 7 chrome and widgets rendering through SDL3 and a Win64 FreeType.
@@ -157,46 +157,6 @@ tagged, these entries move under it with the date.
   it by linking `pghostcocoa` in place of `pghostsdl`. The `cocoaapp` test runs the
   whole shell (`TApp`, widgets, the system menu bar, the clipboard) over it. HiDPI
   is deferred: the backend runs at 1x logical size for now. See `DESIGN.md`.
-- Windows filesystem support, so the Finder and file dialog work on Windows: `pgfs`
-  gained a computer root that lists the drive letters, a `ChildPath` that joins with
-  the native separator and turns a drive `C:` into the root `C:\`, an `Up` from a
-  drive root to the drives view, and `USERPROFILE` as the home place. The Finder and
-  file dialog are back in the Windows (Wine) render set.
-- Horizontal scrolling in the editor: `TScrollArea` grew an opt-in horizontal bar
-  with a bottom gutter, and `TEditor` turns it on so a long line pans into view as
-  the caret reaches the right edge (`ScrollX`, `ScrollToX`, Shift-wheel to pan).
-- An abstract browse model (`pgbrowse`), so the Finder window drives any data, not
-  only files: a `TBrowseModel` of named items (container or leaf, with an icon) and
-  navigation. The filesystem is one model, through the `TFsBrowser` adapter.
-  `TFinderWindow` binds a `TBrowseModel`; the `TFsModel` constructor still works. The
-  `examples/inventory.pas` demo shows the Finder over a game inventory.
-- Generic columns for a details view: `TBrowseModel` carries `ColumnCount`,
-  `ColumnTitle`, `ColumnWidth`, `ColumnRightAlign`, and `ItemCell`, defaulting to a
-  single Name column. `TFsBrowser` supplies the file columns (Name, Size, Kind), and
-  the file dialog reads a model's columns instead of hardcoding them.
-  `pgfinder.TBrowseTable` is a details (table) view of any browse model, so a
-  non-file model shows its own fields; `examples/inventory.pas` adds a details
-  window over the inventory (Name, Type, Qty).
-- A second theme, `TWinXpTheme`, the Windows XP (Luna) look: a blue gradient title
-  bar with a right-side red close button, beige controls, gradient button faces,
-  and sunken wells. `PgMakeTheme(name)` selects a theme from the `theme` config
-  key (`system7` or `winxp`). The gradients compose from rows of `FillRect`, so the
-  canvas seam is unchanged.
-- The embedded backend: PGUI windows hosted inside one surface a game owns. The
-  `pgwm` window manager stacks, raises, moves, and resizes them; `pghostembed` is
-  the host over a caller-supplied canvas, drawing each window through a
-  `pgsubcanvas` offset-and-clip canvas; `pgfontembed` is the stb_truetype text
-  backend, so a game links no FreeType. The `examples/embedded.pas` demo hosts
-  three PGUI windows in one SDL window.
-- Window-manager friendliness for the embedded backend: per-window states
-  (maximize, iconify) with toggles, a focus tracked apart from the
-  z-top, keyboard window cycling with Ctrl+Tab, and snap-to-edge tiling on a drag
-  (halves, quadrants, and a top-edge maximize). The title bar gains an iconify
-  box both themes draw; the embedded host composites the focus ring, an
-  icon strip for iconified windows, and a snap preview through
-  `TEmbeddedHost.DrawDecorations`. The `examples/embedded.pas` demo is now a small
-  window-manager playground. Also widened the keyboard focus ring on the checkbox
-  and radio group, which clipped their box and label.
 - An embedded fallback font, so a program renders text even with no system font
   and no asset file anywhere (a bare machine, a single-file deploy). DejaVu Sans is
   subset to the UI glyph set (ASCII, Latin-1, common punctuation; about 34 KB) and
@@ -205,19 +165,18 @@ tagged, these entries move under it with the date.
   `PgFallbackFace` opens it directly. A new host tool `bin2c` bakes the header and
   `make font-cook` recooks it; the `fallbackfont` test renders from it with no file
   on disk.
-
 - A lite source amalgamation for embedding PGUI in a game, built by `make lite`.
-  It cuts a flat, drop-in directory with only the source the two engine examples
-  need (the transitive `uses` closure of both: 24 units, the two C glue files,
-  their headers, and the baked `.xvh` and fallback-font headers), both worked
+  It cuts a flat, drop-in directory with only the source the engine examples
+  need (their transitive `uses` closure, the C glue files, their headers, the
+  baked `.xvh` and fallback-font headers, and a `VERSION` file), the worked
   examples, and a `build.sh` build note, so a game vendors it with no PGUI
-  Makefile. Neither example uses SDL's 2D renderer: `enginedemo` draws the GUI
-  into a buffer with no SDL at all, and `enginegl` draws it through the game's own
-  OpenGL, with SDL opening only the window and the GL context. The target verifies
-  the bundle compiles on its own, with no `src` in reach, then packages it as
-  `pgui-lite-<version>.tar.gz`. It leaves out the SDL renderer canvas and the
-  multi-window host, the native backends, FreeType, the composites, and the
-  Windows cross-build.
+  Makefile. No example uses SDL's 2D renderer: `enginedemo` draws the GUI into a
+  buffer with no SDL at all, `enginegl` draws it through the game's own OpenGL
+  with SDL opening only the window and the GL context, and `enginevk` renders it
+  headless through Vulkan. The target verifies the bundle compiles on its own,
+  with no `src` in reach, then packages it as `pgui-lite-<version>.tar.gz`. It
+  leaves out the SDL renderer canvas and the multi-window host, the native
+  backends, FreeType, the composites, and the Windows cross-build.
 
 ### Fixed
 
@@ -231,3 +190,53 @@ tagged, these entries move under it with the date.
   SDL3 host did not check face validity before). The tests no longer hardcode a
   relative `assets/fonts/DejaVuSans.ttf`; each takes the font through the
   font-finding host constructor, as the examples do.
+
+### Changed
+
+- The version now lives in a plain one-line `VERSION` file instead of the
+  makefile fragment `version.mk`, so a consumer can read the release without
+  running the build, and the lite bundle ships it.
+
+## [0.1.0] - 2026-12-09
+
+### Added
+
+- The widget core: `TWidget` with ownership, parent-relative bounds, hit testing,
+  a two-phase layout (`Measure` and `Arrange`), and mouse and key dispatch.
+- The layout box `TBox`: a row or column with padding, a gap, packing, alignment,
+  a per-child grow weight, and `AlignFill` to fill both axes.
+- Containers: `TPanel`, `TGroupBox`, `TScrollView`, `TTabView`, and `TSplit`.
+- Scrolling: `TScrollBar` and the shared `TScrollArea` behind the lists, tree,
+  table, icon view, and text widgets.
+- Text input over a text-edit engine (`pgtextedit`): `TTextField`, `TInputLine`,
+  the wrapping `TTextArea`, caret and selection, undo and redo, and clipboard
+  cut, copy, and paste. Host-seam text input and clipboard in `pgclip`.
+- Form controls: `TButton`, `TLabel`, `TCheckBox`, `TRadioGroup`, `TSpinner`,
+  `TSlider`, and `TCombo`.
+- Selection views: `TList`, sortable `TTable` with stable row ids, and the
+  `TTree` outline with twisties.
+- Dialogs: the modal stack in `TWindow`, `TModal`, `TDialog`, `TNotice`, and the
+  floating `TPopupMenu`.
+- Icon views: a two-plane glyph (`TIconGlyph`), the built-in glyph set
+  (`pgicons`), `TIconCell`, and the `TIconView` grid with rubber-band select and
+  inline rename.
+- The filesystem model (`pgfs`) with a provider seam, and the `TFinderWindow` and
+  `TFileDialog` composites built on it.
+- The code editor: `TEditor` with a row API and style runs, a pluggable
+  highlighter (`pgsyntax`) with a Pascal highlighter, and the `TFindBar` live
+  search.
+- Item widgets: `TItemSlot`, `TItemGrid`, and `TActionBar`.
+- The menu model (`pgmenu`) and the `TApp` shell with one event loop and a
+  frame-mode or top-mode menu bar.
+- The native backend: the window-host seam (`pghost`), the SDL3 host
+  (`pghostsdl`), the FreeType text backend (`pgfontnative`), and default-font
+  discovery (`pgfontfind`), so a host needs no hardcoded font path.
+- The System 7 theme (`TSystem7Theme`) behind the `TTheme` seam, and the config
+  reader (`pgconfig`).
+- Build and install: a Makefile that builds the toolkit, tests, and examples,
+  `make check` to run the suite headless, `make install` to a PREFIX with a
+  `pgui-flags` helper for consumers, and the installable `pgui(3)` man page.
+- Documentation: the README, a tutorial, an API reference, the man page, a docs
+  index, and three graded example programs (`counter`, `form`, `browser`).
+- Project infrastructure: a CI workflow running `make check`, `CONTRIBUTING.md`,
+  and a tracked `commit-msg` hook installed with `make hooks`.
