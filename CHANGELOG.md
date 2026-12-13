@@ -7,6 +7,13 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Changed
 
+- The widget core was split out of the single `pgui` unit into eight topical
+  units: `pgwidget` (the base widget and the shared event, callback, enum, and
+  constant types), `pgcontrols`, `pgtextentry`, `pgscroll`, `pgtextview`,
+  `pgdataview`, `pgwindow`, and `pgcontainer`. `pgui` is now a thin umbrella that
+  re-exports every public name, so a program that uses `pgui` is unchanged. The
+  one true reference cycle (the window, the modal, and the popup menu) stays
+  inside `pgwindow`. The 5,900-line file had grown hard to navigate and review.
 - The retained draw-list atlas (`pgdrawlist`) is now a stack of fixed-height
   pages with least-recently-used eviction, so a run heavy in distinct glyphs
   (CJK or dynamic text) keeps the atlas bounded instead of growing VRAM without
@@ -18,6 +25,18 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Fixed
 
+- A window no longer keeps a dangling pointer to a freed widget. The window and
+  a modal held raw keyboard-focus and mouse-capture pointers, and nothing cleared
+  them when a widget was freed, so a callback that rebuilt its own subtree left
+  the next mouse or key event to dereference freed memory. `TWidget.Destroy` now
+  asks the root window or modal to drop any focus or capture reference to the
+  widget going away, and each widget runs this so a whole subtree is covered. A
+  new headless test, `make destroy`, drives the case.
+- The Ctrl modifier reaches the widgets through the app shell. `TApp` copied only
+  the Shift modifier from a host key event, so every Ctrl editing shortcut and
+  Ctrl-arrow word move was dead when input ran through the shell, even on a
+  backend that reported Ctrl held. The native X11 backend still maps no letter
+  keys, so the letter shortcuts there need a separate fix.
 - An embedded window no longer paints past its own rect. The offset sub-canvas
   (`pgsubcanvas`) never clipped, and nothing else did, so on the shared surface a
   window could draw over a neighbour, the icon strip, or the window above.
