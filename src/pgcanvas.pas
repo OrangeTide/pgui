@@ -48,6 +48,15 @@ type
       a widget clips inside its parent's clip without knowing it. }
     procedure SetClip(const r: TRect); virtual;
     procedure ClearClip; virtual;
+    {** Per-frame lifecycle, for a driver that needs GPU state set once a frame
+      (projection, blend, viewport) or that builds GPU resources lazily. The
+      embedded shell calls BeginFrame before it paints the GUI and EndFrame
+      after, with surfW by surfH the surface size. Both default to nothing, so a
+      software backend ignores them; a GPU backend configures its frame in
+      BeginFrame and may flush batched draws in EndFrame. A concrete driver that
+      overrides neither is unaffected. }
+    procedure BeginFrame(surfW, surfH: LongInt); virtual;
+    procedure EndFrame; virtual;
     procedure FillRect(const r: TRect; c: TColor); virtual; abstract;
     procedure FrameRect(const r: TRect; c: TColor); virtual; abstract;
     procedure HLine(x1, x2, y: LongInt; c: TColor); virtual; abstract;
@@ -169,6 +178,16 @@ begin
     DoApplyClip(FClipStack[High(FClipStack)])
   else
     DoDisableClip;
+end;
+
+procedure TCanvas.BeginFrame(surfW, surfH: LongInt);
+begin
+  { no frame state by default }
+end;
+
+procedure TCanvas.EndFrame;
+begin
+  { no frame state by default }
 end;
 
 procedure TCanvas.FillPoly(const pts: array of TPoint; c: TColor);

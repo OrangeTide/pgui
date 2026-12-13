@@ -37,6 +37,7 @@ type
     FHost:    TEmbeddedHost;
     FApp:     TApp;
     FSurfW, FSurfH: LongInt;
+    procedure PaintBody;
   public
     {** build the host and app over surface, a canvas on the game's surface of
       the given size. The facade frees the host and app it makes, but not the
@@ -93,16 +94,27 @@ begin
   FApp.Pump;
 end;
 
+procedure TEmbeddedUI.PaintBody;
+begin
+  FApp.PaintAll;
+  FHost.DrawDecorations(FTheme);
+end;
+
 procedure TEmbeddedUI.Paint(backdrop: TColor);
 begin
+  { the frame hooks bracket every surface draw, the backdrop clear included, so
+    a GPU driver has its projection and blend set before the first FillRect. }
+  FSurface.BeginFrame(FSurfW, FSurfH);
   FSurface.FillRect(Rect(0, 0, FSurfW, FSurfH), backdrop);
-  PaintOver;
+  PaintBody;
+  FSurface.EndFrame;
 end;
 
 procedure TEmbeddedUI.PaintOver;
 begin
-  FApp.PaintAll;
-  FHost.DrawDecorations(FTheme);
+  FSurface.BeginFrame(FSurfW, FSurfH);
+  PaintBody;
+  FSurface.EndFrame;
 end;
 
 function TEmbeddedUI.Alive: Boolean;
