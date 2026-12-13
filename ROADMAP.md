@@ -5,10 +5,22 @@ seams into a full toolkit built around two headline components: a simple editabl
 rich-text area, and a Finder-style file-manager window in the System 7 style.
 Everything else builds those two from small reusable widgets.
 
-**Status.** The planned work is built. All 26 arcs shipped and the tree is green.
-This file now tracks what is left and the ideas not yet scheduled. The full
-development history, arc by arc, is in the git log and [CHANGELOG.md](CHANGELOG.md);
-the architecture and the decisions behind it are in [DESIGN.md](DESIGN.md).
+**Status.** The planned work is built. All 26 arcs shipped, the tree is green,
+and the latest tagged release is v0.2.0. This file now tracks what is left and
+the ideas not yet scheduled. The full development history, arc by arc, is in the
+git log and [CHANGELOG.md](CHANGELOG.md); the architecture and the decisions
+behind it are in [DESIGN.md](DESIGN.md).
+
+## Releases
+
+- **v0.2.0** (2026-12-13, shipped). Everything past the SDL3 toolkit: the
+  engine-agnostic embedding path and the retained draw-list GPU seam with OpenGL
+  and Vulkan backends, the native X11, Win32, and Cocoa hosts, the Windows and
+  macOS ports, vector icons, the embedded window manager, and the lite source
+  bundle.
+- **v0.1.0** (2026-12-09, shipped). The widget toolkit on the SDL3 host: the
+  composition core, the rich-text area, the Finder and file dialog, the code
+  editor, dialogs and menus, and the System 7 theme.
 
 ## Remaining work
 
