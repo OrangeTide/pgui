@@ -105,7 +105,7 @@ NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
                    -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
 
-.PHONY: all check lite smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
+.PHONY: all check lite smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext hostwin menubar \
         widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas drawlist input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook shaders-cook hooks version show-version wincross-versions release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
@@ -156,7 +156,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas drawlist input browse findbar items popup app menuapp examples
+all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas drawlist input browse findbar items popup app menuapp examples
 
 # The committed fallback font, baked into a C header and compiled into each glue
 # object through -Iassets/fonts, so every font glue carries a last-resort font.
@@ -342,6 +342,9 @@ menukbd: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 
 focus: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/focus.pas
+
+destroy: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) tests/destroy.pas
 
 layout: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/layout.pas
@@ -600,7 +603,7 @@ WINGUIFLAGS  = $(WINFPCFLAGS) -Fl$(WINFTDIR)/lib -Fl$(MINGW_LIBDIR) -Fl$(MINGW_G
 
 # Tests that need neither the FreeType glue nor a display: the logic tests (stub
 # canvas), the version and font-discovery checks, and the SDL3 binding.
-WINTESTS    := version config menumode fontfind menukbd focus layout scrollbar \
+WINTESTS    := version config menumode fontfind menukbd focus destroy layout scrollbar \
                slider progress textedit hscroll wm fillpoly embed browse fs smoke
 # Tests that render through SDL3 and FreeType; run under Xvfb + Wine with the
 # software renderer, which reads back reliably where the D3D path does not.
@@ -683,7 +686,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 	  WINEDEBUG=-all wine64 wineboot --init >/dev/null 2>&1 || true; \
 	  echo "== wine version =="; \
 	  WINEDEBUG=-all wine64 $(WINBUILDDIR)/version.exe $(PGUI_VERSION); \
-	  for t in config menumode fontfind menukbd focus layout scrollbar slider progress textedit hscroll wm fillpoly embed browse fs smoke; do \
+	  for t in config menumode fontfind menukbd focus destroy layout scrollbar slider progress textedit hscroll wm fillpoly embed browse fs smoke; do \
 	    echo "== wine $$t =="; \
 	    WINEDEBUG=-all wine64 $(WINBUILDDIR)/$$t.exe || exit 1; \
 	  done; \
@@ -696,7 +699,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas drawlist input browse findbar items popup app menuapp examples
+check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas drawlist input browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
@@ -712,6 +715,7 @@ check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win
 	$(BUILDDIR)/fallbackfont
 	$(BUILDDIR)/menukbd
 	$(BUILDDIR)/focus
+	$(BUILDDIR)/destroy
 	$(BUILDDIR)/layout
 	$(BUILDDIR)/scrollbar
 	$(BUILDDIR)/slider
