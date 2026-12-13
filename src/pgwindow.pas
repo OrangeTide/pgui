@@ -54,6 +54,9 @@ type
     {** register the modal popup the window routes events to, or nil to clear it.
       A popup calls this from ShowAt and Close; a caller rarely needs it. }
     procedure SetPopup(p: TPopupMenu);
+    {** drop any focus or mouse-capture reference to w, called when a widget is
+      freed so a later event does not dereference it. }
+    procedure ForgetWidget(w: TWidget);
     {** the open modal popup, or nil. }
     property ActivePopup: TPopupMenu read FPopup;
     {** push a modal onto the window's stack; the window dims the content and
@@ -187,6 +190,9 @@ type
     {** pop off the window's stack and release it. }
     procedure CloseModal;
     function IsOpen: Boolean;
+    {** drop any focus or mouse-capture reference to w, called when a widget is
+      freed so a later event does not dereference it. }
+    procedure ForgetWidget(w: TWidget);
     {** the window's preferred placement reads this; a subclass sizes its tree. }
     function Measure(cv: TCanvas): TPoint; override;
     procedure Arrange(const r: TRect; cv: TCanvas); override;
@@ -427,6 +433,12 @@ end;
 procedure TWindow.SetPopup(p: TPopupMenu);
 begin
   FPopup := p;
+end;
+
+procedure TWindow.ForgetWidget(w: TWidget);
+begin
+  if FFocus = w then FFocus := nil;
+  if FCapture = w then FCapture := nil;
 end;
 
 procedure TWindow.FocusNext(backward: Boolean);
@@ -824,6 +836,12 @@ end;
 function TModal.IsOpen: Boolean;
 begin
   IsOpen := FWin <> nil;
+end;
+
+procedure TModal.ForgetWidget(w: TWidget);
+begin
+  if FFocus = w then FFocus := nil;
+  if FCapture = w then FCapture := nil;
 end;
 
 function TModal.Measure(cv: TCanvas): TPoint;

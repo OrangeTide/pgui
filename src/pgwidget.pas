@@ -207,7 +207,14 @@ end;
 destructor TWidget.Destroy;
 var
   i: LongInt;
+  r: TWidget;
 begin
+  { if this widget held the root window's or modal's keyboard focus or mouse
+    capture, clear those references so a later event does not dereference freed
+    memory. Each widget runs this, so a whole subtree is covered. }
+  r := Root;
+  if r is TWindow then TWindow(r).ForgetWidget(Self)
+  else if r is TModal then TModal(r).ForgetWidget(Self);
   for i := 0 to High(FChildren) do
     FChildren[i].Free;
   inherited Destroy;
