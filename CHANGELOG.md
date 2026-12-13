@@ -18,6 +18,12 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Fixed
 
+- An embedded window no longer paints past its own rect. The offset sub-canvas
+  (`pgsubcanvas`) never clipped, and nothing else did, so on the shared surface a
+  window could draw over a neighbour, the icon strip, or the window above.
+  `TApp.PaintWindow` now clips each window's paint to its rect, which the widgets
+  nest within. On a native host the canvas is the whole window surface, so the
+  clip costs nothing and matches what the OS window already does.
 - The embedded window manager (`pgwm`) moves focus off a window it hides.
   Iconifying the focused window, or removing it, left focus on it (removal fell
   to the top window even when that was iconified), so keys and text routed to a

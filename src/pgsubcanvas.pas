@@ -4,10 +4,12 @@ unit pgsubcanvas;
 {** A sub-canvas: a TCanvas that draws into a rectangle of another canvas.
 
   The embedded host gives every virtual window one of these. It wraps a base
-  canvas (the one surface the game owns), offsets all drawing by the window's
-  top-left, and clips to the window's rect, so the widget tree draws in
-  window-local coordinates and cannot spill past the window. It owns nothing: it
-  borrows the base canvas and translates each call through to it.
+  canvas (the one surface the game owns) and offsets all drawing by the window's
+  top-left, so the widget tree draws in window-local coordinates. A clip call is
+  forwarded to the base (offset too), where the base clip stack intersects it.
+  The shell brackets each window's paint with a clip to the window's rect (see
+  TApp.PaintWindow), so a window cannot spill past itself onto a neighbour. It
+  owns nothing: it borrows the base canvas and translates each call through to it.
 
   Because it names only the TCanvas seam, the base can be any backend, so the
   embedded host stays backend-neutral and a stub canvas drives it headless. }

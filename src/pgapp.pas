@@ -494,11 +494,18 @@ var
 begin
   cv := FHost.CanvasOf(aw.FId);
   if cv = nil then exit;
+  { clip every draw to the window's own rect. On the embedded backend many
+    windows share one surface through offset sub-canvases, so without this a
+    window could paint over its neighbours, the icon strip, or the window above.
+    On a native host the canvas is the whole window surface and AbsRect is all of
+    it, so the clip costs nothing and matches what the OS window already does. }
+  cv.SetClip(aw.FWin.AbsRect);
   aw.FWin.Paint(cv, FTheme);
   if aw.FView <> nil then begin
     aw.FView.SetBounds(aw.FWin.MenuBarRect);
     aw.FView.Draw(cv);                 { the bar, and any dropped panel, on top }
   end;
+  cv.ClearClip;
   FHost.Present(aw.FId);
 end;
 
