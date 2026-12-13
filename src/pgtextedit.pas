@@ -252,36 +252,66 @@ begin
   FAnchor := a;
 end;
 
+{ The longest prefix of s that fits in maxBytes bytes without splitting a UTF-8
+  sequence: if the cut would land on a continuation byte (10xxxxxx), back up to
+  the codepoint boundary, so a byte-sized MaxLen never stores a half character. }
+function ClampUtf8(const s: String; maxBytes: LongInt): String;
+var
+  n: LongInt;
+begin
+  if maxBytes >= Length(s) then begin ClampUtf8 := s; exit; end;
+  n := maxBytes;
+  while (n > 0) and ((Ord(s[n + 1]) and $C0) = $80) do Dec(n);
+  ClampUtf8 := System.Copy(s, 1, n);
+end;
+
 procedure TTextEdit.Insert(const s: String);
 var
   single: Boolean;
   ins: String;
   room: LongInt;
 begin
+  { decide up front whether this call changes anything, so a no-op (the field is
+    full, or an empty string with no selection) pushes no undo step and does not
+    clear the redo stack. }
+  ins := s;
+  if (FMaxLen > 0) and not HasSelection then begin
+    room := FMaxLen - Length(FText);
+    if room <= 0 then exit;
+    if Length(ins) > room then ins := ClampUtf8(ins, room);
+  end;
+  if (ins = '') and not HasSelection then exit;
+
   single := (Length(s) = 1) and not HasSelection;
   if not (single and FTyping) then PushUndo;
   FTyping := single;
-  if HasSelection then DeleteSelRaw;
-  ins := s;
-  if FMaxLen > 0 then begin
-    room := FMaxLen - Length(FText);
-    if room <= 0 then exit;
-    if Length(ins) > room then ins := System.Copy(ins, 1, room);
+  if HasSelection then begin
+    DeleteSelRaw;
+    { re-clamp against the room the selection freed; the delete alone is still a
+      real edit, so the undo step just pushed stands. }
+    if FMaxLen > 0 then begin
+      room := FMaxLen - Length(FText);
+      if room <= 0 then exit;
+      if Length(ins) > room then ins := ClampUtf8(ins, room);
+    end;
   end;
-  ShiftRunsForInsert(FCaret, Length(ins));
-  System.Insert(ins, FText, FCaret + 1);
-  FCaret := FCaret + Length(ins);
-  FAnchor := FCaret;
+  if ins <> '' then begin
+    ShiftRunsForInsert(FCaret, Length(ins));
+    System.Insert(ins, FText, FCaret + 1);
+    FCaret := FCaret + Length(ins);
+    FAnchor := FCaret;
+  end;
 end;
 
 procedure TTextEdit.DeleteBack;
 var
   prev: LongInt;
 begin
+  if not (HasSelection or (FCaret > 0)) then exit;   { nothing to delete }
   PushUndo;
   FTyping := False;
   if HasSelection then DeleteSelRaw
-  else if FCaret > 0 then begin
+  else begin
     prev := PrevCharStart(FCaret);
     System.Delete(FText, prev + 1, FCaret - prev);
     AdjustRunsForDelete(prev, FCaret);
@@ -294,10 +324,11 @@ procedure TTextEdit.DeleteForward;
 var
   nxt: LongInt;
 begin
+  if not (HasSelection or (FCaret < Length(FText))) then exit;
   PushUndo;
   FTyping := False;
   if HasSelection then DeleteSelRaw
-  else if FCaret < Length(FText) then begin
+  else begin
     nxt := NextCharStart(FCaret);
     System.Delete(FText, FCaret + 1, nxt - FCaret);
     AdjustRunsForDelete(FCaret, nxt);

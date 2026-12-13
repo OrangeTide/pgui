@@ -18,6 +18,13 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Fixed
 
+- The text-edit engine (`pgtextedit`) no longer records an undo step for a
+  no-op. `Insert` at a full `MaxLen` field, `DeleteBack` at the caret start, and
+  `DeleteForward` at the end pushed an undo record and cleared the redo stack
+  without changing the text, so one Undo appeared to do nothing and the user had
+  to press it twice. Each now returns before touching the undo stack when the
+  call changes nothing. The `MaxLen` clamp also backs off to a UTF-8 boundary, so
+  filling a field no longer truncates a multibyte character into an invalid half.
 - The software canvas (`pgcanvasmem`) composites correctly over a non-opaque
   pixel. Its blend did not weight the destination colour by the destination
   alpha or divide by the output alpha, so drawing onto a transparent or
