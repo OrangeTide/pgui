@@ -18,6 +18,13 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Fixed
 
+- The multi-line text area (`TTextArea`) keeps the caret in view after an edit.
+  `Changed` marked the wrap stale but then scrolled to the caret using the line
+  layout from before the edit, so pressing Enter on the bottom visible line left
+  the caret one line below the viewport until the next keypress. The wrap is now
+  rebuilt before the caret-visibility scroll, and a sentinel line plus a rewrap
+  at the top of the key handler keep Home and End from indexing an empty or stale
+  line list.
 - The text-edit engine (`pgtextedit`) no longer records an undo step for a
   no-op. `Insert` at a full `MaxLen` field, `DeleteBack` at the caret start, and
   `DeleteForward` at the end pushed an undo record and cleared the redo stack

@@ -463,6 +463,7 @@ type
     FCv:       TCanvas;     { the last canvas, for measuring outside Paint }
     procedure AddLine(a, b: LongInt; hard: Boolean);
     procedure Rewrap(cv: TCanvas; wrapW: LongInt);
+    procedure EnsureWrap;
     function LineOfCaret: LongInt;
     function CaretXInLine(cv: TCanvas; lineIdx, off: LongInt): LongInt;
     function OffsetInLine(cv: TCanvas; lineIdx, xpix: LongInt): LongInt;
@@ -2304,6 +2305,8 @@ begin
   FDirty := True;
   FDragging := False;
   FCv := nil;
+  AddLine(0, 0, True);   { a sentinel line, so FLines is never empty before the
+                           first layout and a Home/End lookup cannot index past it }
 end;
 
 destructor TTextArea.Destroy;
@@ -2370,20 +2373,31 @@ begin
   if Length(FLines) = 0 then AddLine(0, 0, True);
 end;
 
-function TTextArea.ContentExtent(cv: TCanvas): LongInt;
+{ Rebuild the wrap and line height from the current text and bounds if they are
+  stale. Needs a canvas to measure with; FCv is the last one seen, nil before the
+  first layout, in which case this is a no-op and the sentinel line stands. Both
+  the layout pass (ContentExtent) and an edit (Changed) call it, so the caret-line
+  lookups never read a wrap from before the edit. }
+procedure TTextArea.EnsureWrap;
 var
   ww: LongInt;
 begin
-  FCv := cv;
+  if FCv = nil then exit;
   if FNoWrap then
     ww := 1000000               { break only at newlines }
   else begin
     ww := RectW(FBounds) - Gutter - 2 * TextAreaPad;
     if ww < 1 then ww := 1;
   end;
-  if FDirty or (ww <> FWrapW) then Rewrap(cv, ww);
-  FLineH := cv.TextHeight + 3;
+  if FDirty or (ww <> FWrapW) then Rewrap(FCv, ww);
+  FLineH := FCv.TextHeight + 3;
   if FLineH < 8 then FLineH := 14;
+end;
+
+function TTextArea.ContentExtent(cv: TCanvas): LongInt;
+begin
+  FCv := cv;
+  EnsureWrap;
   ContentExtent := Length(FLines) * FLineH + 2 * TextAreaPad;
 end;
 
@@ -2487,6 +2501,8 @@ end;
 procedure TTextArea.Changed;
 begin
   FDirty := True;
+  EnsureWrap;   { rebuild the wrap now, so the caret-visibility scroll below and
+                  the next LineOfCaret use lines from after this edit, not before }
   EnsureCaretVisibleV;
   EnsureCaretVisibleH;
   if Assigned(OnChange) then OnChange(Self);
@@ -2635,6 +2651,7 @@ begin
   if not FEnabled then exit;
   ext := e.Shift;
   ctrl := e.Ctrl;
+  EnsureWrap;   { Home/End and the vertical move read FLines; keep it current }
   case e.Key of
     UIKeyArrowLeft:  if ctrl then FEdit.MoveWordLeft(ext) else FEdit.MoveLeft(ext);
     UIKeyArrowRight: if ctrl then FEdit.MoveWordRight(ext) else FEdit.MoveRight(ext);
