@@ -724,6 +724,22 @@ begin
   end;
 end;
 
+{ Map a letter or digit keysym to its HID usage id, for delivering a control
+  shortcut (Ctrl+C and the like) as a key press. Upper and lower case map to the
+  same letter. Returns 0 for anything else. The widget layer reads these as
+  UIKeyA..UIKeyZ and UIKey0..UIKey9 (see pgui). }
+function MapX11Letter(ks: TKeySym): LongInt;
+begin
+  case ks of
+    XK_a..XK_z:   MapX11Letter := 4 + LongInt(ks - XK_a);  { HID 'a' = 4 }
+    XKc_A..XKc_Z: MapX11Letter := 4 + LongInt(ks - XKc_A); { FPC names caps XKc_* }
+    XK_1..XK_9: MapX11Letter := 30 + LongInt(ks - XK_1);   { HID '1' = 30 }
+    XK_0:       MapX11Letter := 39;                        { HID '0' = 39 }
+  else
+    MapX11Letter := 0;
+  end;
+end;
+
 { Translate one X event to a PGUI event. Returns False for an X event that maps
   to nothing (an unmapped key release, a button past the wheel, a non-final
   Expose, a resize that does not change the size, an unknown window). A
@@ -828,11 +844,20 @@ begin
           Translate := True;
           exit;
         end;
-        { not a promised key: a press of a printable character is text, unless a
-          control shortcut is held (left to the menu bar and later work); a
-          release of such a key reports nothing, as on the Cocoa host. }
+        { not a promised key: a release reports nothing (as on the Cocoa host).
+          A press with Ctrl held is a control shortcut, delivered as a key press
+          so the widget layer can act on it (copy, paste, undo), not as text. A
+          plain printable press is text. }
         if xe._type <> KeyPress then exit;
-        if ev.Ctrl then exit;
+        if ev.Ctrl then begin
+          i := MapX11Letter(ks);
+          if i <> 0 then begin
+            ev.Kind := peKeyDown;
+            ev.Key := i;
+            Translate := True;
+          end;
+          exit;
+        end;
         if (n > 0) and (Ord(buf[0]) >= 32) and (Ord(buf[0]) <> 127) then begin
           SetString(s, @buf[0], n);
           ev.Kind := peTextInput;
