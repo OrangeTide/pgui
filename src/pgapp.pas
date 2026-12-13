@@ -297,6 +297,7 @@ begin
   ue.Wheel := pe.Wheel;
   ue.Key := pe.Key;
   ue.Shift := pe.Shift;
+  ue.Ctrl := pe.Ctrl;
   ToUI := True;
   case pe.Kind of
     peMouseDown:  ue.Kind := uiMouseDown;
