@@ -188,7 +188,23 @@ end;
 procedure TTextArea.Rewrap(cv: TCanvas; wrapW: LongInt);
 var
   s: String;
-  len, i, nl, lineStart, j, nb, lastBreak, w: LongInt;
+  len, i, nl, lineStart, j, nb, lastBreak, w, prevStart: LongInt;
+
+  { the pixel width the codepoint at s[j+1..nb] adds to the current visual line,
+    kerning with the previous one included: TextWidth(prev + this) minus
+    TextWidth(prev), or just this codepoint's width when it starts the line. This
+    keeps the running width exact (the same per-codepoint sum TextWidth makes)
+    while measuring one or two codepoints per step rather than the whole prefix,
+    so wrapping a hard line is linear in its length rather than quadratic. }
+  function StepWidth: LongInt;
+  begin
+    if prevStart < 0 then
+      StepWidth := cv.TextWidth(System.Copy(s, j + 1, nb - j))
+    else
+      StepWidth := cv.TextWidth(System.Copy(s, prevStart + 1, nb - prevStart))
+                 - cv.TextWidth(System.Copy(s, prevStart + 1, j - prevStart));
+  end;
+
 begin
   SetLength(FLines, 0);
   s := FEdit.Text;
@@ -201,11 +217,13 @@ begin
     while (nl < len) and (s[nl + 1] <> #10) do Inc(nl);   { end of the hard line }
     lineStart := i;
     lastBreak := -1;
+    w := 0;
+    prevStart := -1;
     j := i;
     while j < nl do begin
       nb := j + 1;
       while (nb < nl) and Utf8Cont(Byte(s[nb + 1])) do Inc(nb);
-      w := cv.TextWidth(System.Copy(s, lineStart + 1, nb - lineStart));
+      w := w + StepWidth;
       if (w > wrapW) and (j > lineStart) then begin
         if lastBreak > lineStart then begin
           AddLine(lineStart, lastBreak, False);
@@ -215,10 +233,13 @@ begin
           lineStart := j;
         end;
         lastBreak := -1;
+        w := 0;            { the width restarts at the new line's start }
+        prevStart := -1;
         j := lineStart;
         continue;
       end;
       if s[j + 1] = ' ' then lastBreak := nb;
+      prevStart := j;
       j := nb;
     end;
     AddLine(lineStart, nl, True);

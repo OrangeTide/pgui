@@ -7,6 +7,13 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Changed
 
+- The text area (`TTextArea`) wraps a line in time linear in its length. The wrap
+  scan measured the whole line prefix from its start on every character, which is
+  O(L^2) per hard line and bit hardest in the non-wrapping editor, where a long
+  line never breaks and the prefix grew to the whole line. It now keeps a running
+  width and measures only the one or two codepoints each step adds, kerning
+  included, so the result is identical but the cost is linear. An 80k-character
+  line drops from seconds to milliseconds.
 - The table (`TTable`) sorts in O(n log n). It used an insertion sort that was
   O(n^2) and parsed a numeric cell with `StrToFloatDef` on every comparison, so a
   header click on a large table froze the UI. It now extracts each row's sort key
