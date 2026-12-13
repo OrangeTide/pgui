@@ -629,41 +629,79 @@ end;
 
 procedure TTable.SortBy(col: LongInt);
 var
-  i, j: LongInt;
-  key: TTableRow;
+  n, i, k, lo, mid, hi, a, b, width: LongInt;
+  numeric: Boolean;
+  nkey:   array of Double;
+  skey:   array of String;
+  idx, tmp: array of LongInt;
+  sorted: array of TTableRow;
+  cell:   String;
 
-  function Less(const a, b: TTableRow): Boolean;
+  { Compare two rows by their precomputed keys, in the current direction. A
+    return of zero means equal, and the merge below then keeps the earlier row
+    first, so the sort is stable. }
+  function RawCmp(ra, rb: LongInt): LongInt;
   var
-    sa, sb: String;
-    na, nb: Double;
-    cmp: LongInt;
+    r: LongInt;
   begin
-    sa := ''; sb := '';
-    if col <= High(a.Cells) then sa := a.Cells[col];
-    if col <= High(b.Cells) then sb := b.Cells[col];
-    if FCols[col].Numeric then begin
-      na := StrToFloatDef(sa, 0);
-      nb := StrToFloatDef(sb, 0);
-      if na < nb then cmp := -1 else if na > nb then cmp := 1 else cmp := 0;
+    if numeric then begin
+      if nkey[ra] < nkey[rb] then r := -1
+      else if nkey[ra] > nkey[rb] then r := 1
+      else r := 0;
     end else
-      cmp := CompareText(sa, sb);
-    if FSortAsc then Less := cmp < 0 else Less := cmp > 0;
+      r := CompareText(skey[ra], skey[rb]);
+    if FSortAsc then RawCmp := r else RawCmp := -r;
   end;
 
 begin
   if (col < 0) or (col > High(FCols)) then exit;
   if col = FSortCol then FSortAsc := not FSortAsc
   else begin FSortCol := col; FSortAsc := True; end;
-  { insertion sort: stable, so equal keys keep their prior order }
-  for i := 1 to High(FRows) do begin
-    key := FRows[i];
-    j := i - 1;
-    while (j >= 0) and Less(key, FRows[j]) do begin
-      FRows[j + 1] := FRows[j];
-      Dec(j);
-    end;
-    FRows[j + 1] := key;
+
+  n := Length(FRows);
+  if n < 2 then exit;
+
+  { extract the sort key of each row once, so a comparison is a plain compare and
+    a numeric cell is parsed a single time rather than on every comparison. }
+  numeric := FCols[col].Numeric;
+  if numeric then SetLength(nkey, n) else SetLength(skey, n);
+  for i := 0 to n - 1 do begin
+    cell := '';
+    if col <= High(FRows[i].Cells) then cell := FRows[i].Cells[col];
+    if numeric then nkey[i] := StrToFloatDef(cell, 0)
+    else skey[i] := cell;
   end;
+
+  { stable bottom-up merge sort of an index array: O(n log n) comparisons, and
+    equal keys keep their prior order in either direction. }
+  SetLength(idx, n);
+  SetLength(tmp, n);
+  for i := 0 to n - 1 do idx[i] := i;
+  width := 1;
+  while width < n do begin
+    i := 0;
+    while i < n do begin
+      lo := i;
+      mid := i + width;       if mid > n then mid := n;
+      hi := i + 2 * width;    if hi > n then hi := n;
+      a := lo; b := mid; k := lo;
+      while (a < mid) and (b < hi) do begin
+        if RawCmp(idx[a], idx[b]) <= 0 then begin tmp[k] := idx[a]; Inc(a); end
+        else begin tmp[k] := idx[b]; Inc(b); end;
+        Inc(k);
+      end;
+      while a < mid do begin tmp[k] := idx[a]; Inc(a); Inc(k); end;
+      while b < hi  do begin tmp[k] := idx[b]; Inc(b); Inc(k); end;
+      i := i + 2 * width;
+    end;
+    for k := 0 to n - 1 do idx[k] := tmp[k];
+    width := width * 2;
+  end;
+
+  { rebuild the display order from the sorted indices. }
+  SetLength(sorted, n);
+  for i := 0 to n - 1 do sorted[i] := FRows[idx[i]];
+  FRows := sorted;
 end;
 
 procedure TTable.OnMouseDown(var e: TUIEvent);

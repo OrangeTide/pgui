@@ -7,6 +7,12 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Changed
 
+- The table (`TTable`) sorts in O(n log n). It used an insertion sort that was
+  O(n^2) and parsed a numeric cell with `StrToFloatDef` on every comparison, so a
+  header click on a large table froze the UI. It now extracts each row's sort key
+  once and runs a stable bottom-up merge sort over row indices, so equal keys keep
+  their prior order in either direction. A worst-case 60k-row sort drops from
+  minutes to tens of milliseconds.
 - The widget core was split out of the single `pgui` unit into eight topical
   units: `pgwidget` (the base widget and the shared event, callback, enum, and
   constant types), `pgcontrols`, `pgtextentry`, `pgscroll`, `pgtextview`,
