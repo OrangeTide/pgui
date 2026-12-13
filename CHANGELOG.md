@@ -5,6 +5,17 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The retained draw-list atlas (`pgdrawlist`) is now a stack of fixed-height
+  pages with least-recently-used eviction, so a run heavy in distinct glyphs
+  (CJK or dynamic text) keeps the atlas bounded instead of growing VRAM without
+  end. A glyph records the page and generation it packed under and re-packs if
+  its page was recycled since. The bookkeeping is per page, not per glyph. A new
+  headless test, `make drawlist`, drives far more distinct coverage than one page
+  holds across many frames and checks the atlas does not grow with the frame
+  count.
+
 ### Fixed
 
 - The OpenGL backend (`pgbackendgl`) saves and restores every piece of GL state

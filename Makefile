@@ -106,7 +106,7 @@ NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
 FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
 
 .PHONY: all check lite smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook shaders-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas drawlist input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook shaders-cook hooks version show-version release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -150,7 +150,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas drawlist input browse findbar items popup app menuapp examples
 
 # The committed fallback font, baked into a C header and compiled into each glue
 # object through -Iassets/fonts, so every font glue carries a last-resort font.
@@ -369,6 +369,9 @@ fontstb: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 
 memcanvas: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/memcanvas.pas
+
+drawlist: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) tests/drawlistatlas.pas
 
 input: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/input.pas
@@ -677,7 +680,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas input browse findbar items popup app menuapp examples
+check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus layout scrollbar slider progress textedit rendertext hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas drawlist input browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
@@ -724,6 +727,7 @@ check: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win
 	$(BUILDDIR)/browse
 	@$(BUILDDIR)/fontstb; s=$$?; if [ $$s -eq 77 ]; then echo "fontstb: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@$(BUILDDIR)/memcanvas; s=$$?; if [ $$s -eq 77 ]; then echo "memcanvas: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
+	$(BUILDDIR)/drawlistatlas
 	$(BUILDDIR)/input
 	$(BUILDDIR)/findbar
 	$(BUILDDIR)/items

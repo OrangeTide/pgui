@@ -36,12 +36,24 @@ unit pgdrawlist;
   offset (glDrawElementsBaseVertex, Vulkan vertexOffset, D3D12 BaseVertexLocation,
   Metal baseVertex), so there is no frame-wide vertex cap.
 
+  The atlas is bounded. It is a stack of fixed-height pages (bands). A glyph
+  shelf-packs into the current page; a full page moves to the next. The atlas
+  grows a page at a time up to a soft cap, then recycles the least-recently-used
+  page: that page is cleared, its generation bumped, and it is packed afresh. A
+  cached glyph records the page, slot, and generation it was packed under, and on
+  the next draw it is still resident only if the page's generation still matches;
+  otherwise it re-packs from the coverage the text layer hands over. So a run
+  heavy in distinct glyphs (CJK, dynamic text) keeps the atlas bounded instead of
+  growing without end, at the cost of re-packing the glyphs a frame cannot keep
+  resident. The bookkeeping is per page, not per glyph: a page carries a
+  generation and a last-used frame, and eviction clears a whole page. Page 0,
+  which holds the white texel every solid fill samples, is pinned and never
+  evicts. Glyphs taller than one page (a font larger than the page height) are
+  the one unsupported case and pack clamped.
+
   The canvas borrows the face and the backend and frees neither. It owns its
   recorded arrays and its atlas. BeginFrame resets the arrays for a new frame but
-  keeps the atlas, so glyphs pack once and stay. Codepoints at or above
-  pgfontcanvas.GlyphCacheMax are not cached by the text layer; each draw of one
-  re-packs it into the atlas, so a run heavy in such glyphs grows the atlas.
-  Raise GlyphCacheMax for a UI in a script that needs it. }
+  keeps the atlas. }
 
 {$mode objfpc}{$H+}
 
@@ -108,6 +120,20 @@ type
     PX, PY, W, H: LongInt;
   end;
 
+  { one atlas page: a fixed-height band and the shelf cursor packing into it. Gen
+    is bumped each time the page is recycled, so a glyph that recorded an older
+    generation knows it was evicted. LastFrame is the frame index the page was
+    last drawn from, for least-recently-used eviction. }
+  TPgPage = record
+    Y:         LongInt;        { band top, atlas pixels }
+    Gen:       LongWord;
+    LastFrame: LongWord;
+    CurX, CurY, RowH: LongInt; { shelf cursor, relative to the band top }
+    Pinned:    Boolean;        { page 0 (the white texel) never evicts }
+    Slots:     array of TPgSlot;
+    SlotCount: LongInt;
+  end;
+
   TDrawListCanvas = class(TFontCanvas)
   private
     FBackend: TPgDrawBackend;
@@ -125,21 +151,27 @@ type
     FClip:     TRect;
     FCmdOpen:  Boolean;
 
-    { the R8 coverage atlas and its shelf packer }
+    { the R8 coverage atlas, its pages, and the frame clock for LRU }
     FAtlas:    array of Byte;
     FAtlasW, FAtlasH: LongInt;
     FAtlasVersion: LongInt;
-    FShelfX, FShelfY, FShelfRowH: LongInt;
+    FPages:    array of TPgPage;
+    FPageCount: LongInt;
+    FFillPage: LongInt;
+    FFrame:    LongWord;
+    FWhite:    TPgSlot;         { the 1x1 white texel, in pinned page 0 }
 
-    { packed-glyph slots; Backend holds (slot index + 1). Slot 0 is the white
-      texel every solid fill samples. }
-    FSlots:    array of TPgSlot;
-    FSlotCount: LongInt;
-
-    procedure GrowAtlasTo(needH: LongInt);
-    function  PackCoverage(w, h: LongInt; const cov: array of Byte): LongInt;
+    procedure GrowAtlasPixels(toH: LongInt);
+    function  NewPage: LongInt;
+    procedure RecyclePage(p: LongInt);
+    function  PickVictim: LongInt;
+    function  AcquirePage: LongInt;
+    function  FitsInPage(p, w, h: LongInt): Boolean;
+    function  PackInto(p, w, h: LongInt; const cov: array of Byte): LongInt;
+    procedure PackGlyph(w, h: LongInt; const cov: array of Byte;
+                out page, local: LongInt);
     procedure OpenCmd;
-    procedure EmitSlot(x0, y0, x1, y1: Single; slot: LongInt; c: TColor);
+    procedure EmitSlot(x0, y0, x1, y1: Single; const sl: TPgSlot; c: TColor);
   protected
     procedure DrawSprite(dstX, dstY: LongInt; s: PGlyphSprite; ink: TColor); override;
     procedure DoFreeGlyph(s: PGlyphSprite); override;
@@ -158,80 +190,212 @@ type
 implementation
 
 const
-  AtlasWidth   = 512;   { fixed atlas width; height grows as glyphs pack }
-  AtlasStartH  = 128;
+  AtlasWidth   = 512;   { fixed atlas width; height grows a page at a time }
+  PageHeight   = 128;   { one page's band height; holds many shelf rows }
+  SoftCapPages = 16;    { grow to this many pages before evicting (2048 px tall) }
   MaxVtxPerCmd = 65536; { a 16-bit index addresses this many from BaseVertex }
+
+  { glyph handle packed into PGlyphSprite.Backend: page, slot, and the page
+    generation it was packed under. Page and slot are generous for a 512-wide,
+    paged atlas; the generation takes the rest of a pointer word. }
+  HPageBits  = 10;
+  HLocalBits = 12;
+  HPageMask  = (1 shl HPageBits) - 1;
+  HLocalMask = (1 shl HLocalBits) - 1;
+  HGenShift  = HPageBits + HLocalBits;
+
+function EncodeHandle(page, local: LongInt; gen: LongWord): Pointer;
+begin
+  EncodeHandle := Pointer(
+    (PtrUint(page) and HPageMask) or
+    ((PtrUint(local) and HLocalMask) shl HPageBits) or
+    (PtrUint(gen) shl HGenShift));
+end;
+
+procedure DecodeHandle(h: Pointer; out page, local: LongInt; out gen: LongWord);
+begin
+  page  := LongInt(PtrUint(h) and HPageMask);
+  local := LongInt((PtrUint(h) shr HPageBits) and HLocalMask);
+  gen   := LongWord(PtrUint(h) shr HGenShift);
+end;
 
 { ---- lifetime ---- }
 
 constructor TDrawListCanvas.Create(face: TFontFace; backend: TPgDrawBackend);
 var
   white: array[0..0] of Byte;
+  p, li: LongInt;
 begin
   inherited Create(face);
   FBackend := backend;
   FAtlasW := AtlasWidth;
-  FAtlasH := AtlasStartH;
-  SetLength(FAtlas, FAtlasW * FAtlasH);   { zero-filled: fully transparent }
-  FShelfX := 0; FShelfY := 0; FShelfRowH := 0;
+  FAtlasH := 0;
   FAtlasVersion := 1;
-  FSlotCount := 0;
+  FPageCount := 0;
+  FFillPage := 0;
+  FFrame := 0;
 
-  { reserve slot 0 as a 1x1 white texel for solid fills; a solid quad samples it
-    so the one shader (vertex colour, alpha scaled by coverage) yields the flat
-    colour, with no second shader and no texture switch. }
+  { page 0 is pinned and holds the 1x1 white texel at its top-left. A solid quad
+    samples the texel so the one shader (vertex colour, alpha scaled by coverage)
+    yields the flat colour, with no second shader and no texture switch. }
+  p := NewPage;
+  FPages[p].Pinned := True;
   white[0] := 255;
-  PackCoverage(1, 1, white);
+  li := PackInto(p, 1, 1, white);
+  FWhite := FPages[p].Slots[li];
 end;
 
-{ ---- atlas packing ---- }
+{ ---- atlas pages ---- }
 
-procedure TDrawListCanvas.GrowAtlasTo(needH: LongInt);
+{ grow the atlas pixel buffer to at least toH rows, preserving what is packed. }
+procedure TDrawListCanvas.GrowAtlasPixels(toH: LongInt);
 var
-  newH, y: LongInt;
   old: array of Byte;
+  y: LongInt;
 begin
-  newH := FAtlasH;
-  while newH < needH do newH := newH * 2;
-  if newH = FAtlasH then exit;
+  if toH <= FAtlasH then exit;
   old := FAtlas;
-  SetLength(FAtlas, FAtlasW * newH);
-  FillChar(FAtlas[0], FAtlasW * newH, 0);
+  SetLength(FAtlas, FAtlasW * toH);
+  FillChar(FAtlas[0], FAtlasW * toH, 0);
   for y := 0 to FAtlasH - 1 do
     Move(old[y * FAtlasW], FAtlas[y * FAtlasW], FAtlasW);
-  FAtlasH := newH;
+  FAtlasH := toH;
+  Inc(FAtlasVersion);
 end;
 
-{ pack a w by h coverage block into the atlas, return its slot index. A one-pixel
-  gap after each block keeps a neighbour's coverage from bleeding under linear
-  sampling. }
-function TDrawListCanvas.PackCoverage(w, h: LongInt; const cov: array of Byte): LongInt;
+{ append a fresh page below the last one and return its index. }
+function TDrawListCanvas.NewPage: LongInt;
 var
-  row, px, py: LongInt;
+  idx: LongInt;
+begin
+  idx := FPageCount;
+  GrowAtlasPixels((idx + 1) * PageHeight);
+  if idx >= Length(FPages) then SetLength(FPages, idx + 8);
+  FPages[idx].Y := idx * PageHeight;
+  FPages[idx].Gen := 1;
+  FPages[idx].LastFrame := 0;
+  FPages[idx].CurX := 0;
+  FPages[idx].CurY := 0;
+  FPages[idx].RowH := 0;
+  FPages[idx].Pinned := False;
+  FPages[idx].SlotCount := 0;
+  Inc(FPageCount);
+  NewPage := idx;
+end;
+
+{ clear a page's band, drop its slots, and bump its generation so every glyph
+  that was packed there re-packs on its next draw. }
+procedure TDrawListCanvas.RecyclePage(p: LongInt);
+var
+  row: LongInt;
+begin
+  for row := 0 to PageHeight - 1 do
+    FillChar(FAtlas[(FPages[p].Y + row) * FAtlasW], FAtlasW, 0);
+  Inc(FPages[p].Gen);
+  FPages[p].CurX := 0;
+  FPages[p].CurY := 0;
+  FPages[p].RowH := 0;
+  FPages[p].SlotCount := 0;
+  Inc(FAtlasVersion);
+end;
+
+{ the least-recently-used page not pinned and not already drawn from this frame,
+  or -1 if every page is pinned or in use this frame. }
+function TDrawListCanvas.PickVictim: LongInt;
+var
+  i, best: LongInt;
+begin
+  best := -1;
+  for i := 0 to FPageCount - 1 do
+    if (not FPages[i].Pinned) and (FPages[i].LastFrame <> FFrame) then
+      if (best < 0) or (FPages[i].LastFrame < FPages[best].LastFrame) then
+        best := i;
+  PickVictim := best;
+end;
+
+{ a page to pack a new glyph into: grow while under the soft cap, else recycle
+  the LRU page. If every page is busy this frame, grow past the cap rather than
+  evict a page this frame still needs. }
+function TDrawListCanvas.AcquirePage: LongInt;
+var
+  v: LongInt;
+begin
+  if FPageCount < SoftCapPages then begin
+    AcquirePage := NewPage;
+    exit;
+  end;
+  v := PickVictim;
+  if v < 0 then begin
+    AcquirePage := NewPage;
+    exit;
+  end;
+  RecyclePage(v);
+  AcquirePage := v;
+end;
+
+{ would a w by h block fit in page p, counting a wrap to the next shelf row? }
+function TDrawListCanvas.FitsInPage(p, w, h: LongInt): Boolean;
+var
+  x, y, rh: LongInt;
+begin
+  x := FPages[p].CurX;
+  y := FPages[p].CurY;
+  rh := FPages[p].RowH;
+  if x + w > FAtlasW then begin
+    y := y + rh + 1;
+  end;
+  FitsInPage := (y + h <= PageHeight);
+end;
+
+{ pack a w by h coverage block into page p and return its slot index within the
+  page. A one-pixel gap after each block keeps a neighbour's coverage from
+  bleeding under sampling. }
+function TDrawListCanvas.PackInto(p, w, h: LongInt;
+  const cov: array of Byte): LongInt;
+var
+  row, px, py, li: LongInt;
 begin
   if w > FAtlasW then w := FAtlasW;
-  if FShelfX + w > FAtlasW then begin
-    FShelfX := 0;
-    FShelfY := FShelfY + FShelfRowH + 1;
-    FShelfRowH := 0;
+  if h > PageHeight then h := PageHeight;   { oversized glyph: clamp, see header }
+  if FPages[p].CurX + w > FAtlasW then begin
+    FPages[p].CurX := 0;
+    FPages[p].CurY := FPages[p].CurY + FPages[p].RowH + 1;
+    FPages[p].RowH := 0;
   end;
-  if FShelfY + h > FAtlasH then GrowAtlasTo(FShelfY + h);
-  px := FShelfX;
-  py := FShelfY;
+  px := FPages[p].CurX;
+  py := FPages[p].Y + FPages[p].CurY;
   for row := 0 to h - 1 do
     Move(cov[row * w], FAtlas[(py + row) * FAtlasW + px], w);
-  if h > FShelfRowH then FShelfRowH := h;
-  FShelfX := FShelfX + w + 1;
+  if h > FPages[p].RowH then FPages[p].RowH := h;
+  FPages[p].CurX := FPages[p].CurX + w + 1;
   Inc(FAtlasVersion);
 
-  if FSlotCount >= Length(FSlots) then
-    SetLength(FSlots, (FSlotCount + 8) * 2);
-  FSlots[FSlotCount].PX := px;
-  FSlots[FSlotCount].PY := py;
-  FSlots[FSlotCount].W := w;
-  FSlots[FSlotCount].H := h;
-  PackCoverage := FSlotCount;
-  Inc(FSlotCount);
+  li := FPages[p].SlotCount;
+  if li >= Length(FPages[p].Slots) then
+    SetLength(FPages[p].Slots, (li + 8) * 2);
+  FPages[p].Slots[li].PX := px;
+  FPages[p].Slots[li].PY := py;
+  FPages[p].Slots[li].W := w;
+  FPages[p].Slots[li].H := h;
+  Inc(FPages[p].SlotCount);
+  PackInto := li;
+end;
+
+{ pack a glyph into a live page, returning its page and slot. Touches the page
+  so the frame's own glyphs are never the eviction victim. }
+procedure TDrawListCanvas.PackGlyph(w, h: LongInt; const cov: array of Byte;
+  out page, local: LongInt);
+var
+  p: LongInt;
+begin
+  p := FFillPage;
+  if (p >= FPageCount) or (not FitsInPage(p, w, h)) then begin
+    p := AcquirePage;
+    FFillPage := p;
+  end;
+  local := PackInto(p, w, h, cov);
+  page := p;
+  FPages[p].LastFrame := FFrame;
 end;
 
 { ---- geometry recording ---- }
@@ -248,7 +412,8 @@ begin
   FCmdOpen := True;
 end;
 
-procedure TDrawListCanvas.EmitSlot(x0, y0, x1, y1: Single; slot: LongInt; c: TColor);
+procedure TDrawListCanvas.EmitSlot(x0, y0, x1, y1: Single; const sl: TPgSlot;
+  c: TColor);
 var
   base, local: LongInt;
   rr, gg, bb, aa: Byte;
@@ -284,10 +449,10 @@ begin
     size, inset half a texel so NEAREST sampling stays inside the slot and never
     reaches the one-pixel gap. For the 1x1 white texel this collapses to its
     centre, so a solid fill samples pure white. }
-  u0 := (FSlots[slot].PX + 0.5) / FAtlasW;
-  v0 := (FSlots[slot].PY + 0.5) / FAtlasH;
-  u1 := (FSlots[slot].PX + FSlots[slot].W - 0.5) / FAtlasW;
-  v1 := (FSlots[slot].PY + FSlots[slot].H - 0.5) / FAtlasH;
+  u0 := (sl.PX + 0.5) / FAtlasW;
+  v0 := (sl.PY + 0.5) / FAtlasH;
+  u1 := (sl.PX + sl.W - 0.5) / FAtlasW;
+  v1 := (sl.PY + sl.H - 0.5) / FAtlasH;
 
   { open a command on a clip change, or before a 16-bit index would overflow the
     current command's base vertex }
@@ -310,26 +475,36 @@ end;
 procedure TDrawListCanvas.FillRect(const r: TRect; c: TColor);
 begin
   if (r.Right <= r.Left) or (r.Bottom <= r.Top) then exit;
-  EmitSlot(r.Left, r.Top, r.Right, r.Bottom, 0, c);   { slot 0: the white texel }
+  EmitSlot(r.Left, r.Top, r.Right, r.Bottom, FWhite, c);   { the white texel }
 end;
 
 procedure TDrawListCanvas.DrawSprite(dstX, dstY: LongInt; s: PGlyphSprite; ink: TColor);
 var
-  slot: LongInt;
+  page, local: LongInt;
+  gen: LongWord;
 begin
   if (s^.W <= 0) or (s^.H <= 0) or (Length(s^.Cov) = 0) then exit;
-  if s^.Backend = nil then begin
-    slot := PackCoverage(s^.W, s^.H, s^.Cov);
-    s^.Backend := Pointer(PtrUint(slot) + 1);
-  end else
-    slot := LongInt(PtrUint(s^.Backend) - 1);
-  EmitSlot(dstX, dstY, dstX + s^.W, dstY + s^.H, slot, ink);
+  if s^.Backend <> nil then begin
+    DecodeHandle(s^.Backend, page, local, gen);
+    if (page < FPageCount) and (FPages[page].Gen = gen) and
+       (local < FPages[page].SlotCount) then begin
+      FPages[page].LastFrame := FFrame;
+      EmitSlot(dstX, dstY, dstX + s^.W, dstY + s^.H,
+        FPages[page].Slots[local], ink);
+      exit;
+    end;
+    { the glyph's page was recycled since; fall through and re-pack it. }
+  end;
+  PackGlyph(s^.W, s^.H, s^.Cov, page, local);
+  s^.Backend := EncodeHandle(page, local, FPages[page].Gen);
+  EmitSlot(dstX, dstY, dstX + s^.W, dstY + s^.H, FPages[page].Slots[local], ink);
 end;
 
 procedure TDrawListCanvas.DoFreeGlyph(s: PGlyphSprite);
 begin
-  { the atlas keeps every packed glyph for the canvas's life, so nothing to free
-    per glyph. s^.Backend is cleared only to mark a cached glyph unpacked again. }
+  { nothing to free per glyph: a glyph's atlas space is reclaimed only when its
+    whole page is recycled. Clearing Backend marks a cached glyph unpacked, so
+    its next draw re-packs it. }
   s^.Backend := nil;
 end;
 
@@ -356,6 +531,7 @@ begin
   FCmdCount := 0;
   FCmdOpen := False;
   FClip := Rect(0, 0, surfW, surfH);
+  Inc(FFrame);   { the LRU clock: pages drawn this frame are not evictable }
 end;
 
 procedure TDrawListCanvas.EndFrame;
