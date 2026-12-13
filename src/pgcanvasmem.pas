@@ -74,7 +74,7 @@ end;
 procedure TMemCanvas.Blend(x, y: LongInt; r, g, b, a: LongInt); inline;
 var
   d: LongWord;
-  dr, dg, db, da, ia: LongInt;
+  dr, dg, db, da, ia, wd, oa: LongInt;
 begin
   if (x < FClip.Left) or (x >= FClip.Right) or
      (y < FClip.Top) or (y >= FClip.Bottom) then exit;
@@ -90,12 +90,18 @@ begin
   dg := (d shr 8) and $FF;
   db := d and $FF;
   ia := 255 - a;
-  { source-over, straight alpha }
-  dr := (r * a + dr * ia) div 255;
-  dg := (g * a + dg * ia) div 255;
-  db := (b * a + db * ia) div 255;
-  da := a + (da * ia) div 255;
-  FPix[y * FW + x] := (LongWord(da) shl 24) or (LongWord(dr) shl 16) or
+  { straight-alpha source-over. The destination colour is weighted by its own
+    alpha and the blended colour is divided by the output alpha, so compositing
+    onto a partly or fully transparent pixel yields the true colour, not a
+    darkened one. For an opaque destination (da = 255) this reduces to the usual
+    (src*a + dst*(255-a))/255. a is 1..254 here (the a<=0 and a>=255 fast paths
+    above return), so oa is never zero. }
+  wd := (da * ia) div 255;   { the destination's weight after the over }
+  oa := a + wd;              { output alpha }
+  dr := (r * a + dr * wd) div oa;
+  dg := (g * a + dg * wd) div oa;
+  db := (b * a + db * wd) div oa;
+  FPix[y * FW + x] := (LongWord(oa) shl 24) or (LongWord(dr) shl 16) or
                       (LongWord(dg) shl 8) or LongWord(db);
 end;
 

@@ -18,6 +18,13 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Fixed
 
+- The software canvas (`pgcanvasmem`) composites correctly over a non-opaque
+  pixel. Its blend did not weight the destination colour by the destination
+  alpha or divide by the output alpha, so drawing onto a transparent or
+  semi-transparent buffer darkened the colour (opaque white at half alpha stored
+  `$80808080` instead of `$80FFFFFF`). A GUI uploaded as a straight-alpha texture
+  over a game scene got dim text and grey halos. The over is now a correct
+  straight-alpha source-over; compositing onto an opaque pixel is unchanged.
 - Text now renders as UTF-8. `pgfontcanvas.DrawText` and `TextWidth` decoded
   each byte as a codepoint, so non-ASCII showed as per-byte Latin-1 mojibake and
   the pen advance disagreed with the UTF-8-aware `pgtextedit` engine. They now
