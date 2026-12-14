@@ -7,6 +7,13 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Added
 
+- Sixteen vector icons, cooked from CC0 line SVGs through `svg2xvh` into the
+  built-in set, which is now 91: a directional arrow family (up, down, left,
+  right, the two lower diagonals, the two-way horizontal and vertical pairs, and
+  a diagonal-out expand) and the game-leaning icons the roadmap had deferred
+  (achievement, bag-lock, bag-work, test-tube, file-certificate, file-signed,
+  trash-alert). This clears the icon gap-fillers item.
+
 - A release workflow (`.github/workflows/release.yml`) builds the lite embedding
   bundle on a version tag and attaches its tarball, with a SHA-256 checksum, to
   the GitHub release. It checks the tag against the `VERSION` file and runs the

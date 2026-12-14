@@ -16,11 +16,23 @@ static int name_eq(const char *a, const char *b)
     return *a == *b;
 }
 
+#include "achievement.xvh"
 #include "align_center.xvh"
 #include "align_left.xvh"
 #include "align_right.xvh"
 #include "apps.xvh"
 #include "archive.xvh"
+#include "arrow_down.xvh"
+#include "arrow_down_left.xvh"
+#include "arrow_down_right.xvh"
+#include "arrow_left.xvh"
+#include "arrow_left_right.xvh"
+#include "arrow_right.xvh"
+#include "arrow_up.xvh"
+#include "arrow_up_down.xvh"
+#include "arrows_diagonal_out.xvh"
+#include "bag_lock.xvh"
+#include "bag_work.xvh"
 #include "bolt.xvh"
 #include "bookmark.xvh"
 #include "calendar.xvh"
@@ -39,11 +51,13 @@ static int name_eq(const char *a, const char *b)
 #include "eye.xvh"
 #include "file.xvh"
 #include "file_archive.xvh"
+#include "file_certificate.xvh"
 #include "file_copy.xvh"
 #include "file_key.xvh"
 #include "file_lock.xvh"
 #include "file_program.xvh"
 #include "file_search.xvh"
+#include "file_signed.xvh"
 #include "file_text.xvh"
 #include "filter_asc.xvh"
 #include "filter_desc.xvh"
@@ -86,8 +100,10 @@ static int name_eq(const char *a, const char *b)
 #include "sun.xvh"
 #include "tag.xvh"
 #include "terminal.xvh"
+#include "test_tube.xvh"
 #include "translate.xvh"
 #include "trash.xvh"
+#include "trash_alert.xvh"
 #include "upload.xvh"
 #include "user.xvh"
 #include "user_circle.xvh"
@@ -96,11 +112,23 @@ static int name_eq(const char *a, const char *b)
     { nm, id##_pts, id##_sub, id##_closed, id##_nsub, id##_vw, id##_vh, id##_sw }
 
 static const pgvec_icon ICONS[] = {
+    ICON("achievement",           achievement),
     ICON("align-center",          align_center),
     ICON("align-left",            align_left),
     ICON("align-right",           align_right),
     ICON("apps",                  apps),
     ICON("archive",               archive),
+    ICON("arrow-down",            arrow_down),
+    ICON("arrow-down-left",       arrow_down_left),
+    ICON("arrow-down-right",      arrow_down_right),
+    ICON("arrow-left",            arrow_left),
+    ICON("arrow-left-right",      arrow_left_right),
+    ICON("arrow-right",           arrow_right),
+    ICON("arrow-up",              arrow_up),
+    ICON("arrow-up-down",         arrow_up_down),
+    ICON("arrows-diagonal-out",   arrows_diagonal_out),
+    ICON("bag-lock",              bag_lock),
+    ICON("bag-work",              bag_work),
     ICON("bolt",                  bolt),
     ICON("bookmark",              bookmark),
     ICON("calendar",              calendar),
@@ -119,11 +147,13 @@ static const pgvec_icon ICONS[] = {
     ICON("eye",                   eye),
     ICON("file",                  file),
     ICON("file-archive",          file_archive),
+    ICON("file-certificate",      file_certificate),
     ICON("file-copy",             file_copy),
     ICON("file-key",              file_key),
     ICON("file-lock",             file_lock),
     ICON("file-program",          file_program),
     ICON("file-search",           file_search),
+    ICON("file-signed",           file_signed),
     ICON("file-text",             file_text),
     ICON("filter-asc",            filter_asc),
     ICON("filter-desc",           filter_desc),
@@ -166,8 +196,10 @@ static const pgvec_icon ICONS[] = {
     ICON("sun",                   sun),
     ICON("tag",                   tag),
     ICON("terminal",              terminal),
+    ICON("test-tube",             test_tube),
     ICON("translate",             translate),
     ICON("trash",                 trash),
+    ICON("trash-alert",           trash_alert),
     ICON("upload",                upload),
     ICON("user",                  user),
     ICON("user-circle",           user_circle),

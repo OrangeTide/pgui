@@ -73,9 +73,6 @@ All deferred by choice; none is a current commitment.
   keeps its own high-DPI story.
 - **macOS app bundle.** A double-clickable `.app` with an icon and `Info.plist`.
   Out of scope for now (see DESIGN.md Non-Goals).
-- **Icon gap-fillers.** A few game-specific icons were deferred because SVG Repo is
-  bot-walled. The owner supplies line SVGs later, cooked through `svg2xvh` the way
-  the rest of the set was (Arc 18).
 
 ## Ideas, not scheduled
 
