@@ -47,6 +47,7 @@ type
   private
     FReady: Boolean;
     FLastError: String;
+    FScale:   LongInt;      { device pixels per logical pixel, at least 1 }
     {$IFDEF LINUX}
     FDisplay: PDisplay;
     FScreen:  LongInt;
@@ -78,6 +79,7 @@ type
     FTrackKind: TPgHitKind;
     FTrackRX, FTrackRY: LongInt;            { pointer at press, root coords }
     FTrackX, FTrackY, FTrackW, FTrackH: LongInt;  { window geometry at press }
+    function DetectScale: LongInt;
     function IndexById(id: TPgWindowId): LongInt;
     function IndexByWin(win: TWindow): LongInt;
     function Add(const rec: TX11WindowRec): LongInt;
@@ -108,6 +110,9 @@ type
     destructor Destroy; override;
     property Ready: Boolean read FReady;
     property LastError: String read FLastError;
+    { device pixels per logical pixel, at least 1. An app that loads its own
+      bitmaps at the display resolution reads this; the widgets do not need it. }
+    property Scale: LongInt read FScale;
 
     function OpenWindow(const title: String; w, h: LongInt): TPgWindowId; override;
     procedure CloseWindow(id: TPgWindowId); override;
@@ -235,7 +240,11 @@ begin
   gX11Host := Self;
   PgClipGetHook := @X11ClipGet;
   PgClipSetHook := @X11ClipSet;
-  FFace := PgOpenFace(fontPath, fontSize);
+  { the display scale: the Xft.dpi resource over 96, rounded, or 1 when it is not
+    set; PGUI_SCALE overrides. The face is opened at the device size so glyphs are
+    crisp, and the canvas divides the metrics back to logical pixels. }
+  FScale := PgResolveScale(DetectScale);
+  FFace := PgOpenFace(fontPath, fontSize * FScale);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open a font (tried ' + fontPath + ')';
 end;
@@ -245,6 +254,28 @@ begin
   { PgFindFont returns '' when no font file is on disk; the explicit ctor then
     falls back through PgOpenFace to the compiled-in font, so text still shows. }
   Create(PgFindFont(''), fontSize);
+end;
+
+{ The display scale from the Xft.dpi X resource: that many dots per inch over the
+  nominal 96, rounded to the nearest whole factor, at least 1. Returns 1 when the
+  resource is unset or unparseable, which is the headless and the no-HiDPI case;
+  PGUI_SCALE can still force a factor through PgResolveScale. }
+function TX11Host.DetectScale: LongInt;
+var
+  res: PChar;
+  s: String;
+  dpi, code: LongInt;
+begin
+  DetectScale := 1;
+  if FDisplay = nil then exit;
+  res := XGetDefault(FDisplay, 'Xft', 'dpi');
+  if res = nil then exit;
+  s := Trim(String(res));
+  Val(s, dpi, code);
+  if (code <> 0) or (dpi <= 0) then exit;
+  { round to the nearest integer factor of 96 }
+  DetectScale := (dpi + 48) div 96;
+  if DetectScale < 1 then DetectScale := 1;
 end;
 
 destructor TX11Host.Destroy;
@@ -321,8 +352,11 @@ end;
   0x??RRGGBB, so no channel swap is needed; the alpha byte is ignored at depth 24. }
 procedure TX11Host.MakeImage(i: LongInt);
 begin
+  { the image spans the device buffer, which is the logical size times the scale;
+    the X window is created at the same device size, so the blit is one to one. }
   FWindows[i].Img := XCreateImage(FDisplay, FVisual, FDepth, ZPixmap, 0,
-    PChar(FWindows[i].Canvas.Pixels), FWindows[i].W, FWindows[i].H, 32, 0);
+    PChar(FWindows[i].Canvas.Pixels),
+    FWindows[i].Canvas.DeviceWidth, FWindows[i].Canvas.DeviceHeight, 32, 0);
 end;
 
 { Free the XImage struct without freeing the canvas buffer it points at. Clearing
@@ -344,7 +378,7 @@ procedure TX11Host.Resized(i, w, h: LongInt);
 begin
   DropImage(i);
   FWindows[i].Canvas.Free;
-  FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h);
+  FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h, FScale);
   FWindows[i].W := w;
   FWindows[i].H := h;
   MakeImage(i);
@@ -677,7 +711,9 @@ begin
   OpenWindow := 0;
   if not FReady then exit;
   FillChar(rec, SizeOf(rec), 0);
-  rec.Win := XCreateSimpleWindow(FDisplay, FRoot, 0, 0, w, h, 0, 0, 0);
+  { the X window is sized in device pixels (logical times the scale); PGUI lays
+    out and the app sizes in logical pixels. }
+  rec.Win := XCreateSimpleWindow(FDisplay, FRoot, 0, 0, w * FScale, h * FScale, 0, 0, 0);
   if rec.Win = 0 then begin
     FLastError := 'could not create an X window';
     exit;
@@ -703,7 +739,7 @@ begin
   SetWmName(rec.Win, title);
   XMapWindow(FDisplay, rec.Win);
   rec.Gc := XCreateGC(FDisplay, rec.Win, 0, nil);
-  rec.Canvas := TMemCanvas.Create(FFace, w, h);
+  rec.Canvas := TMemCanvas.Create(FFace, w, h, FScale);
   rec.Id := FNextId;
   Inc(FNextId);
   rec.W := w;
@@ -775,7 +811,7 @@ begin
   if i < 0 then exit;
   if (w = FWindows[i].W) and (h = FWindows[i].H) then exit;
   if (w <= 0) or (h <= 0) then exit;
-  XResizeWindow(FDisplay, FWindows[i].Win, w, h);
+  XResizeWindow(FDisplay, FWindows[i].Win, w * FScale, h * FScale);
   Resized(i, w, h);
   XFlush(FDisplay);
 end;
@@ -807,7 +843,7 @@ begin
   i := IndexById(id);
   if i < 0 then exit;
   XPutImage(FDisplay, FWindows[i].Win, FWindows[i].Gc, FWindows[i].Img,
-    0, 0, 0, 0, FWindows[i].W, FWindows[i].H);
+    0, 0, 0, 0, FWindows[i].Canvas.DeviceWidth, FWindows[i].Canvas.DeviceHeight);
   XFlush(FDisplay);
 end;
 
@@ -889,7 +925,7 @@ begin
           a left release ends a manual track. }
         if xe.xbutton.button = 1 then begin
           if xe._type = ButtonPress then begin
-            hk := ChromeKind(i, xe.xbutton.x, xe.xbutton.y);
+            hk := ChromeKind(i, xe.xbutton.x div FScale, xe.xbutton.y div FScale);
             if hk in [phDrag, phResizeL, phResizeR, phResizeT, phResizeB,
                       phResizeTL, phResizeTR, phResizeBL, phResizeBR] then begin
               BeginChrome(i, hk, xe.xbutton.x_root, xe.xbutton.y_root);
@@ -903,8 +939,9 @@ begin
           end;
         end;
         ev.Window := FWindows[i].Id;
-        ev.X := xe.xbutton.x;
-        ev.Y := xe.xbutton.y;
+        { the X coordinates are device pixels; the app works in logical pixels. }
+        ev.X := xe.xbutton.x div FScale;
+        ev.Y := xe.xbutton.y div FScale;
         ev.Shift := (xe.xbutton.state and ShiftMask) <> 0;
         ev.Ctrl := (xe.xbutton.state and ControlMask) <> 0;
         case xe.xbutton.button of
@@ -941,8 +978,8 @@ begin
         end;
         ev.Kind := peMouseMove;
         ev.Window := FWindows[i].Id;
-        ev.X := xe.xmotion.x;
-        ev.Y := xe.xmotion.y;
+        ev.X := xe.xmotion.x div FScale;
+        ev.Y := xe.xmotion.y div FScale;
         ev.Shift := (xe.xmotion.state and ShiftMask) <> 0;
         ev.Ctrl := (xe.xmotion.state and ControlMask) <> 0;
         Translate := True;
@@ -998,10 +1035,12 @@ begin
       begin
         i := IndexByWin(xe.xconfigure.window);
         if i < 0 then exit;
-        if (xe.xconfigure.width = FWindows[i].W)
-           and (xe.xconfigure.height = FWindows[i].H) then exit;
+        { the configure size is device pixels; the canvas and the reported size
+          are logical. }
+        if (xe.xconfigure.width = FWindows[i].W * FScale)
+           and (xe.xconfigure.height = FWindows[i].H * FScale) then exit;
         if (xe.xconfigure.width <= 0) or (xe.xconfigure.height <= 0) then exit;
-        Resized(i, xe.xconfigure.width, xe.xconfigure.height);
+        Resized(i, xe.xconfigure.width div FScale, xe.xconfigure.height div FScale);
         ev.Kind := peWindowResized;
         ev.Window := FWindows[i].Id;
         ev.W := FWindows[i].W;
@@ -1080,7 +1119,7 @@ end;
 
 function TX11Host.SaveShot(id: TPgWindowId; const path: String): Boolean;
 var
-  i, x, y: LongInt;
+  i, x, y, dw, dh: LongInt;
   src: PLongWord;
   img: TFPMemoryImage;
   wr: TFPWriterPNG;
@@ -1092,12 +1131,15 @@ begin
   if i < 0 then exit;
   src := PLongWord(FWindows[i].Canvas.Pixels);
   if src = nil then exit;
-  img := TFPMemoryImage.Create(FWindows[i].W, FWindows[i].H);
+  { capture the real device pixels, so a HiDPI shot is full resolution }
+  dw := FWindows[i].Canvas.DeviceWidth;
+  dh := FWindows[i].Canvas.DeviceHeight;
+  img := TFPMemoryImage.Create(dw, dh);
   try
     c.alpha := alphaOpaque;
-    for y := 0 to FWindows[i].H - 1 do
-      for x := 0 to FWindows[i].W - 1 do begin
-        px := src[y * FWindows[i].W + x];
+    for y := 0 to dh - 1 do
+      for x := 0 to dw - 1 do begin
+        px := src[y * dw + x];
         { expand each 8-bit channel to the 16-bit TFPColor channel }
         c.red := ((px shr 16) and $FF) * $101;
         c.green := ((px shr 8) and $FF) * $101;

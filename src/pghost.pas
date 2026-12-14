@@ -126,11 +126,37 @@ type
     function PaintOrder: TPgWindowIdArray; virtual;
   end;
 
+{** Resolve the device-pixels-per-logical-pixel scale a native host should use.
+  detected is what the host read from the display (1 when it cannot tell). The
+  PGUI_SCALE environment variable overrides it when set to a positive integer, so
+  a non-HiDPI display, a test, or a user who wants a different factor can force
+  one. The result is at least 1. Integer factors only: a fractional display factor
+  is rounded by the caller before it reaches here, which keeps the pixel geometry
+  exact. }
+function PgResolveScale(detected: LongInt): LongInt;
+
 implementation
+
+uses
+  SysUtils;
 
 function TWindowHost.PaintOrder: TPgWindowIdArray;
 begin
   PaintOrder := nil;
+end;
+
+function PgResolveScale(detected: LongInt): LongInt;
+var
+  s: String;
+  v, code: LongInt;
+begin
+  s := GetEnvironmentVariable('PGUI_SCALE');
+  if s <> '' then begin
+    Val(s, v, code);
+    if (code = 0) and (v >= 1) then exit(v);
+  end;
+  if detected < 1 then detected := 1;
+  PgResolveScale := detected;
 end;
 
 

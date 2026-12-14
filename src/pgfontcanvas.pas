@@ -59,6 +59,12 @@ type
     function  BuildGlyph(codepoint: LongInt): TGlyphSprite;
     function  GlyphOf(codepoint: LongInt): PGlyphSprite;
   protected
+    { the device-pixels-per-logical-pixel factor, at least 1. The widget tree and
+      the theme draw in logical pixels; a HiDPI backend passes a scale above 1 so
+      the canvas rasterizes at device resolution. The glyph face is opened at the
+      device size, so its metrics are device pixels; the logical text metrics this
+      class reports divide them back down. See pgcanvasmem for the geometry side. }
+    FScale:  LongInt;
     {** composite sprite s at the top-left (dstX, dstY), tinting its coverage to
       ink and honouring ink's own alpha. s^.Backend is the backend's to use and
       cache; a software backend ignores it and reads s^.Cov. }
@@ -68,9 +74,13 @@ type
     procedure DoFreeGlyph(s: PGlyphSprite); virtual;
   public
     {** the canvas lays out and rasterizes text through face. It frees neither
-      the face nor anything the face owns; it owns only its glyph cache. }
-    constructor Create(face: TFontFace);
+      the face nor anything the face owns; it owns only its glyph cache. scale is
+      the device-pixels-per-logical-pixel factor, at least 1; face must be opened
+      at the device size (its nominal size times scale) so glyphs are crisp. }
+    constructor Create(face: TFontFace; scale: LongInt = 1);
     destructor Destroy; override;
+    { the device-pixels-per-logical-pixel factor in force, at least 1. }
+    property Scale: LongInt read FScale;
 
     procedure FrameRect(const r: TRect; c: TColor); override;
     procedure HLine(x1, x2, y: LongInt; c: TColor); override;
@@ -79,7 +89,7 @@ type
     function  TextWidth(const s: String): LongInt; override;
     function  TextHeight: LongInt; override;
     procedure DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
-                         ofs, scale: LongInt; ink: TColor); override;
+                         ofs, mag: LongInt; ink: TColor); override;
     {** composite an arbitrary 8-bit coverage mask (w*h bytes, row-major, one
       byte per pixel) at the top-left (x, y), tinted to ink and honouring ink's
       alpha. It overrides the base threshold fallback with a true blend, through
@@ -93,11 +103,13 @@ implementation
 
 { ---- lifetime ---- }
 
-constructor TFontCanvas.Create(face: TFontFace);
+constructor TFontCanvas.Create(face: TFontFace; scale: LongInt = 1);
 var
   i: LongInt;
 begin
   inherited Create;
+  if scale < 1 then scale := 1;
+  FScale := scale;
   FFace := face;
   for i := 0 to GlyphCacheMax - 1 do FCache[i] := nil;
   if (FFace <> nil) and FFace.IsValid then begin
@@ -228,8 +240,11 @@ var
   cached: Boolean;
 begin
   if (FFace = nil) or not FFace.IsValid then exit;
-  pen := x;
-  baseline := y + FAscent;
+  { pen, baseline, and the glyph advances are all device pixels: the face is
+    opened at the device size, and DrawSprite composites in the device buffer. At
+    scale 1 this is x and y unchanged. }
+  pen := x * FScale;
+  baseline := y * FScale + FAscent;
   prev := 0;
   i := 1;
   while i <= Length(s) do begin
@@ -264,26 +279,32 @@ begin
     w := w + FFace.Advance(cp);
     prev := cp;
   end;
-  TextWidth := w;
+  { the face is at the device size, so w is device pixels; the widgets measure in
+    logical pixels. Round to the nearest logical pixel. Identity at scale 1. }
+  TextWidth := (w + FScale div 2) div FScale;
 end;
 
 function TFontCanvas.TextHeight: LongInt;
 begin
-  TextHeight := FTextH;
+  TextHeight := (FTextH + FScale div 2) div FScale;
 end;
 
 { ---- 1-bit bitmaps (icons, custom glyphs) ---- }
 
 procedure TFontCanvas.DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
-  ofs, scale: LongInt; ink: TColor);
+  ofs, mag: LongInt; ink: TColor);
 var
   temp: TGlyphSprite;
-  row, cb, k, col, sx, sy, sw, sh: LongInt;
+  row, cb, k, col, sx, sy, sw, sh, esc: LongInt;
   b: Byte;
 begin
-  if (w <= 0) or (h <= 0) or (scale <= 0) then exit;
-  sw := w * scale;
-  sh := h * scale;
+  if (w <= 0) or (h <= 0) or (mag <= 0) then exit;
+  { the caller's magnification times the device scale, so a 1-bit icon stays
+    crisp at device resolution. The sprite is placed at the device position.
+    esc = mag at scale 1, so this is unchanged on a non-HiDPI backend. }
+  esc := mag * FScale;
+  sw := w * esc;
+  sh := h * esc;
   temp.W := sw;
   temp.H := sh;
   temp.Left := 0; temp.Top := 0; temp.Advance := 0;
@@ -298,28 +319,52 @@ begin
           if (b and (128 shr k)) <> 0 then begin
             col := cb * 8 + k;
             if col < w then
-              for sy := 0 to scale - 1 do
-                for sx := 0 to scale - 1 do
-                  temp.Cov[(row * scale + sy) * sw + (col * scale + sx)] := 255;
+              for sy := 0 to esc - 1 do
+                for sx := 0 to esc - 1 do
+                  temp.Cov[(row * esc + sy) * sw + (col * esc + sx)] := 255;
           end;
     end;
-  DrawSprite(x, y, @temp, ink);
+  DrawSprite(x * FScale, y * FScale, @temp, ink);
   DoFreeGlyph(@temp);
 end;
 
 procedure TFontCanvas.DrawCoverage(x, y, w, h: LongInt; const cov: array of Byte; ink: TColor);
 var
   temp: TGlyphSprite;
-  n: LongInt;
+  n, dw, dh, row, col, sx, sy: LongInt;
+  v: Byte;
 begin
   if (w <= 0) or (h <= 0) then exit;
-  temp.W := w; temp.H := h;
+  if FScale = 1 then begin
+    { the common path: the coverage is placed one to one. }
+    temp.W := w; temp.H := h;
+    temp.Left := 0; temp.Top := 0; temp.Advance := 0;
+    temp.Backend := nil; temp.Loaded := True;
+    n := w * h;
+    SetLength(temp.Cov, n);
+    if n > 0 then Move(cov[0], temp.Cov[0], n);
+    DrawSprite(x, y, @temp, ink);
+    DoFreeGlyph(@temp);
+    exit;
+  end;
+  { HiDPI: nearest-upscale the mask to device resolution and place it at the
+    device position. An icon drawn through here is a box-magnified version of its
+    logical coverage; crisper than a blurred present, and the vector renderer may
+    later rasterize straight at the device size for a sharper result. }
+  dw := w * FScale; dh := h * FScale;
+  temp.W := dw; temp.H := dh;
   temp.Left := 0; temp.Top := 0; temp.Advance := 0;
   temp.Backend := nil; temp.Loaded := True;
-  n := w * h;
-  SetLength(temp.Cov, n);
-  if n > 0 then Move(cov[0], temp.Cov[0], n);
-  DrawSprite(x, y, @temp, ink);
+  SetLength(temp.Cov, dw * dh);
+  for row := 0 to h - 1 do
+    for col := 0 to w - 1 do begin
+      v := cov[row * w + col];
+      if v = 0 then continue;
+      for sy := 0 to FScale - 1 do
+        for sx := 0 to FScale - 1 do
+          temp.Cov[(row * FScale + sy) * dw + (col * FScale + sx)] := v;
+    end;
+  DrawSprite(x * FScale, y * FScale, @temp, ink);
   DoFreeGlyph(@temp);
 end;
 

@@ -83,10 +83,13 @@ var
   mmi: MINMAXINFO;
   style: LONG_PTR;
 
+  { cx, cy are logical client offsets; the window rect is device pixels, so scale
+    the offset by the host factor. At scale 1 this is unchanged. }
   function NcHit(cx, cy: LongInt): LRESULT;
   begin
     GetWindowRect(h, @wr);
-    NcHit := SendMessage(h, WM_NCHITTEST, 0, LParam2(wr.Left + cx, wr.Top + cy));
+    NcHit := SendMessage(h, WM_NCHITTEST, 0,
+      LParam2(wr.Left + cx * host.Scale, wr.Top + cy * host.Scale));
   end;
 
 begin
@@ -102,7 +105,9 @@ begin
 
   FillChar(mmi, SizeOf(mmi), 0);
   SendMessage(h, WM_GETMINMAXINFO, 0, LPARAM(@mmi));
-  if (mmi.ptMinTrackSize.x <> 140) or (mmi.ptMinTrackSize.y <> 100) then
+  { the clamp is in device pixels: the logical minimum times the scale. }
+  if (mmi.ptMinTrackSize.x <> 140 * host.Scale)
+     or (mmi.ptMinTrackSize.y <> 100 * host.Scale) then
     Fail('the min-size clamp was not applied');
 
   style := GetWindowLongPtr(h, GWL_STYLE);
@@ -132,16 +137,19 @@ begin
   h := host.NativeWindow(id);
   if h = 0 then Fail('no native window handle');
 
-  SendMessage(h, WM_LBUTTONDOWN, 0, LParam2(30, 40));
+  { mouse coordinates are device pixels; the literals are logical, so scale them.
+    At scale 1 these are unchanged. }
+  SendMessage(h, WM_LBUTTONDOWN, 0, LParam2(30 * host.Scale, 40 * host.Scale));
   SendMessage(h, WM_MOUSEWHEEL, WPARAM(WHEEL_DELTA shl 16), 0);   { wheel up }
-  SendMessage(h, WM_MOUSEMOVE, 0, LParam2(55, 66));
+  SendMessage(h, WM_MOUSEMOVE, 0, LParam2(55 * host.Scale, 66 * host.Scale));
   SendMessage(h, WM_KEYDOWN, VK_TAB, 0);                          { a nav key }
   { WM_CHAR is text, so post it the Unicode way: SendMessageW passes the UTF-16
     code units through to the Unicode window without an ANSI round trip. }
   SendMessageW(h, WM_CHAR, Ord('a'), 0);                          { a text char }
   SendMessageW(h, WM_CHAR, $D83D, 0); { an astral char, U+1F600, as a UTF-16 }
   SendMessageW(h, WM_CHAR, $DE00, 0); { surrogate pair: high half then low half }
-  SendMessage(h, WM_SIZE, SIZE_RESTORED, LParam2(NewW, NewH));    { a resize }
+  { a WM_SIZE carries the device client size; the logical size is NewW by NewH. }
+  SendMessage(h, WM_SIZE, SIZE_RESTORED, LParam2(NewW * host.Scale, NewH * host.Scale));
   SendMessage(h, WM_CLOSE, 0, 0);                                 { the close box }
 
   gotDown := False; gotWheel := False; gotMove := False;

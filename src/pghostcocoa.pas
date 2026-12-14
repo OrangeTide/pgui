@@ -87,6 +87,7 @@ type
   private
     FReady: Boolean;
     FLastError: String;
+    FScale: LongInt;   { device pixels per logical point, at least 1 }
     {$IFDEF DARWIN}
     FApp:   NSApplication;
     FFace:  TFontFace;
@@ -101,6 +102,7 @@ type
     FResizeKind:       TPgHitKind;
     FResizeStartFrame: NSRect;
     FResizeStartMouse: NSPoint;
+    function DetectScale: LongInt;
     function IndexById(id: TPgWindowId): LongInt;
     function Add(const rec: TCocoaWindowRec): LongInt;
     function MakeImage(i: LongInt): NSImage;
@@ -123,6 +125,8 @@ type
     destructor Destroy; override;
     property Ready: Boolean read FReady;
     property LastError: String read FLastError;
+    { device pixels per logical point, at least 1. }
+    property Scale: LongInt read FScale;
 
     function OpenWindow(const title: String; w, h: LongInt): TPgWindowId; override;
     procedure CloseWindow(id: TPgWindowId); override;
@@ -500,10 +504,31 @@ begin
   { route the widget clipboard through NSPasteboard }
   PgClipGetHook := @CocoaClipGet;
   PgClipSetHook := @CocoaClipSet;
-  FFace := PgOpenFace(fontPath, fontSize);
+  { the Retina backing scale, rounded, or 1; PGUI_SCALE overrides. The face is
+    opened at the device size so glyphs are crisp, and the canvas reports logical
+    metrics. Cocoa already gives input in logical points, so only the buffer, the
+    image, and the font scale. }
+  FScale := PgResolveScale(DetectScale);
+  FFace := PgOpenFace(fontPath, fontSize * FScale);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open a font (tried ' + fontPath + ')';
   gHost := Self;
+end;
+
+{ The main screen's backing scale factor, rounded to a whole number, at least 1.
+  On a Retina display this is 2 (or 3); on a 1x display, 1. PGUI_SCALE can still
+  force a factor through PgResolveScale. }
+function TCocoaHost.DetectScale: LongInt;
+var
+  scr: NSScreen;
+  f: Double;
+begin
+  DetectScale := 1;
+  scr := NSScreen.mainScreen;
+  if scr = nil then exit;
+  f := scr.backingScaleFactor;
+  DetectScale := Round(f);
+  if DetectScale < 1 then DetectScale := 1;
 end;
 
 constructor TCocoaHost.Create(fontSize: LongInt);
@@ -611,7 +636,7 @@ begin
   rec.Win.setDelegate(NSWindowDelegateProtocol(d));
   rec.Delegate := d;
 
-  rec.Canvas := TMemCanvas.Create(FFace, w, h);
+  rec.Canvas := TMemCanvas.Create(FFace, w, h, FScale);
   rec.W := w;
   rec.H := h;
   rec.InUse := True;
@@ -694,7 +719,7 @@ begin
   if (w <= 0) or (h <= 0) then exit;
   FWindows[i].View.setFrame(NSMakeRect(0, 0, w, h));
   FWindows[i].Canvas.Free;
-  FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h);
+  FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h, FScale);
   FWindows[i].W := w;
   FWindows[i].H := h;
   FillChar(ev, SizeOf(ev), 0);
@@ -852,16 +877,20 @@ var
   cg:   CGImageRef;
   rep:  NSBitmapImageRep;
   img:  NSImage;
-  w, h: LongInt;
+  w, h, dw, dh: LongInt;
 begin
   MakeImage := nil;
   w := FWindows[i].W;
   h := FWindows[i].H;
   if (w <= 0) or (h <= 0) then exit;
+  { the CGImage carries the device pixels; the NSImage's logical size is the point
+    size, so AppKit draws the extra pixels crisply on a Retina backing. }
+  dw := FWindows[i].Canvas.DeviceWidth;
+  dh := FWindows[i].Canvas.DeviceHeight;
   cs := CGColorSpaceCreateDeviceRGB;
   prov := CGDataProviderCreateWithData(nil, FWindows[i].Canvas.Pixels,
-    w * h * 4, nil);
-  cg := CGImageCreate(w, h, 8, 32, w * 4, cs,
+    dw * dh * 4, nil);
+  cg := CGImageCreate(dw, dh, 8, 32, dw * 4, cs,
     kCGImageAlphaNoneSkipFirst or kCGBitmapByteOrder32Little,
     prov, nil, 0, kCGRenderingIntentDefault);
   CGColorSpaceRelease(cs);

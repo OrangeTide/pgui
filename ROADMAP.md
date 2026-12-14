@@ -60,11 +60,13 @@ performance, and structure work. The per-change detail is in
 
 All deferred by choice; none is a current commitment.
 
-- **HiDPI for the OS-native backends.** The X11, Win32, and Cocoa hosts run at 1x.
-  Real HiDPI is one cross-backend change: scale the software canvas and the input
-  coordinates by the display's factor and present at device resolution. It was
-  deferred the same way on all three (Arcs 22 and 25) so it lands once, not per
-  platform.
+- **Fractional and per-monitor HiDPI.** Integer HiDPI is done: the software canvas
+  takes a scale factor, the three OS-native backends render at device resolution
+  and map input back to logical pixels, and `PGUI_SCALE` overrides the detected
+  factor (see the changelog). What is left is fractional scaling (1.5x), which the
+  integer-only geometry rounds today, and following a window live as it moves
+  between monitors of different density. The SDL backend still runs at 1x and
+  keeps its own high-DPI story.
 - **Lite-bundle release automation.** `make lite` builds the lite embedding source
   bundle and its tarball on demand. A GitHub Action to build it on a tag and attach
   it to the release is not wired yet (Arc 26).

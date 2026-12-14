@@ -7,6 +7,21 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Added
 
+- HiDPI support for the three OS-native backends (X11, Win32, Cocoa). The software
+  canvas takes a scale factor: the widget tree and the theme keep drawing in
+  logical pixels, while the backing buffer and the glyph rasterization run at
+  device resolution, so text and lines are crisp on a Retina or high-DPI display
+  rather than magnified. The glyph boundary table stays indexed by the real text
+  and the logical text metrics divide the device metrics back down, so layout is
+  unchanged. Each host sizes its window and buffer at the device resolution, opens
+  its font at the device size, maps input back to logical pixels, and presents at
+  device resolution; the X11 host reads the factor from `Xft.dpi`, Win32 from the
+  system DPI, and Cocoa from the backing scale factor. `PGUI_SCALE` overrides the
+  detected factor. Scale is an integer: a fractional display factor is rounded, so
+  the pixel geometry stays exact. The SDL and embedded backends are unchanged. A
+  new headless `hidpi` test covers the canvas, and the `x11`, `win32`, and `cocoa`
+  host tests each run again at scale 2.
+
 - `TTextField` takes an optional `EchoChar`, for a password field. When it is set,
   the field draws that one glyph per character in place of the real text, and
   suppresses Copy and Cut so the hidden text cannot be lifted from the clipboard;

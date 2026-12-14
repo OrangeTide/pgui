@@ -46,11 +46,13 @@ type
   private
     FReady: Boolean;
     FLastError: String;
+    FScale:   LongInt;   { device pixels per logical pixel, at least 1 }
     {$IFDEF WINDOWS}
     FInst:    HINST;
     FFace:    TFontFace;
     FWindows: array of TWin32WindowRec;
     FNextId:  TPgWindowId;
+    function DetectScale: LongInt;
     function IndexById(id: TPgWindowId): LongInt;
     function IndexByHwnd(hwnd: HWND): LongInt;
     function Add(const rec: TWin32WindowRec): LongInt;
@@ -68,6 +70,8 @@ type
     destructor Destroy; override;
     property Ready: Boolean read FReady;
     property LastError: String read FLastError;
+    { device pixels per logical pixel, at least 1. }
+    property Scale: LongInt read FScale;
 
     function OpenWindow(const title: String; w, h: LongInt): TPgWindowId; override;
     procedure CloseWindow(id: TPgWindowId); override;
@@ -232,9 +236,40 @@ begin
   gWin32Host := Self;
   PgClipGetHook := @Win32ClipGet;
   PgClipSetHook := @Win32ClipSet;
-  FFace := PgOpenFace(fontPath, fontSize);
+  { the display scale: the system DPI over 96, rounded, or 1; PGUI_SCALE overrides.
+    The face is opened at the device size so glyphs are crisp, and the canvas
+    reports logical metrics. }
+  FScale := PgResolveScale(DetectScale);
+  FFace := PgOpenFace(fontPath, fontSize * FScale);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open a font (tried ' + fontPath + ')';
+end;
+
+{ Make the process DPI-aware so Windows does not bitmap-stretch our windows, then
+  read the system DPI and round it to a whole factor of 96. Both calls are loaded
+  dynamically, so the host links on an older Windows that lacks them; there the
+  scale falls back to 1 and PGUI_SCALE can still force a factor. }
+function TWin32Host.DetectScale: LongInt;
+type
+  TSetAware = function: BOOL; stdcall;
+  TGetDpi = function: UINT; stdcall;
+var
+  u32: HMODULE;
+  setAware: TSetAware;
+  getDpi: TGetDpi;
+  dpi: UINT;
+begin
+  DetectScale := 1;
+  u32 := GetModuleHandle('user32.dll');
+  if u32 = 0 then exit;
+  Pointer(setAware) := GetProcAddress(u32, 'SetProcessDPIAware');
+  if Assigned(setAware) then setAware();
+  Pointer(getDpi) := GetProcAddress(u32, 'GetDpiForSystem');
+  if not Assigned(getDpi) then exit;
+  dpi := getDpi();
+  if dpi = 0 then exit;
+  DetectScale := (LongInt(dpi) + 48) div 96;
+  if DetectScale < 1 then DetectScale := 1;
 end;
 
 constructor TWin32Host.Create(fontSize: LongInt);
@@ -309,18 +344,23 @@ procedure TWin32Host.Blit(i: LongInt);
 var
   dc: HDC;
   bi: BITMAPINFO;
+  dw, dh: LongInt;
 begin
   if FWindows[i].Canvas.Pixels = nil then exit;
+  { the DIB and the client are both device pixels (logical size times the scale),
+    so the blit is one to one. }
+  dw := FWindows[i].Canvas.DeviceWidth;
+  dh := FWindows[i].Canvas.DeviceHeight;
   FillChar(bi, SizeOf(bi), 0);
   bi.bmiHeader.biSize := SizeOf(BITMAPINFOHEADER);
-  bi.bmiHeader.biWidth := FWindows[i].W;
-  bi.bmiHeader.biHeight := -FWindows[i].H;   { negative: a top-down buffer }
+  bi.bmiHeader.biWidth := dw;
+  bi.bmiHeader.biHeight := -dh;   { negative: a top-down buffer }
   bi.bmiHeader.biPlanes := 1;
   bi.bmiHeader.biBitCount := 32;
   bi.bmiHeader.biCompression := BI_RGB;
   dc := GetDC(FWindows[i].Hwnd);
-  StretchDIBits(dc, 0, 0, FWindows[i].W, FWindows[i].H,
-    0, 0, FWindows[i].W, FWindows[i].H, FWindows[i].Canvas.Pixels, bi,
+  StretchDIBits(dc, 0, 0, dw, dh,
+    0, 0, dw, dh, FWindows[i].Canvas.Pixels, bi,
     DIB_RGB_COLORS, SRCCOPY);
   ReleaseDC(FWindows[i].Hwnd, dc);
 end;
@@ -341,13 +381,16 @@ begin
     WM_NCHITTEST), while WM_NCCALCSIZE strips the frame so the client fills the
     whole window and the canvas maps one-to-one. }
   wtitle := UTF8Decode(title);
+  { the window is sized in device pixels (logical times the scale); the client
+    fills it, so the canvas maps one to one onto the client. }
   rec.Hwnd := CreateWindowExW(0, PgWin32Class, PWideChar(wtitle),
-    WS_POPUP or WS_THICKFRAME, CW_USEDEFAULT, CW_USEDEFAULT, w, h, 0, 0, FInst, nil);
+    WS_POPUP or WS_THICKFRAME, CW_USEDEFAULT, CW_USEDEFAULT,
+    w * FScale, h * FScale, 0, 0, FInst, nil);
   if rec.Hwnd = 0 then begin
     FLastError := 'could not create a window';
     exit;
   end;
-  rec.Canvas := TMemCanvas.Create(FFace, w, h);
+  rec.Canvas := TMemCanvas.Create(FFace, w, h, FScale);
   rec.Id := FNextId;
   Inc(FNextId);
   rec.W := w;
@@ -413,11 +456,12 @@ begin
   if (w = FWindows[i].W) and (h = FWindows[i].H) then exit;
   if (w <= 0) or (h <= 0) then exit;
   FWindows[i].Canvas.Free;
-  FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h);
+  FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h, FScale);
   FWindows[i].W := w;
   FWindows[i].H := h;
-  { the client fills the whole borderless window, so the outer size is w by h. }
-  SetWindowPos(FWindows[i].Hwnd, 0, 0, 0, w, h,
+  { the client fills the whole borderless window, so the outer size is the device
+    size, the logical size times the scale. }
+  SetWindowPos(FWindows[i].Hwnd, 0, 0, 0, w * FScale, h * FScale,
     SWP_NOMOVE or SWP_NOZORDER or SWP_NOACTIVATE);
 end;
 
@@ -461,7 +505,7 @@ end;
 
 { Enqueue a plain mouse event (down, up, or move) with the modifier state. }
 procedure MouseEvent(winId: TPgWindowId; kind: TPgEventKind;
-  lp: LPARAM; button: LongInt);
+  lp: LPARAM; button: LongInt; scale: LongInt);
 var
   ev: TPgEvent;
 begin
@@ -469,8 +513,9 @@ begin
   ev.Text := '';
   ev.Kind := kind;
   ev.Window := winId;
-  ev.X := SmallInt(Word(lp and $FFFF));
-  ev.Y := SmallInt(Word((lp shr 16) and $FFFF));
+  { the client coordinates are device pixels; the app works in logical pixels. }
+  ev.X := SmallInt(Word(lp and $FFFF)) div scale;
+  ev.Y := SmallInt(Word((lp shr 16) and $FFFF)) div scale;
   ev.Button := button;
   ev.Shift := (GetKeyState(VK_SHIFT) and $8000) <> 0;
   ev.Ctrl := (GetKeyState(VK_CONTROL) and $8000) <> 0;
@@ -514,13 +559,13 @@ begin
   id := FWindows[i].Id;
 
   case msg of
-    WM_LBUTTONDOWN: begin CapturePress(hwnd); MouseEvent(id, peMouseDown, lp, 0); handled := True; end;
-    WM_LBUTTONUP:   begin MouseEvent(id, peMouseUp, lp, 0); CaptureRelease; handled := True; end;
-    WM_MBUTTONDOWN: begin CapturePress(hwnd); MouseEvent(id, peMouseDown, lp, 1); handled := True; end;
-    WM_MBUTTONUP:   begin MouseEvent(id, peMouseUp, lp, 1); CaptureRelease; handled := True; end;
-    WM_RBUTTONDOWN: begin CapturePress(hwnd); MouseEvent(id, peMouseDown, lp, 2); handled := True; end;
-    WM_RBUTTONUP:   begin MouseEvent(id, peMouseUp, lp, 2); CaptureRelease; handled := True; end;
-    WM_MOUSEMOVE:   begin MouseEvent(id, peMouseMove, lp, 0); handled := True; end;
+    WM_LBUTTONDOWN: begin CapturePress(hwnd); MouseEvent(id, peMouseDown, lp, 0, FScale); handled := True; end;
+    WM_LBUTTONUP:   begin MouseEvent(id, peMouseUp, lp, 0, FScale); CaptureRelease; handled := True; end;
+    WM_MBUTTONDOWN: begin CapturePress(hwnd); MouseEvent(id, peMouseDown, lp, 1, FScale); handled := True; end;
+    WM_MBUTTONUP:   begin MouseEvent(id, peMouseUp, lp, 1, FScale); CaptureRelease; handled := True; end;
+    WM_RBUTTONDOWN: begin CapturePress(hwnd); MouseEvent(id, peMouseDown, lp, 2, FScale); handled := True; end;
+    WM_RBUTTONUP:   begin MouseEvent(id, peMouseUp, lp, 2, FScale); CaptureRelease; handled := True; end;
+    WM_MOUSEMOVE:   begin MouseEvent(id, peMouseMove, lp, 0, FScale); handled := True; end;
 
     WM_MOUSEWHEEL:
       begin
@@ -532,8 +577,8 @@ begin
         pt.x := SmallInt(Word(lp and $FFFF));
         pt.y := SmallInt(Word((lp shr 16) and $FFFF));
         ScreenToClient(hwnd, @pt);
-        ev.X := pt.x;
-        ev.Y := pt.y;
+        ev.X := pt.x div FScale;
+        ev.Y := pt.y div FScale;
         ev.Wheel := SmallInt(Word((wp shr 16) and $FFFF)) div WHEEL_DELTA;
         EnqEvent(ev);
         handled := True;
@@ -614,12 +659,14 @@ begin
     WM_SIZE:
       begin
         if wp <> SIZE_MINIMIZED then begin
-          nw := SmallInt(Word(lp and $FFFF));
-          nh := SmallInt(Word((lp shr 16) and $FFFF));
+          { the client size is device pixels; the canvas and the reported size are
+            logical. }
+          nw := SmallInt(Word(lp and $FFFF)) div FScale;
+          nh := SmallInt(Word((lp shr 16) and $FFFF)) div FScale;
           if (nw > 0) and (nh > 0)
              and ((nw <> FWindows[i].W) or (nh <> FWindows[i].H)) then begin
             FWindows[i].Canvas.Free;
-            FWindows[i].Canvas := TMemCanvas.Create(FFace, nw, nh);
+            FWindows[i].Canvas := TMemCanvas.Create(FFace, nw, nh, FScale);
             FWindows[i].W := nw;
             FWindows[i].H := nh;
             FillChar(ev, SizeOf(ev), 0);
@@ -689,7 +736,7 @@ begin
         pt.y := SmallInt(Word((lp shr 16) and $FFFF));
         ScreenToClient(hwnd, @pt);
         if Assigned(FWindows[i].HitProc) then
-          WndMessage := HitToHt(FWindows[i].HitProc(pt.x, pt.y,
+          WndMessage := HitToHt(FWindows[i].HitProc(pt.x div FScale, pt.y div FScale,
             FWindows[i].W, FWindows[i].H, FWindows[i].HitUser))
         else
           WndMessage := HTCLIENT;
@@ -698,8 +745,8 @@ begin
 
     WM_GETMINMAXINFO:
       begin
-        PMINMAXINFO(lp)^.ptMinTrackSize.x := PgWin32MinW;
-        PMINMAXINFO(lp)^.ptMinTrackSize.y := PgWin32MinH;
+        PMINMAXINFO(lp)^.ptMinTrackSize.x := PgWin32MinW * FScale;
+        PMINMAXINFO(lp)^.ptMinTrackSize.y := PgWin32MinH * FScale;
         handled := True;
       end;
   end;
@@ -732,7 +779,7 @@ end;
 
 function TWin32Host.SaveShot(id: TPgWindowId; const path: String): Boolean;
 var
-  i, x, y: LongInt;
+  i, x, y, dw, dh: LongInt;
   src: PLongWord;
   img: TFPMemoryImage;
   wr: TFPWriterPNG;
@@ -744,12 +791,15 @@ begin
   if i < 0 then exit;
   src := PLongWord(FWindows[i].Canvas.Pixels);
   if src = nil then exit;
-  img := TFPMemoryImage.Create(FWindows[i].W, FWindows[i].H);
+  { capture the real device pixels, so a HiDPI shot is full resolution }
+  dw := FWindows[i].Canvas.DeviceWidth;
+  dh := FWindows[i].Canvas.DeviceHeight;
+  img := TFPMemoryImage.Create(dw, dh);
   try
     c.alpha := alphaOpaque;
-    for y := 0 to FWindows[i].H - 1 do
-      for x := 0 to FWindows[i].W - 1 do begin
-        px := src[y * FWindows[i].W + x];
+    for y := 0 to dh - 1 do
+      for x := 0 to dw - 1 do begin
+        px := src[y * dw + x];
         { expand each 8-bit channel to the 16-bit TFPColor channel }
         c.red := ((px shr 16) and $FF) * $101;
         c.green := ((px shr 8) and $FF) * $101;

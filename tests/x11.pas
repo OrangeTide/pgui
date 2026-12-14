@@ -88,8 +88,11 @@ var
     FillChar(e, SizeOf(e), 0);
     e.xbutton.display := dpy; e.xbutton.window := win; e.xbutton.root := root;
     e.xbutton.same_screen := TBool(1); e.xbutton.send_event := TBool(1);
-    e.xbutton.button := 1; e.xbutton.x := wx; e.xbutton.y := wy;
-    e.xbutton.x_root := rx; e.xbutton.y_root := ry;
+    { the arguments are logical; a real event carries device pixels. At scale 1
+      these multiplications are the identity. }
+    e.xbutton.button := 1;
+    e.xbutton.x := wx * host.Scale; e.xbutton.y := wy * host.Scale;
+    e.xbutton.x_root := rx * host.Scale; e.xbutton.y_root := ry * host.Scale;
     e._type := ButtonPress;
     XSendEvent(dpy, win, TBool(0), ButtonPressMask, @e);
   end;
@@ -111,7 +114,7 @@ var
     FillChar(e, SizeOf(e), 0);
     e.xmotion.display := dpy; e.xmotion.window := win; e.xmotion.root := root;
     e.xmotion.same_screen := TBool(1); e.xmotion.send_event := TBool(1);
-    e.xmotion.x_root := rx; e.xmotion.y_root := ry;
+    e.xmotion.x_root := rx * host.Scale; e.xmotion.y_root := ry * host.Scale;
     e._type := MotionNotify;
     XSendEvent(dpy, win, TBool(0), PointerMotionMask, @e);
   end;
@@ -166,7 +169,9 @@ begin
   Pump;
   if downs <> 0 then Fail('a title press leaked a mouse down');
   XGetGeometry(dpy, win, @gr, @gx, @gy, @gw, @gh, @gbw, @gdep);
-  if (gx <> 15) or (gy <> 25) then Fail('the title drag did not move the window');
+  { the window position is device pixels; the move was by a logical (15, 25). }
+  if (gx <> 15 * host.Scale) or (gy <> 25 * host.Scale) then
+    Fail('the title drag did not move the window');
 
   { 5. a corner press resizes: the server ConfigureNotify rebuilds the canvas. }
   Press(416, 256, 500, 500);   { bottom-right corner in window coords }
@@ -263,7 +268,10 @@ var
     FillChar(e, SizeOf(e), 0);
     e.xbutton.display := dpy; e.xbutton.window := win; e.xbutton.root := root;
     e.xbutton.same_screen := TBool(1); e.xbutton.send_event := TBool(1);
-    e.xbutton.button := btn; e.xbutton.x := x; e.xbutton.y := y;
+    { the x, y a press carries are device pixels; the arguments are logical, so
+      scale them up by the host's factor. At scale 1 this is unchanged. }
+    e.xbutton.button := btn;
+    e.xbutton.x := x * host.Scale; e.xbutton.y := y * host.Scale;
     Post(e, kind, mask);
   end;
 
@@ -273,7 +281,7 @@ var
     FillChar(e, SizeOf(e), 0);
     e.xmotion.display := dpy; e.xmotion.window := win; e.xmotion.root := root;
     e.xmotion.same_screen := TBool(1); e.xmotion.send_event := TBool(1);
-    e.xmotion.x := x; e.xmotion.y := y;
+    e.xmotion.x := x * host.Scale; e.xmotion.y := y * host.Scale;
     Post(e, MotionNotify, PointerMotionMask);
   end;
 
@@ -314,7 +322,8 @@ var
     FillChar(e, SizeOf(e), 0);
     e.xconfigure.display := dpy; e.xconfigure.window := win; e.xconfigure.event := win;
     e.xconfigure.send_event := TBool(1);
-    e.xconfigure.width := w; e.xconfigure.height := h;
+    { a configure reports device pixels; the arguments are the logical size. }
+    e.xconfigure.width := w * host.Scale; e.xconfigure.height := h * host.Scale;
     Post(e, ConfigureNotify, StructureNotifyMask);
   end;
 

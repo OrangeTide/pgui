@@ -120,6 +120,12 @@ at run time. The C glue links FreeType itself, so no flag is needed for it.
 .TP
 .B PGUI_FONT
 A TrueType font file to use instead of the discovered system font.
+.TP
+.B PGUI_SCALE
+An integer HiDPI scale factor for the X11, Win32, and Cocoa hosts, overriding the
+factor read from the display. The widgets stay in logical pixels while the window
+renders at this many device pixels per logical pixel. Unset, the host reads the
+display's own factor.
 .SH FILES
 .TP
 .I PREFIX/share/pgui/src
