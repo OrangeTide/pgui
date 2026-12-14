@@ -6,7 +6,7 @@ rich-text area, and a Finder-style file-manager window in the System 7 style.
 Everything else builds those two from small reusable widgets.
 
 **Status.** The planned work is built. All 26 arcs shipped, the tree is green,
-and the latest tagged release is v0.2.0. This file now tracks what is left and
+and the latest tagged release is v0.3.0. This file now tracks what is left and
 the ideas not yet scheduled. The full development history, arc by arc, is in the
 git log and [CHANGELOG.md](CHANGELOG.md); the architecture and the decisions
 behind it are in [DESIGN.md](DESIGN.md).
@@ -53,8 +53,12 @@ performance, and structure work. The per-change detail is in
   window slots; the Win32 host captures the mouse through a drag and takes astral
   text through a Unicode window; the X11 host reads large pastes over the INCR
   protocol, fails clearly on an unsupported visual, and takes composed and
-  non-ASCII text as UTF-8 through an input method. A few lower-priority items
-  noted in the review remain.
+  non-ASCII text as UTF-8 through an input method. The lower-priority items noted
+  in the review were cleared afterward: the syntax highlighter ends a string at
+  the line end, the config reader keeps a section header with a trailing comment
+  and a `#rrggbb` value, the save dialog asks before overwriting a filter-hidden
+  file, a widget detaches from its parent when freed directly, and the embedded
+  font's FP-exception mask is documented.
 
 ## Remaining work
 
