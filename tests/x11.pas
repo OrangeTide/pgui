@@ -337,6 +337,11 @@ var
   pass, w, h: LongInt;
   gotDown, gotWheel, gotMove, gotTab, gotText, gotResize, gotClose: Boolean;
   gotUtf8: Boolean;
+  nameType: TAtom;
+  nameFmt: cint;
+  nameItems, nameAfter: culong;
+  nameProp: PByte;
+  nameGot: RawByteString;
 begin
   dpy := host.NativeDisplay;
   win := host.NativeWindow(id);
@@ -398,6 +403,20 @@ begin
   { the resize must have rebuilt the canvas to the new size }
   host.GetWindowSize(id, w, h);
   if (w <> NewW) or (h <> NewH) then Fail('the canvas did not follow the resize');
+
+  { the title goes out as UTF-8 through _NET_WM_NAME: set one with a non-ASCII
+    byte and read the property back. }
+  host.SetTitle(id, 'caf' + Chr($C3) + Chr($A9));   { "cafe" with an acute e }
+  XSync(dpy, TBool(0));
+  nameProp := nil;
+  if XGetWindowProperty(dpy, win, XInternAtom(dpy, '_NET_WM_NAME', TBool(0)),
+       0, 1024, TBool(0), XInternAtom(dpy, 'UTF8_STRING', TBool(0)),
+       @nameType, @nameFmt, @nameItems, @nameAfter, @nameProp) <> Success then
+    Fail('could not read _NET_WM_NAME');
+  SetString(nameGot, PChar(nameProp), nameItems);
+  if nameProp <> nil then XFree(nameProp);
+  if nameGot <> 'caf' + Chr($C3) + Chr($A9) then
+    Fail('_NET_WM_NAME is not the UTF-8 title');
 
   WriteLn('input ok (X2: button, wheel, motion, keys, resize, close)');
 end;

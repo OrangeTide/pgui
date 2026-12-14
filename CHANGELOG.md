@@ -81,6 +81,10 @@ All notable changes to PGUI are recorded here. The format follows
   window an input context, and looks presses up with `Xutf8LookupString`, so a
   dead-key sequence or an accented key becomes the right UTF-8 text. It falls
   back to the plain lookup when no input method is running, so ASCII still works.
+- The X11 host sets the window title as UTF-8. It stored only the legacy
+  `WM_NAME`, which expects Latin-1, so a non-ASCII title went out as mojibake. It
+  now sets `_NET_WM_NAME` as UTF-8, which modern window managers and taskbars
+  read, and keeps the legacy name as a fallback.
 - The X11 host reads a clipboard paste larger than one transfer. A big selection
   arrives through the INCR protocol, which `ClipGet` did not handle, so a paste
   over roughly 256 KB came back wrong. The host now gathers the INCR chunks until

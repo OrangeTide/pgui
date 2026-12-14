@@ -61,6 +61,7 @@ type
     FWmDelete:    TAtom;   { the WM_DELETE_WINDOW protocol atom }
     FMotif:       TAtom;   { _MOTIF_WM_HINTS, to drop the decorations }
     FNetMove:     TAtom;   { _NET_WM_MOVERESIZE, or 0 if the WM lacks it }
+    FNetName:     TAtom;   { _NET_WM_NAME, the UTF-8 window title }
     { the CLIPBOARD selection. A hidden window owns the selection and receives a
       paste, so the clipboard outlives any single PGUI window. }
     FClipWin:     TWindow;
@@ -84,6 +85,7 @@ type
     procedure DropImage(i: LongInt);
     procedure Resized(i, w, h: LongInt);
     procedure SetBorderless(win: TWindow);
+    procedure SetWmName(win: TWindow; const title: String);
     function WmSupports(a: TAtom): Boolean;
     function ChromeKind(i, x, y: LongInt): TPgHitKind;
     procedure BeginChrome(i: LongInt; kind: TPgHitKind; rootX, rootY: LongInt);
@@ -211,6 +213,7 @@ begin
     fall back to tracking the pointer ourselves (the no-WM and simple-WM case). }
   FNetMove := XInternAtom(FDisplay, '_NET_WM_MOVERESIZE', TBool(0));
   if not WmSupports(FNetMove) then FNetMove := 0;
+  FNetName := XInternAtom(FDisplay, '_NET_WM_NAME', TBool(0));
   { the clipboard: a hidden 1x1 window owns the CLIPBOARD selection and receives
     a paste, so copy and paste survive any one PGUI window closing. }
   FClipboard := XInternAtom(FDisplay, 'CLIPBOARD', TBool(0));
@@ -411,6 +414,17 @@ begin
   hints[2] := 0;                     { decorations: none }
   XChangeProperty(FDisplay, win, FMotif, FMotif, 32, PropModeReplace,
     PByte(@hints[0]), 5);
+end;
+
+{ Set the window title. _NET_WM_NAME carries it as UTF-8, which modern window
+  managers and taskbars read; XStoreName sets the legacy WM_NAME too, for an old
+  manager that reads only that (it expects Latin-1, so non-ASCII degrades there,
+  but the EWMH property stays correct). }
+procedure TX11Host.SetWmName(win: TWindow; const title: String);
+begin
+  XChangeProperty(FDisplay, win, FNetName, FUtf8, 8, PropModeReplace,
+    PByte(PChar(title)), Length(title));
+  XStoreName(FDisplay, win, PChar(title));
 end;
 
 { True if the window manager lists the atom in _NET_SUPPORTED on the root. }
@@ -686,7 +700,7 @@ begin
   XSetWMProtocols(FDisplay, rec.Win, @FWmDelete, 1);
   { PGUI draws its own System 7 chrome, so strip the WM's title bar and border. }
   SetBorderless(rec.Win);
-  XStoreName(FDisplay, rec.Win, PChar(title));
+  SetWmName(rec.Win, title);
   XMapWindow(FDisplay, rec.Win);
   rec.Gc := XCreateGC(FDisplay, rec.Win, 0, nil);
   rec.Canvas := TMemCanvas.Create(FFace, w, h);
@@ -735,7 +749,7 @@ var
 begin
   i := IndexById(id);
   if i >= 0 then begin
-    XStoreName(FDisplay, FWindows[i].Win, PChar(title));
+    SetWmName(FWindows[i].Win, title);
     XFlush(FDisplay);
   end;
 end;
