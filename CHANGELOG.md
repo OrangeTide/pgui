@@ -7,6 +7,13 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Changed
 
+- The embedded host (`pghostembed`) drains its event queues in linear time. It
+  dequeued by deleting the front of a dynamic array, which shifted every
+  remaining event down one slot, so draining a burst of N events cost O(n^2). The
+  input and output queues are now fixed-capacity ring buffers with O(1) push and
+  pop and no per-event allocation. The input queue drops the newest event when
+  the caller floods it past the cap, giving the host a bounded depth instead of
+  unbounded growth.
 - The text-edit engine (`pgtextedit`) records undo as per-edit deltas with a
   bounded history, instead of a full copy of the whole text on every edit. Each
   undo step now stores only the changed span (the removed and inserted text) plus

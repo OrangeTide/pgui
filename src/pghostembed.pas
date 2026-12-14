@@ -21,13 +21,38 @@ unit pghostembed;
   the manager's back-to-front order so overlapping windows composite correctly. }
 
 {$mode objfpc}{$H+}
+{$modeswitch advancedrecords}
 
 interface
 
 uses
   pgcanvas, pghost, pgwm, pgsubcanvas, pgtheme;
 
+const
+  { Fixed capacity of each event queue. The ring never grows past this, so the
+    host does no per-event allocation. The input queue rejects a push past the
+    cap (caller backpressure). The output queue only ever holds one input
+    event's fan-out, which is bounded by the window count, so this ceiling sits
+    far above any realistic embedded window count. }
+  EmbQueueCap = 1024;
+
 type
+  { A fixed-capacity FIFO ring of events: O(1) push and pop, no shifting and no
+    allocation. Head is the oldest item; Count items follow it, wrapping. }
+  TEventRing = record
+  private
+    FBuf:   array[0 .. EmbQueueCap - 1] of TPgEvent;
+    FHead:  LongInt;
+    FCount: LongInt;
+  public
+    procedure Clear;
+    { Append ev. Returns False and drops ev when the ring is already full. }
+    function Push(const ev: TPgEvent): Boolean;
+    { Remove the oldest event into ev. Returns False when the ring is empty. }
+    function Pop(out ev: TPgEvent): Boolean;
+    property Count: LongInt read FCount;
+  end;
+
   TEmbWindow = record
     Id:     TPgWindowId;
     Canvas: TSubCanvas;
@@ -45,8 +70,8 @@ type
     FWindows: array of TEmbWindow;
     FNextId:  TPgWindowId;
     FNextX, FNextY: LongInt;    { the cascade origin for the next window }
-    FInQ:     array of TPgEvent;
-    FOutQ:    array of TPgEvent;
+    FInQ:     TEventRing;        { raw caller input, drained in FIFO order }
+    FOutQ:    TEventRing;        { window-targeted events waiting for the caller }
     FCapture: TPgWindowId;      { a window holding a content mouse drag, or 0 }
     FLastFocus: TPgWindowId;    { the last focus we emitted events for }
     FStripH:  LongInt;          { the icon strip height along the bottom }
@@ -112,6 +137,35 @@ begin
   FCapture := 0;
   FLastFocus := 0;
   FStripH := 26;
+  FInQ.Clear;
+  FOutQ.Clear;
+end;
+
+procedure TEventRing.Clear;
+begin
+  FHead := 0;
+  FCount := 0;
+end;
+
+function TEventRing.Push(const ev: TPgEvent): Boolean;
+begin
+  if FCount >= EmbQueueCap then exit(False);
+  FBuf[(FHead + FCount) mod EmbQueueCap] := ev;
+  Inc(FCount);
+  Push := True;
+end;
+
+function TEventRing.Pop(out ev: TPgEvent): Boolean;
+begin
+  if FCount = 0 then begin
+    ev := Default(TPgEvent);
+    exit(False);
+  end;
+  ev := FBuf[FHead];
+  FBuf[FHead] := Default(TPgEvent);   { release the held Text reference }
+  FHead := (FHead + 1) mod EmbQueueCap;
+  Dec(FCount);
+  Pop := True;
 end;
 
 destructor TEmbeddedHost.Destroy;
@@ -146,8 +200,9 @@ end;
 
 procedure TEmbeddedHost.OutPush(const ev: TPgEvent);
 begin
-  SetLength(FOutQ, Length(FOutQ) + 1);
-  FOutQ[High(FOutQ)] := ev;
+  { The output ring holds one input event's fan-out, bounded by the window
+    count, so a push past the cap means far more windows than the host serves. }
+  FOutQ.Push(ev);
 end;
 
 { Tell the shell a window changed size, so it re-lays-out at the new bounds. }
@@ -407,8 +462,9 @@ end;
 
 procedure TEmbeddedHost.PushEvent(const ev: TPgEvent);
 begin
-  SetLength(FInQ, Length(FInQ) + 1);
-  FInQ[High(FInQ)] := ev;
+  { Fixed-capacity input: when the caller floods events past the cap, drop this
+    one rather than let the queue grow without bound. }
+  FInQ.Push(ev);
 end;
 
 { Build a window-local copy of a raw event: same fields, but targeted at win
@@ -568,23 +624,14 @@ end;
 
 function TEmbeddedHost.PollEvent(out ev: TPgEvent): Boolean;
 var
-  i: LongInt;
+  raw: TPgEvent;
 begin
-  { drain raw input into the output queue until it has something to hand back }
-  while (Length(FOutQ) = 0) and (Length(FInQ) > 0) do begin
-    ProcessOne(FInQ[0]);
-    for i := 0 to High(FInQ) - 1 do FInQ[i] := FInQ[i + 1];
-    SetLength(FInQ, Length(FInQ) - 1);
-  end;
-  if Length(FOutQ) = 0 then begin
-    FillChar(ev, SizeOf(ev), 0);
-    ev.Text := '';
-    exit(False);
-  end;
-  ev := FOutQ[0];
-  for i := 0 to High(FOutQ) - 1 do FOutQ[i] := FOutQ[i + 1];
-  SetLength(FOutQ, Length(FOutQ) - 1);
-  PollEvent := True;
+  { Drain raw input through the manager until the output ring has something to
+    hand back. Both rings dequeue in O(1), so a burst of events costs linear
+    time, not quadratic. }
+  while (FOutQ.Count = 0) and FInQ.Pop(raw) do
+    ProcessOne(raw);
+  PollEvent := FOutQ.Pop(ev);
 end;
 
 end.
