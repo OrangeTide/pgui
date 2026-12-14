@@ -7,6 +7,11 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Fixed
 
+- The syntax highlighter ends a string at the line end. A Pascal string cannot
+  span lines, but the scanner ran an opening quote on to the next quote anywhere
+  later, so one stray quote coloured the rest of the buffer as a string. It now
+  stops at a newline as well as at the closing quote. The `editor` test covers an
+  unterminated quote not bleeding onto the next line.
 - The save dialog no longer overwrites a filtered-out file without asking. The
   overwrite check scanned the filtered view (`FModel.Count`/`Entry`), so saving
   over a file the active format filter hid skipped the "Replace?" prompt and

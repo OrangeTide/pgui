@@ -157,12 +157,15 @@ begin
       Emit(runs, start - 1, i - 1, FPalette.Comment, False, True);
       continue;
     end;
-    { string }
+    { string. A Pascal string does not span lines, so stop at a newline as well
+      as at the closing quote; otherwise one stray quote would colour the rest of
+      the buffer as a string. }
     if c = '''' then begin
       start := i;
       Inc(i);
-      while (i <= len) and (text[i] <> '''') do Inc(i);
-      if i <= len then Inc(i);    { include the closing quote }
+      while (i <= len) and (text[i] <> '''')
+            and (text[i] <> #10) and (text[i] <> #13) do Inc(i);
+      if (i <= len) and (text[i] = '''') then Inc(i);   { include the closing quote }
       Emit(runs, start - 1, i - 1, FPalette.Str, False, False);
       continue;
     end;

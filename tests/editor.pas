@@ -70,12 +70,23 @@ begin
     if runs[i].Style.Fg = fg then exit(True);
 end;
 
+{ True if a run of colour fg covers the 0-based byte position pos. }
+function ColorCoversPos(const runs: TStyleRunArray; pos: LongInt; fg: TColor): Boolean;
+var i: LongInt;
+begin
+  ColorCoversPos := False;
+  for i := 0 to High(runs) do
+    if (runs[i].Style.Fg = fg) and (pos >= runs[i].A) and (pos <= runs[i].B) then
+      exit(True);
+end;
+
 procedure RunLogic;
 var
   ed: TEditor;
   syn: TSyntax;
   runs: TStyleRunArray;
   pal: TSyntaxPalette;
+  src2: String;
 begin
   ed := TEditor.Create(nil, theme);
   ed.SetText(Snippet);
@@ -105,6 +116,16 @@ begin
   Check(HasRunColor(runs, pal.Keyword), 'a keyword gets the keyword colour');
   Check(HasRunColor(runs, pal.Comment), 'a comment gets the comment colour');
   Check(HasRunColor(runs, pal.Number), 'a number gets the number colour');
+
+  { an unterminated string stops at the line end: a stray quote on one line must
+    not colour the next line as a string }
+  src2 := 'x := ''oops' + LineEnding + 'plain';
+  runs := syn.Highlight(src2);
+  Check(not ColorCoversPos(runs, Pos('plain', src2) - 1, pal.Str),
+        'an unterminated string does not bleed onto the next line');
+
+  { restore the runs for the snippet the engine check below expects }
+  runs := syn.Highlight(Snippet);
 
   { loading the runs colours the engine text }
   ed.ApplyStyles(runs);
