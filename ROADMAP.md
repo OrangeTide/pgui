@@ -6,7 +6,7 @@ rich-text area, and a Finder-style file-manager window in the System 7 style.
 Everything else builds those two from small reusable widgets.
 
 **Status.** The planned work is built. All 26 arcs shipped, the tree is green,
-and the latest tagged release is v0.3.0. This file now tracks what is left and
+and the latest tagged release is v0.4.0. This file now tracks what is left and
 the ideas not yet scheduled. The full development history, arc by arc, is in the
 git log and [CHANGELOG.md](CHANGELOG.md); the architecture and the decisions
 behind it are in [DESIGN.md](DESIGN.md).
