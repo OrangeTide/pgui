@@ -59,6 +59,30 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Fixed
 
+- The Win32 host holds the mouse through a drag. It set no capture, so a press
+  that dragged outside the window stopped delivering moves and never saw the
+  release, leaving a scrollbar, slider, selection, or window drag stuck the
+  moment the pointer left the window. The host now captures the pointer while a
+  button is down and releases it when the last button comes up.
+- The Win32 host enters characters above the basic plane. The window was an ANSI
+  class, so `WM_CHAR` carried code-page bytes and could not represent an astral
+  character (an emoji, say) at all. The window is now a Unicode class, and the
+  host combines the UTF-16 surrogate pair such a character arrives as into one
+  text event instead of two broken halves.
+- The X11 host fails with a clear message on an unsupported visual. It wrapped
+  its 32-bit canvas in an XImage assuming a TrueColor visual at depth 24 or 32
+  (the modern default); on an 8-bit palette or 16-bit visual that rendered
+  garbage or raised a BadMatch later. It now checks the default visual at startup
+  and reports the mismatch instead.
+- The X11 host reads a clipboard paste larger than one transfer. A big selection
+  arrives through the INCR protocol, which `ClipGet` did not handle, so a paste
+  over roughly 256 KB came back wrong. The host now gathers the INCR chunks until
+  the transfer ends. Verified against a one-megabyte paste.
+- The embedded host reuses a closed window's slot. `OpenWindow` always appended
+  and `CloseWindow` only marked a slot free, so repeatedly opening and closing
+  windows grew the array without bound and every scan walked the dead slots.
+  A new window now takes the first free slot and extends the array only when all
+  are in use.
 - A window no longer keeps a dangling pointer to a freed widget. The window and
   a modal held raw keyboard-focus and mouse-capture pointers, and nothing cleared
   them when a widget was freed, so a callback that rebuilt its own subtree left

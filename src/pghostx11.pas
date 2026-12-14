@@ -66,6 +66,7 @@ type
     FClipboard:   TAtom;   { CLIPBOARD }
     FUtf8:        TAtom;   { UTF8_STRING }
     FTargets:     TAtom;   { TARGETS }
+    FIncr:        TAtom;   { INCR, the marker for a large incremental transfer }
     FClipProp:    TAtom;   { the property a paste is delivered through }
     { manual move/resize tracking, the fallback when the WM offers no
       _NET_WM_MOVERESIZE. The EWMH path hands the drag to the WM instead. }
@@ -86,6 +87,10 @@ type
     procedure BeginChrome(i: LongInt; kind: TPgHitKind; rootX, rootY: LongInt);
     procedure TrackChrome(rootX, rootY: LongInt);
     procedure ServeSelection(const req: TXSelectionRequestEvent);
+    { gather the chunks of an INCR (incremental) selection transfer, the way a
+      large paste arrives: successive PropertyNotify events until a zero-length
+      chunk ends it. }
+    function ReadIncr: String;
     { the CLIPBOARD selection, wired into the pgclip hooks. ClipGet converts the
       selection and waits briefly for the owner to answer; ClipSet takes
       ownership and serves later paste requests. }
@@ -176,6 +181,18 @@ begin
   FRoot := XRootWindow(FDisplay, FScreen);
   FVisual := XDefaultVisual(FDisplay, FScreen);
   FDepth := XDefaultDepth(FDisplay, FScreen);
+  { The software canvas is 32-bit 0xAARRGGBB, which XCreateImage can wrap only on
+    a TrueColor (or DirectColor) visual at depth 24 or 32, the default on any
+    modern server. On an exotic default visual, an 8-bit palette or a 16-bit
+    packed one, fail with a clear message rather than let XCreateImage render
+    garbage or raise a BadMatch later. }
+  if ((FVisual^.c_class <> TrueColor) and (FVisual^.c_class <> DirectColor))
+     or ((FDepth <> 24) and (FDepth <> 32)) then begin
+    FReady := False;
+    FLastError := 'unsupported X visual: need TrueColor or DirectColor '
+      + 'at depth 24 or 32';
+    exit;
+  end;
   FWmProtocols := XInternAtom(FDisplay, 'WM_PROTOCOLS', TBool(0));
   FWmDelete := XInternAtom(FDisplay, 'WM_DELETE_WINDOW', TBool(0));
   FMotif := XInternAtom(FDisplay, '_MOTIF_WM_HINTS', TBool(0));
@@ -189,8 +206,11 @@ begin
   FClipboard := XInternAtom(FDisplay, 'CLIPBOARD', TBool(0));
   FUtf8 := XInternAtom(FDisplay, 'UTF8_STRING', TBool(0));
   FTargets := XInternAtom(FDisplay, 'TARGETS', TBool(0));
+  FIncr := XInternAtom(FDisplay, 'INCR', TBool(0));
   FClipProp := XInternAtom(FDisplay, 'PGUI_CLIP', TBool(0));
   FClipWin := XCreateSimpleWindow(FDisplay, FRoot, -10, -10, 1, 1, 0, 0, 0);
+  { watch the property for the PropertyNotify chunks of an INCR paste. }
+  XSelectInput(FDisplay, FClipWin, PropertyChangeMask);
   gX11Host := Self;
   PgClipGetHook := @X11ClipGet;
   PgClipSetHook := @X11ClipSet;
@@ -520,6 +540,51 @@ begin
   XFlush(FDisplay);
 end;
 
+{ Gather an INCR transfer. The owner writes each chunk to our property and the
+  server sends a PropertyNotify (PropertyNewValue); we read and delete the
+  property to ask for the next, until a zero-length chunk ends it. A bounded
+  idle wait keeps a stalled owner from hanging us; progress resets the count. }
+function TX11Host.ReadIncr: String;
+var
+  e: TXEvent;
+  actualType: TAtom;
+  fmt: cint;
+  nitems, after: culong;
+  prop: PByte;
+  chunk: String;
+  idle: LongInt;
+begin
+  ReadIncr := '';
+  idle := 0;
+  while idle < 500 do begin
+    if XCheckTypedWindowEvent(FDisplay, FClipWin, PropertyNotify, @e)
+       and (e.xproperty.state = PropertyNewValue)
+       and (e.xproperty.atom = FClipProp) then begin
+      prop := nil;
+      if XGetWindowProperty(FDisplay, FClipWin, FClipProp, 0, $7FFFFFFF,
+           TBool(1) { delete, to request the next chunk }, AnyPropertyType,
+           @actualType, @fmt, @nitems, @after, @prop) = Success then begin
+        if nitems = 0 then begin        { the terminating empty chunk }
+          if prop <> nil then XFree(prop);
+          XFlush(FDisplay);
+          exit;
+        end;
+        if prop <> nil then begin
+          SetString(chunk, PChar(prop), nitems);
+          ReadIncr := ReadIncr + chunk;
+          XFree(prop);
+        end;
+        XFlush(FDisplay);
+        idle := 0;                      { made progress, so keep waiting }
+      end;
+    end else begin
+      XSync(FDisplay, TBool(0));
+      Sleep(2);
+      Inc(idle);
+    end;
+  end;
+end;
+
 function TX11Host.ClipGet: String;
 var
   owner: TWindow;
@@ -548,9 +613,16 @@ begin
       if XGetWindowProperty(FDisplay, FClipWin, FClipProp, 0, $7FFFFFFF,
            TBool(1) { delete }, AnyPropertyType, @actualType, @fmt,
            @nitems, @after, @prop) = Success then begin
-        if (prop <> nil) and (nitems > 0) then
-          SetString(Result, PChar(prop), nitems);
-        if prop <> nil then XFree(prop);
+        if actualType = FIncr then begin
+          { a large transfer: this property held only a size estimate, and the
+            delete above told the owner to start sending chunks. Gather them. }
+          if prop <> nil then XFree(prop);
+          Result := ReadIncr;
+        end else begin
+          if (prop <> nil) and (nitems > 0) then
+            SetString(Result, PChar(prop), nitems);
+          if prop <> nil then XFree(prop);
+        end;
       end;
       exit;
     end;

@@ -124,6 +124,7 @@ var
   ev: TPgEvent;
   w, hh: LongInt;
   gotDown, gotWheel, gotMove, gotTab, gotText, gotResize, gotClose: Boolean;
+  gotEmoji: Boolean;
 begin
   h := host.NativeWindow(id);
   if h = 0 then Fail('no native window handle');
@@ -132,12 +133,17 @@ begin
   SendMessage(h, WM_MOUSEWHEEL, WPARAM(WHEEL_DELTA shl 16), 0);   { wheel up }
   SendMessage(h, WM_MOUSEMOVE, 0, LParam2(55, 66));
   SendMessage(h, WM_KEYDOWN, VK_TAB, 0);                          { a nav key }
-  SendMessage(h, WM_CHAR, Ord('a'), 0);                           { a text char }
+  { WM_CHAR is text, so post it the Unicode way: SendMessageW passes the UTF-16
+    code units through to the Unicode window without an ANSI round trip. }
+  SendMessageW(h, WM_CHAR, Ord('a'), 0);                          { a text char }
+  SendMessageW(h, WM_CHAR, $D83D, 0); { an astral char, U+1F600, as a UTF-16 }
+  SendMessageW(h, WM_CHAR, $DE00, 0); { surrogate pair: high half then low half }
   SendMessage(h, WM_SIZE, SIZE_RESTORED, LParam2(NewW, NewH));    { a resize }
   SendMessage(h, WM_CLOSE, 0, 0);                                 { the close box }
 
   gotDown := False; gotWheel := False; gotMove := False;
   gotTab := False; gotText := False; gotResize := False; gotClose := False;
+  gotEmoji := False;
 
   while host.PollEvent(ev) do
     case ev.Kind of
@@ -152,7 +158,12 @@ begin
       peKeyDown:
         if ev.Key = PgKeyTab then gotTab := True;
       peTextInput:
-        if ev.Text = 'a' then gotText := True;
+        if ev.Text = 'a' then gotText := True
+        { U+1F600 is F0 9F 98 80 in UTF-8; compare the bytes directly so a string
+          codepage does not transcode the comparison. }
+        else if (Length(ev.Text) = 4) and (Ord(ev.Text[1]) = $F0)
+                and (Ord(ev.Text[2]) = $9F) and (Ord(ev.Text[3]) = $98)
+                and (Ord(ev.Text[4]) = $80) then gotEmoji := True;
       peWindowResized:
         if (ev.W = NewW) and (ev.H = NewH) then gotResize := True;
       peWindowClose:
@@ -164,6 +175,7 @@ begin
   if not gotMove then Fail('no motion event');
   if not gotTab then Fail('Tab did not map to a key scancode');
   if not gotText then Fail('the ''a'' key did not arrive as text');
+  if not gotEmoji then Fail('the surrogate pair did not combine into one char');
   if not gotResize then Fail('WM_SIZE did not report a resize');
   if not gotClose then Fail('WM_CLOSE did not report a close');
 

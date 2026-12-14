@@ -40,10 +40,13 @@ performance, and structure work. The per-change detail is in
   area wraps a line in time linear in its length and re-wraps only the edited line
   on a keystroke; and undo is recorded as bounded per-edit deltas instead of a full
   copy of the text on every edit.
-- **Still open from the review** (unscheduled): the host-robustness tail (X11 INCR
-  clipboard, locale and non-24bpp visuals; Win32 mouse capture and astral-plane
-  input; the embedded host's O(n^2) event-queue drain and uncompacted window
-  array), and a few lower-priority items noted in the review.
+- **Host robustness from the review** (done): the embedded host now drains its
+  event queues in linear time through fixed-capacity rings and reuses closed
+  window slots; the Win32 host captures the mouse through a drag and takes astral
+  text through a Unicode window; the X11 host reads large pastes over the INCR
+  protocol and fails clearly on an unsupported visual. Still open: X11 locale
+  (XmbLookupString) input for composed and IME text, and a few lower-priority
+  items noted in the review.
 
 ## Remaining work
 

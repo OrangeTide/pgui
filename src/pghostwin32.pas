@@ -101,7 +101,9 @@ uses
   sysutils, pgfontfind, pgclip, FPImage, FPWritePNG;
 
 const
-  PgWin32Class = 'PGUIWin32Host';
+  { A Unicode window class, so WM_CHAR delivers UTF-16 (a character above the
+    basic plane arrives as a surrogate pair) rather than code-page bytes. }
+  PgWin32Class: PWideChar = 'PGUIWin32Host';
   PgWin32MinW  = 140;   { a borderless window will not resize below this }
   PgWin32MinH  = 100;
 
@@ -109,6 +111,8 @@ var
   gClassReg: Boolean = False;   { the window class is registered once per process }
   gWin32Host: TWin32Host = nil; { the host the window procedure routes messages to }
   gEvents: array of TPgEvent;   { the FIFO the window procedure fills }
+  gMouseButtons: LongInt = 0;   { buttons held, for mouse capture across a drag }
+  gHighSurrogate: Word = 0;     { a pending UTF-16 high surrogate from WM_CHAR }
 
 procedure EnqEvent(const ev: TPgEvent);
 begin
@@ -197,12 +201,12 @@ begin
     PgWin32WndProc := gWin32Host.WndMessage(hwnd, msg, wp, lp, handled);
     if handled then exit;
   end;
-  PgWin32WndProc := DefWindowProc(hwnd, msg, wp, lp);
+  PgWin32WndProc := DefWindowProcW(hwnd, msg, wp, lp);
 end;
 
 procedure EnsureClass(inst: HINST);
 var
-  wc: WNDCLASSEX;
+  wc: WNDCLASSEXW;
 begin
   if gClassReg then exit;
   FillChar(wc, SizeOf(wc), 0);
@@ -213,7 +217,7 @@ begin
   wc.hCursor := LoadCursor(0, IDC_ARROW);
   wc.hbrBackground := 0;   { the blit covers the client area }
   wc.lpszClassName := PgWin32Class;
-  RegisterClassEx(@wc);
+  RegisterClassExW(@wc);
   gClassReg := True;
 end;
 
@@ -326,6 +330,7 @@ end;
 function TWin32Host.OpenWindow(const title: String; w, h: LongInt): TPgWindowId;
 var
   rec: TWin32WindowRec;
+  wtitle: UnicodeString;
 begin
   OpenWindow := 0;
   if not FReady then exit;
@@ -335,7 +340,8 @@ begin
     keeps Windows' native resize available (driven from the chrome hit test via
     WM_NCHITTEST), while WM_NCCALCSIZE strips the frame so the client fills the
     whole window and the canvas maps one-to-one. }
-  rec.Hwnd := CreateWindowEx(0, PgWin32Class, PChar(title),
+  wtitle := UTF8Decode(title);
+  rec.Hwnd := CreateWindowExW(0, PgWin32Class, PWideChar(wtitle),
     WS_POPUP or WS_THICKFRAME, CW_USEDEFAULT, CW_USEDEFAULT, w, h, 0, 0, FInst, nil);
   if rec.Hwnd = 0 then begin
     FLastError := 'could not create a window';
@@ -376,9 +382,13 @@ end;
 procedure TWin32Host.SetTitle(id: TPgWindowId; const title: String);
 var
   i: LongInt;
+  wtitle: UnicodeString;
 begin
   i := IndexById(id);
-  if i >= 0 then SetWindowText(FWindows[i].Hwnd, PChar(title));
+  if i >= 0 then begin
+    wtitle := UTF8Decode(title);
+    SetWindowTextW(FWindows[i].Hwnd, PWideChar(wtitle));
+  end;
 end;
 
 procedure TWin32Host.GetWindowSize(id: TPgWindowId; out w, h: LongInt);
@@ -467,6 +477,21 @@ begin
   EnqEvent(ev);
 end;
 
+{ Hold the pointer for the window under a button press, so a drag that leaves the
+  window still delivers its moves and the release to that window. Release the
+  capture only when the last held button comes up. }
+procedure CapturePress(hwnd: HWND);
+begin
+  if gMouseButtons = 0 then SetCapture(hwnd);
+  Inc(gMouseButtons);
+end;
+
+procedure CaptureRelease;
+begin
+  if gMouseButtons > 0 then Dec(gMouseButtons);
+  if gMouseButtons = 0 then ReleaseCapture;
+end;
+
 { Translate one window message to a PGUI event, enqueuing it. Returns handled =
   True (and an LRESULT) for a message the host consumes; False lets the window
   procedure fall through to DefWindowProc. }
@@ -480,6 +505,7 @@ var
   pt: TPoint;
   wch: WideChar;
   u: UnicodeString;
+  w16: Word;
 begin
   WndMessage := 0;
   handled := False;
@@ -488,12 +514,12 @@ begin
   id := FWindows[i].Id;
 
   case msg of
-    WM_LBUTTONDOWN: begin MouseEvent(id, peMouseDown, lp, 0); handled := True; end;
-    WM_LBUTTONUP:   begin MouseEvent(id, peMouseUp,   lp, 0); handled := True; end;
-    WM_MBUTTONDOWN: begin MouseEvent(id, peMouseDown, lp, 1); handled := True; end;
-    WM_MBUTTONUP:   begin MouseEvent(id, peMouseUp,   lp, 1); handled := True; end;
-    WM_RBUTTONDOWN: begin MouseEvent(id, peMouseDown, lp, 2); handled := True; end;
-    WM_RBUTTONUP:   begin MouseEvent(id, peMouseUp,   lp, 2); handled := True; end;
+    WM_LBUTTONDOWN: begin CapturePress(hwnd); MouseEvent(id, peMouseDown, lp, 0); handled := True; end;
+    WM_LBUTTONUP:   begin MouseEvent(id, peMouseUp, lp, 0); CaptureRelease; handled := True; end;
+    WM_MBUTTONDOWN: begin CapturePress(hwnd); MouseEvent(id, peMouseDown, lp, 1); handled := True; end;
+    WM_MBUTTONUP:   begin MouseEvent(id, peMouseUp, lp, 1); CaptureRelease; handled := True; end;
+    WM_RBUTTONDOWN: begin CapturePress(hwnd); MouseEvent(id, peMouseDown, lp, 2); handled := True; end;
+    WM_RBUTTONUP:   begin MouseEvent(id, peMouseUp, lp, 2); CaptureRelease; handled := True; end;
     WM_MOUSEMOVE:   begin MouseEvent(id, peMouseMove, lp, 0); handled := True; end;
 
     WM_MOUSEWHEEL:
@@ -549,13 +575,33 @@ begin
 
     WM_CHAR:
       begin
-        { a printable character is text; control codes (Return, Tab, Escape, and
-          anything under a Ctrl shortcut arrive as codes under 32) are suppressed,
-          since the navigation keys already came through as scancodes. DEL
-          ($7F), which Ctrl+Backspace sends, is a control code too. }
-        if (wp >= 32) and (wp <> 127) then begin
-          wch := WideChar(Word(wp));
-          u := wch;
+        { WM_CHAR carries UTF-16. A character above U+FFFF (an emoji, say) arrives
+          as two messages: a high surrogate, then a low surrogate. Hold the high
+          half and combine it with the low half into one codepoint, so an astral
+          character is one text event, not two broken halves. }
+        w16 := Word(wp);
+        u := '';
+        if (w16 >= $D800) and (w16 <= $DBFF) then
+          gHighSurrogate := w16            { wait for the matching low surrogate }
+        else if (w16 >= $DC00) and (w16 <= $DFFF) then begin
+          if gHighSurrogate <> 0 then begin
+            SetLength(u, 2);
+            u[1] := WideChar(gHighSurrogate);
+            u[2] := WideChar(w16);
+          end;
+          gHighSurrogate := 0;             { consumed, or a stray low half dropped }
+        end else begin
+          gHighSurrogate := 0;             { a non-surrogate cancels a dangling half }
+          { a printable character is text; control codes (Return, Tab, Escape, and
+            anything under a Ctrl shortcut arrive as codes under 32) are suppressed,
+            since the navigation keys already came through as scancodes. DEL
+            ($7F), which Ctrl+Backspace sends, is a control code too. }
+          if (w16 >= 32) and (w16 <> 127) then begin
+            wch := WideChar(w16);
+            u := wch;
+          end;
+        end;
+        if u <> '' then begin
           FillChar(ev, SizeOf(ev), 0);
           ev.Kind := peTextInput;
           ev.Window := id;
@@ -669,9 +715,9 @@ begin
   { pump the native queue (the window procedure fills the FIFO) only when the FIFO
     is empty, then hand back one event. }
   if Length(gEvents) = 0 then
-    while PeekMessage(msg, 0, 0, 0, PM_REMOVE) do begin
+    while PeekMessageW(msg, 0, 0, 0, PM_REMOVE) do begin
       TranslateMessage(msg);
-      DispatchMessage(msg);
+      DispatchMessageW(msg);
     end;
   n := Length(gEvents);
   if n = 0 then begin

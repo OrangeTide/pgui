@@ -282,7 +282,7 @@ end;
 function TEmbeddedHost.OpenWindow(const title: String; w, h: LongInt): TPgWindowId;
 var
   rec: TEmbWindow;
-  x, y: LongInt;
+  x, y, i, slot: LongInt;
 begin
   FillChar(rec, SizeOf(rec), 0);
   rec.Id := FNextId;
@@ -303,8 +303,20 @@ begin
   rec.Canvas := TSubCanvas.Create(FBase, x, y);
   FWm.AddWindow(rec.Id, Rect(x, y, x + w, y + h));
 
-  SetLength(FWindows, Length(FWindows) + 1);
-  FWindows[High(FWindows)] := rec;
+  { reuse a slot a closed window left behind, so repeatedly opening and closing
+    windows does not grow the array without bound; only extend it when every
+    slot is in use. }
+  slot := -1;
+  for i := 0 to High(FWindows) do
+    if not FWindows[i].InUse then begin
+      slot := i;
+      break;
+    end;
+  if slot < 0 then begin
+    SetLength(FWindows, Length(FWindows) + 1);
+    slot := High(FWindows);
+  end;
+  FWindows[slot] := rec;
   OpenWindow := rec.Id;
 end;
 
