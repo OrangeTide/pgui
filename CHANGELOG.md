@@ -5,6 +5,8 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 
 - A `make macapp` target packages a built binary into a double-clickable macOS
