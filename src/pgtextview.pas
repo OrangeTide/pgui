@@ -38,7 +38,10 @@ type
     FNoWrap:   Boolean;     { an editor breaks lines only at newlines }
     FCv:       TCanvas;     { the last canvas, for measuring outside Paint }
     procedure AddLine(a, b: LongInt; hard: Boolean);
+    function WrapWidth: LongInt;
+    procedure WrapSpan(cv: TCanvas; const s: String; a, b: LongInt);
     procedure Rewrap(cv: TCanvas; wrapW: LongInt);
+    procedure IncrementalRewrap(cv: TCanvas; editAt, oldLen, newLen: LongInt);
     procedure EnsureWrap;
     function LineOfCaret: LongInt;
     function CaretXInLine(cv: TCanvas; lineIdx, off: LongInt): LongInt;
@@ -185,10 +188,26 @@ begin
   FLines[n].Hard := hard;
 end;
 
-procedure TTextArea.Rewrap(cv: TCanvas; wrapW: LongInt);
+{ The wrap width for the current bounds: a very large value for the non-wrapping
+  editor (so only newlines break), else the viewport width less the gutter and
+  the side padding. }
+function TTextArea.WrapWidth: LongInt;
+begin
+  if FNoWrap then
+    WrapWidth := 1000000
+  else begin
+    WrapWidth := RectW(FBounds) - Gutter - 2 * TextAreaPad;
+    if WrapWidth < 1 then WrapWidth := 1;
+  end;
+end;
+
+{ Wrap the hard lines of s that lie in the byte range [a, b], appending a visual
+  line for each wrapped piece with absolute offsets. a must be a hard-line start
+  and b the stop of a hard line (a newline position or Length(s)). The caller
+  manages FLines around the call; FWrapW must already hold the width in force. }
+procedure TTextArea.WrapSpan(cv: TCanvas; const s: String; a, b: LongInt);
 var
-  s: String;
-  len, i, nl, lineStart, j, nb, lastBreak, w, prevStart: LongInt;
+  i, nl, lineStart, j, nb, lastBreak, w, prevStart: LongInt;
 
   { the pixel width the codepoint at s[j+1..nb] adds to the current visual line,
     kerning with the previous one included: TextWidth(prev + this) minus
@@ -206,15 +225,10 @@ var
   end;
 
 begin
-  SetLength(FLines, 0);
-  s := FEdit.Text;
-  len := Length(s);
-  FWrapW := wrapW;
-  FDirty := False;
-  i := 0;
+  i := a;
   repeat
     nl := i;
-    while (nl < len) and (s[nl + 1] <> #10) do Inc(nl);   { end of the hard line }
+    while (nl < b) and (s[nl + 1] <> #10) do Inc(nl);   { end of the hard line }
     lineStart := i;
     lastBreak := -1;
     w := 0;
@@ -224,7 +238,7 @@ begin
       nb := j + 1;
       while (nb < nl) and Utf8Cont(Byte(s[nb + 1])) do Inc(nb);
       w := w + StepWidth;
-      if (w > wrapW) and (j > lineStart) then begin
+      if (w > FWrapW) and (j > lineStart) then begin
         if lastBreak > lineStart then begin
           AddLine(lineStart, lastBreak, False);
           lineStart := lastBreak;
@@ -244,8 +258,93 @@ begin
     end;
     AddLine(lineStart, nl, True);
     i := nl + 1;
-  until nl >= len;
+  until nl >= b;
+end;
+
+procedure TTextArea.Rewrap(cv: TCanvas; wrapW: LongInt);
+var
+  s: String;
+begin
+  SetLength(FLines, 0);
+  s := FEdit.Text;
+  FWrapW := wrapW;
+  FDirty := False;
+  WrapSpan(cv, s, 0, Length(s));
   if Length(FLines) = 0 then AddLine(0, 0, True);
+end;
+
+{ Re-wrap only the hard line(s) the last edit touched, then shift the visual
+  lines after them by the edit's length change, instead of wrapping the whole
+  buffer. editAt is the byte offset where the edit began, oldLen the bytes it
+  removed, newLen the bytes it inserted, all against the text now in FEdit. Falls
+  back to a full Rewrap for anything outside the expected shape. }
+procedure TTextArea.IncrementalRewrap(cv: TCanvas; editAt, oldLen, newLen: LongInt);
+var
+  s: String;
+  ww, delta, i, f, l, gf0, gl1, tailLen, base: LongInt;
+  spanStart, oldSpanStop, newSpanStop: LongInt;
+  foundStart, foundStop: Boolean;
+  tail: array of TVisLine;
+
+  { the vis-line range [gfirst, glast] of the hard-line group holding byte off,
+    searched in the current (pre-rewrap) FLines. }
+  function FindGroup(off: LongInt; out gfirst, glast: LongInt): Boolean;
+  var ff, ll: LongInt;
+  begin
+    FindGroup := False;
+    ff := 0;
+    while ff < Length(FLines) do begin
+      ll := ff;
+      while (ll < High(FLines)) and (not FLines[ll].Hard) do Inc(ll);
+      if (off >= FLines[ff].Start) and (off <= FLines[ll].Stop) then begin
+        gfirst := ff; glast := ll; exit(True);
+      end;
+      ff := ll + 1;
+    end;
+  end;
+
+begin
+  ww := WrapWidth;
+  s := FEdit.Text;
+  { fall back to a full wrap when there is no prior wrap, the width changed, the
+    text is empty, or the edit range is not locatable in the current lines. }
+  if (cv = nil) or (Length(FLines) = 0) or (ww <> FWrapW) or (s = '') then begin
+    Rewrap(cv, ww);
+    exit;
+  end;
+  delta := newLen - oldLen;
+  foundStart := FindGroup(editAt, gf0, l);
+  foundStop  := FindGroup(editAt + oldLen, f, gl1);
+  if (not foundStart) or (not foundStop) or (gl1 < gf0) then begin
+    Rewrap(cv, ww);
+    exit;
+  end;
+  spanStart   := FLines[gf0].Start;       { unchanged: before the edit }
+  oldSpanStop := FLines[gl1].Stop;        { old offset of the span end }
+  newSpanStop := oldSpanStop + delta;     { its offset after the edit }
+  { the span end must still be a hard-line boundary in the new text. }
+  if (newSpanStop < 0) or (newSpanStop > Length(s))
+     or ((newSpanStop < Length(s)) and (s[newSpanStop + 1] <> #10)) then begin
+    Rewrap(cv, ww);
+    exit;
+  end;
+
+  { save the tail (lines past the edited group), shifted by the length change }
+  tailLen := Length(FLines) - (gl1 + 1);
+  SetLength(tail, tailLen);
+  for i := 0 to tailLen - 1 do begin
+    tail[i] := FLines[gl1 + 1 + i];
+    Inc(tail[i].Start, delta);
+    Inc(tail[i].Stop, delta);
+  end;
+
+  { keep the head, re-wrap the edited span, then re-attach the tail }
+  SetLength(FLines, gf0);
+  WrapSpan(cv, s, spanStart, newSpanStop);
+  base := Length(FLines);
+  SetLength(FLines, base + tailLen);
+  for i := 0 to tailLen - 1 do FLines[base + i] := tail[i];
+  FDirty := False;
 end;
 
 { Rebuild the wrap and line height from the current text and bounds if they are
@@ -258,12 +357,7 @@ var
   ww: LongInt;
 begin
   if FCv = nil then exit;
-  if FNoWrap then
-    ww := 1000000               { break only at newlines }
-  else begin
-    ww := RectW(FBounds) - Gutter - 2 * TextAreaPad;
-    if ww < 1 then ww := 1;
-  end;
+  ww := WrapWidth;
   if FDirty or (ww <> FWrapW) then Rewrap(FCv, ww);
   FLineH := FCv.TextHeight + 3;
   if FLineH < 8 then FLineH := 14;
@@ -374,10 +468,21 @@ begin
 end;
 
 procedure TTextArea.Changed;
+var
+  at, oldLen, newLen: LongInt;
 begin
   FDirty := True;
-  EnsureWrap;   { rebuild the wrap now, so the caret-visibility scroll below and
-                  the next LineOfCaret use lines from after this edit, not before }
+  { rebuild the wrap now, so the caret-visibility scroll below and the next
+    LineOfCaret use lines from after this edit. Re-wrap only the edited hard
+    line when there is a valid wrap to splice into; IncrementalRewrap falls back
+    to a full Rewrap when the canvas, width, or edit range do not allow it. }
+  if (FCv <> nil) and (Length(FLines) > 0) then begin
+    FEdit.LastEdit(at, oldLen, newLen);
+    IncrementalRewrap(FCv, at, oldLen, newLen);
+    FLineH := FCv.TextHeight + 3;
+    if FLineH < 8 then FLineH := 14;
+  end else
+    EnsureWrap;
   EnsureCaretVisibleV;
   EnsureCaretVisibleH;
   if Assigned(OnChange) then OnChange(Self);

@@ -67,6 +67,9 @@ type
     FRedo:    array of TEditDelta;
     FRuns:    array of TStyleRun;
     FTyping:  Boolean;         { the last change was single-char typing }
+    FEditAt:     LongInt;      { the last edit's byte position and the bytes it }
+    FEditOldLen: LongInt;      { removed and inserted, read by a widget that }
+    FEditNewLen: LongInt;      { re-wraps only the changed region (see LastEdit) }
     function NextCharStart(off: LongInt): LongInt;
     function PrevCharStart(off: LongInt): LongInt;
     function ClampBoundary(off: LongInt): LongInt;
@@ -105,6 +108,11 @@ type
     procedure Redo;
     function CanUndo: Boolean;
     function CanRedo: Boolean;
+    {** the byte range of the most recent edit (insert, delete, cut, set-text,
+      undo, or redo): at is where it began, oldLen the bytes present there before
+      it, newLen the bytes present there after it, against the text now. A widget
+      reads this to re-wrap or re-render only the changed region. }
+    procedure LastEdit(out at, oldLen, newLen: LongInt);
 
     {** drop all styling. }
     procedure ClearStyles;
@@ -208,6 +216,7 @@ begin
   end;
   FCaret := a + Length(ins);
   FAnchor := FCaret;
+  FEditAt := a; FEditOldLen := b - a; FEditNewLen := Length(ins);
 
   { a single typed character that continues the open typing run extends that
     run's entry, so one Undo takes back the whole run. Otherwise push a new
@@ -468,6 +477,7 @@ begin
   FRuns := System.Copy(d.Runs);
   FCaret := d.Caret;
   FAnchor := FCaret;
+  FEditAt := d.At; FEditOldLen := Length(d.Inserted); FEditNewLen := Length(d.Removed);
   SetLength(FUndo, n - 1);
   FTyping := False;
 end;
@@ -494,8 +504,16 @@ begin
   FRuns := System.Copy(d.Runs);
   FCaret := d.Caret;
   FAnchor := FCaret;
+  FEditAt := d.At; FEditOldLen := Length(d.Removed); FEditNewLen := Length(d.Inserted);
   SetLength(FRedo, n - 1);
   FTyping := False;
+end;
+
+procedure TTextEdit.LastEdit(out at, oldLen, newLen: LongInt);
+begin
+  at := FEditAt;
+  oldLen := FEditOldLen;
+  newLen := FEditNewLen;
 end;
 
 procedure TTextEdit.ClearStyles;

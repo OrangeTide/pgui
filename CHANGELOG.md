@@ -14,6 +14,13 @@ All notable changes to PGUI are recorded here. The format follows
   full copy of it per keystroke, and the history is capped so a long session no
   longer grows without end. Undo and redo restore the text, caret, and styles
   exactly as before, and a typing run still collapses to one step.
+- The text area (`TTextArea`) re-wraps only the edited line on a keystroke, not
+  the whole buffer. An edit now re-wraps the hard line(s) it touched and shifts
+  the visual lines after them by the edit's length change, so a keystroke's cost
+  no longer scales with document size, only with the edited line. The engine
+  (`pgtextedit`) reports the byte range of the last edit (`LastEdit`) for the
+  widget to splice. A full re-wrap still runs on a width change or the first
+  layout.
 - The text area (`TTextArea`) wraps a line in time linear in its length. The wrap
   scan measured the whole line prefix from its start on every character, which is
   O(L^2) per hard line and bit hardest in the non-wrapping editor, where a long
