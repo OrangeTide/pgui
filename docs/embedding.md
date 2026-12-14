@@ -218,3 +218,18 @@ None of this touches the native path. A desktop app still uses `pghostsdl` with
 `pgfontnative`, where SDL owns the window and the loop and the font comes from
 FreeType. The embedded path is the one that drops SDL; the two share the whole
 widget set, the shell, and the themes without change.
+
+## Floating-point exceptions
+
+Linking `pgfontembed` for the stb_truetype font glue masks the floating-point
+exceptions on the current thread, at unit initialization, to the IEEE default
+(invalid operation, denormal, divide by zero, overflow, underflow, and
+precision all masked). Free Pascal unmasks several of these by default so bad
+math raises a runtime error, but the C rasterizer, like most C float code,
+assumes the IEEE default and would otherwise fault on arithmetic that is valid
+by that standard. The native SDL host masks the same set for the same reason.
+
+This is a thread-level setting, so new threads inherit it. If your engine is also
+Free Pascal and relies on floating-point traps, set your own exception mask after
+PGUI's units initialize, which runs before your program body, and your choice
+takes effect. A C or C++ engine already runs with these masked and needs nothing.
