@@ -22,6 +22,29 @@ behind it are in [DESIGN.md](DESIGN.md).
   composition core, the rich-text area, the Finder and file dialog, the code
   editor, dialogs and menus, and the System 7 theme.
 
+## Since v0.2.0 (unreleased)
+
+A project-wide review of the shipped toolkit drove a round of correctness,
+performance, and structure work. The per-change detail is in
+[CHANGELOG.md](CHANGELOG.md) under Unreleased.
+
+- **Structure.** The widget core was split out of the single 5,900-line `pgui`
+  unit into eight topical units (`pgwidget`, `pgcontrols`, `pgtextentry`,
+  `pgscroll`, `pgtextview`, `pgdataview`, `pgwindow`, `pgcontainer`); `pgui` stays
+  an umbrella that re-exports them, so no consumer changed.
+- **Correctness.** Fixed a focus and mouse-capture use-after-free when a widget is
+  freed, and got the Ctrl editing shortcuts (copy, paste, select-all, undo) to the
+  widgets through the app shell and the native X11, Win32, and Cocoa backends. The
+  Cocoa path is read-verified only and awaits a run on the Mac host.
+- **Performance.** The table sorts in O(n log n) with keys extracted once; the text
+  area wraps a line in time linear in its length and re-wraps only the edited line
+  on a keystroke; and undo is recorded as bounded per-edit deltas instead of a full
+  copy of the text on every edit.
+- **Still open from the review** (unscheduled): the host-robustness tail (X11 INCR
+  clipboard, locale and non-24bpp visuals; Win32 mouse capture and astral-plane
+  input; the embedded host's O(n^2) event-queue drain and uncompacted window
+  array), and a few lower-priority items noted in the review.
+
 ## Remaining work
 
 All deferred by choice; none is a current commitment.
@@ -48,6 +71,12 @@ All deferred by choice; none is a current commitment.
   System 7 UI of rectangles, lines, and glyph sprites draws fast in software.
 - Rename `pgfontnative`, a slight misnomer. It is the FreeType wiring for the
   desktop build, not an OS-native thing.
+- A different text-buffer representation, an array of lines, if the editor is ever
+  aimed at very large single buffers. For ordinary source files the contiguous
+  string with incremental re-wrap and delta undo is enough. A gap buffer was
+  weighed and set aside: it optimizes caret-local byte edits, which are not the
+  bottleneck, and fights the offset-based, per-line design the rest of the engine
+  rests on.
 
 ## Principles carried through the arcs
 
