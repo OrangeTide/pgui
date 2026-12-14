@@ -15,7 +15,7 @@ program win32app;
 {$mode objfpc}{$H+}
 
 uses
-  pgtheme, pghost, pghostwin32, pgfontnative, pgui, pgmenu, pgapp, pgclip;
+  pgtheme, pghost, pghostwin32, pgfontft, pgui, pgmenu, pgapp, pgclip;
 
 const
   MainFlags = [wfClose, wfZoom, wfGrow, wfDrag];

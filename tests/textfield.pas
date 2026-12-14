@@ -11,7 +11,7 @@ program textfield;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgclip, pgtextedit, pgui, SysUtils;
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgclip, pgtextedit, pgui, SysUtils;
 
 const
   WinFlags = [wfClose, wfZoom, wfGrow, wfDrag];

@@ -114,7 +114,7 @@ no SDL. HiDPI (1x for now) and a GPU present path stay deferred on each.
 - **X11.** Built, as `pghostx11`: `TWindowHost` over Xlib, drawing each window's
   `TMemCanvas` RGBA buffer into an `XImage` and blitting it with `XPutImage`, no
   SDL, for a lightweight Linux app. Native window and input only (option (a) of the
-  drawing model): FreeType text through `pgfontnative`, the same software stack the
+  drawing model): FreeType text through `pgfontft`, the same software stack the
   SDL desktop build uses. The window is borderless (`_MOTIF_WM_HINTS`) with
   client-side chrome; drag-move and resize go through `_NET_WM_MOVERESIZE` where
   the WM offers it, else a manual pointer-tracking fallback. Input translates the X
@@ -125,7 +125,7 @@ no SDL. HiDPI (1x for now) and a GPU present path stay deferred on each.
   SDL, for a Windows app with no SDL dependency. Each window's `TMemCanvas` RGBA
   buffer is blitted with `StretchDIBits` through a top-down `BI_RGB` DIB (the
   `$AARRGGBB` buffer is BGRA in memory, so no channel swap), with FreeType text
-  through `pgfontnative`. Native window and input only (option (a) of the drawing
+  through `pgfontft`. Native window and input only (option (a) of the drawing
   model). Input is translated in the window procedure (`WM_*` to the seam's events,
   keys through a virtual-key map, `WM_CHAR` to text); the window is a frameless
   `WS_POPUP` (the frame removed in `WM_NCCALCSIZE`) whose chrome hit test drives
@@ -165,7 +165,7 @@ later supersedes it.
 The menu-bar bridge and all three OS-native backends are done, each built as
 window-and-event glue over `TMemCanvas`, with a GPU present path left optional
 since software drawing proved fast enough. Cocoa came first (Arc 25) and was the
-template for X11 and Win32 (Arc 22). Under this vocabulary `pgfontnative` is a
+template for X11 and Win32 (Arc 22). Under this vocabulary `pgfontft` is a
 slight misnomer (it is the FreeType wiring for the desktop build, not an OS-native
 thing) and is a candidate for a later rename.
 
@@ -359,7 +359,7 @@ the themes. See `docs/embedding.md`.
 The API a caller writes against is nearly identical across the two. Opening a
 window, adding widgets, and reading events look the same. The host a program
 gets is settled by the units it names, `pghostembed` with `pgfontembed` for the
-embedded build or `pghostsdl` with `pgfontnative` for the multi-window one, and by
+embedded build or `pghostsdl` with `pgfontft` for the multi-window one, and by
 the one glue object its Make rule links; there is no single global define to flip.
 Only one font glue links per build, since both export the same `pgfont_*` symbols.
 
@@ -816,7 +816,7 @@ glyph atlas and the compositing and does not care which rasterizer is behind the
 face. Only one glue links per build.
 
 - Desktop (multi-window) build: FreeType, through `csrc/pgfont_ft.c` and
-  `pgfontnative`, which links the glue object and `libfreetype`. Hinted,
+  `pgfontft`, which links the glue object and `libfreetype`. Hinted,
   antialiased, DPI-ready.
 - Embedded build: `stb_truetype.h`, through its own glue, for a game that wants no
   external font dependency.

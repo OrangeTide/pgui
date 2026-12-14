@@ -10,7 +10,7 @@ program fallbackfont;
 {$mode objfpc}{$H+}
 
 uses
-  SysUtils, pgfont, pgfontnative;
+  SysUtils, pgfont, pgfontft;
 
 var
   failures: LongInt = 0;

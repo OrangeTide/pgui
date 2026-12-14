@@ -11,7 +11,7 @@ program hello;
 {$mode objfpc}{$H+}
 
 uses
-  SysUtils, pgtheme, pghostsdl, pgfontnative, pgui, pgapp;
+  SysUtils, pgtheme, pghostsdl, pgfontft, pgui, pgapp;
 
 const
   WinFlags = [wfClose, wfZoom, wfDrag];

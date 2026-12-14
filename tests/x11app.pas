@@ -14,7 +14,7 @@ program x11app;
 {$mode objfpc}{$H+}
 
 uses
-  pgtheme, pghost, pghostx11, pgfontnative, pgui, pgmenu, pgapp, pgclip;
+  pgtheme, pghost, pghostx11, pgfontft, pgui, pgmenu, pgapp, pgclip;
 
 const
   MainFlags = [wfClose, wfZoom, wfGrow, wfDrag];

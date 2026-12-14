@@ -17,7 +17,7 @@ program gallery;
 {$mode objfpc}{$H+}
 
 uses
-  SysUtils, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgmenu, pgapp,
+  SysUtils, pgtheme, pghost, pghostsdl, pgfontft, pgui, pgmenu, pgapp,
   pgconfig;
 
 const

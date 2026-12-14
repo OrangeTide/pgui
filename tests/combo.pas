@@ -9,7 +9,7 @@ program combo;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgmenu, pgui, SysUtils;
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgmenu, pgui, SysUtils;
 
 var
   theme:    TTheme;

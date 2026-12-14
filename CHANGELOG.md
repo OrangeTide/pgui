@@ -39,6 +39,13 @@ All notable changes to PGUI are recorded here. The format follows
   masking, the clipboard suppression, and a click landing on the right offset
   through a multibyte echo glyph.
 
+### Changed
+
+- The FreeType font-glue unit `pgfontnative` is renamed `pgfontft`. The name
+  described it as an OS-native thing, but it is the desktop build's FreeType
+  wiring, the counterpart to the embedded `pgfontembed`. A program that names
+  the unit in its `uses` clause updates the one word.
+
 ### Fixed
 
 - The syntax highlighter ends a string at the line end. A Pascal string cannot

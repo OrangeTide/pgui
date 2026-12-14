@@ -15,7 +15,7 @@ program hostwin;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative;
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft;
 
 const
   WinFlags = [wfClose, wfZoom, wfGrow, wfDrag];

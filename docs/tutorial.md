@@ -25,7 +25,7 @@ window; add widgets to its content; run the event loop.
 ```pascal
 program first;
 {$mode objfpc}{$H+}
-uses SysUtils, pgtheme, pghostsdl, pgfontnative, pgui, pgapp;
+uses SysUtils, pgtheme, pghostsdl, pgfontft, pgui, pgapp;
 
 var
   host:  TSdlHost;

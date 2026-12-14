@@ -11,7 +11,7 @@ program filedlg;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgfs, pgfiledlg, SysUtils;
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgui, pgfs, pgfiledlg, SysUtils;
 
 type
   TDirRec = record Path: String; Entries: TFsEntryArray; end;

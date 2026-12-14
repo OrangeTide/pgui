@@ -21,7 +21,7 @@ program menubar;
 
 uses
   SysUtils, sdl3, pgcanvas, pgtheme, pgmenu, pgconfig, pghost, pghostsdl,
-  pgfontnative;
+  pgfontft;
 
 const
   { command ids, delivered when an item is chosen }

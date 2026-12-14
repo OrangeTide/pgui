@@ -10,7 +10,7 @@ program iconcell;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, SysUtils;
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgui, SysUtils;
 
 { ---- a glyph from ASCII rows: '#' is ink over paper, '.' is paper only,
   a space is transparent. The rows must be W wide and there must be H of them. }

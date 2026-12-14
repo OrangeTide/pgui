@@ -83,8 +83,6 @@ All deferred by choice; none is a current commitment.
 - A GPU present path (GL, Metal, or Direct3D) for any OS-native backend, if
   software blitting ever proves too slow. It is never required for correctness: a
   System 7 UI of rectangles, lines, and glyph sprites draws fast in software.
-- Rename `pgfontnative`, a slight misnomer. It is the FreeType wiring for the
-  desktop build, not an OS-native thing.
 - A different text-buffer representation, an array of lines, if the editor is ever
   aimed at very large single buffers. For ordinary source files the contiguous
   string with incremental re-wrap and delta undo is enough. A gap buffer was

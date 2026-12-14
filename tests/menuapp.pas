@@ -27,7 +27,7 @@ program menuapp;
 {$mode objfpc}{$H+}
 
 uses
-  pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgmenu, pgapp,
+  pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgui, pgmenu, pgapp,
   pgmenumac, sdl3, SysUtils;
 
 const

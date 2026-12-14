@@ -4,7 +4,7 @@ pgui \- retained-mode GUI toolkit for Free Pascal
 .SH SYNOPSIS
 .nf
 .B uses
-pgtheme, pghostsdl, pgfontnative, pgui, pgapp;
+pgtheme, pghostsdl, pgfontft, pgui, pgapp;
 .sp
 .B fpc $(pgui-flags)
 .I app.pas
@@ -21,7 +21,7 @@ The backend is split behind seams. The window host (unit
 opens OS windows and pumps their events; the SDL3 host
 .RB ( pghostsdl )
 is the one implementation. Text comes through a FreeType rasterizer
-.RB ( pgfontnative ).
+.RB ( pgfontft ).
 The look comes through a theme
 .RB ( pgtheme ),
 with

@@ -20,7 +20,7 @@ program x11;
 
 uses
   {$IFDEF LINUX}x, xlib, xutil, xatom, keysym, ctypes, sysutils,{$ENDIF}
-  pgcanvas, pgcanvasmem, pgtheme, pghost, pghostx11, pgfontnative, pgclip;
+  pgcanvas, pgcanvasmem, pgtheme, pghost, pghostx11, pgfontft, pgclip;
 
 const
   WinW = 420;

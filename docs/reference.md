@@ -31,7 +31,7 @@ Conventions used below:
 | `pgembed` | `TEmbeddedUI`, the embedding facade (Feed, Pump, Paint) |
 | `pgwm` | `TWindowManager`, the in-surface window manager for the embedded host |
 | `pgsubcanvas` | `TSubCanvas`, the offset-and-clip canvas each embedded window draws through |
-| `pgfontnative` | the FreeType text backend (linked, no public API) |
+| `pgfontft` | the FreeType text backend (linked, no public API) |
 | `pgfontembed` | the stb_truetype text backend for an embedded build (linked, no public API) |
 | `pgfontfind` | `PgFindFont`, the default-font discovery |
 | `pgui` | the widget set, windows, dialogs, layout box |
@@ -180,7 +180,7 @@ The embedded backend hosts many PGUI windows inside one surface a game owns.
   canvas, so an embedded window draws in window-local coordinates. `SetOrigin`
   moves it when the manager drags a window.
 
-A program picks the backend by the units it names: `pghostsdl` with `pgfontnative`
+A program picks the backend by the units it names: `pghostsdl` with `pgfontft`
 for the native build, or `pghostembed` with `pgfontembed` for an embedded one. See
 `examples/embedded.pas`.
 

@@ -23,7 +23,7 @@ program gamebars;
 {$mode objfpc}{$H+}
 
 uses
-  SysUtils, pgcanvas, pgtheme, pghostsdl, pgfontnative, pgui, pgapp;
+  SysUtils, pgcanvas, pgtheme, pghostsdl, pgfontft, pgui, pgapp;
 
 const
   clLife = TColor($FFCC2A2A);   { life-bar red }

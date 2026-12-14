@@ -16,7 +16,7 @@ program widgets;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, SysUtils;
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgui, SysUtils;
 
 const
   WinFlags = [wfClose, wfZoom, wfGrow, wfDrag];

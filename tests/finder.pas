@@ -10,7 +10,7 @@ program finder;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgfs, pgicons,
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgui, pgfs, pgicons,
   pgfinder, SysUtils;
 
 type

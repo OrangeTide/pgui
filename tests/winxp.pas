@@ -14,7 +14,7 @@ program winxp;
 
 uses
   sdl3, pgcanvas, pgcanvasmem, pgfont, pgfontfind, pgtheme, pghost, pghostsdl,
-  pgfontnative, pgui, SysUtils;
+  pgfontft, pgui, SysUtils;
 
 const
   WinFlags = [wfClose, wfZoom, wfGrow, wfDrag, wfMinimize];

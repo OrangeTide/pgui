@@ -1,5 +1,5 @@
 { SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }
-unit pgfontnative;
+unit pgfontft;
 
 {** Native backend font wiring.
 

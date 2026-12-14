@@ -13,7 +13,7 @@ program counter;
 {$mode objfpc}{$H+}
 
 uses
-  SysUtils, pgtheme, pghostsdl, pgfontnative, pgui, pgapp;
+  SysUtils, pgtheme, pghostsdl, pgfontft, pgui, pgapp;
 
 var
   host:  TSdlHost;

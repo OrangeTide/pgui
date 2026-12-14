@@ -11,7 +11,7 @@ program editor;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgtextedit,
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgui, pgtextedit,
   pgsyntax, SysUtils;
 
 type

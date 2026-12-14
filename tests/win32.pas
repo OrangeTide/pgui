@@ -21,7 +21,7 @@ program win32;
 
 uses
   {$IFDEF WINDOWS}windows,{$ENDIF}
-  sysutils, pgcanvas, pgcanvasmem, pgtheme, pghost, pghostwin32, pgfontnative;
+  sysutils, pgcanvas, pgcanvasmem, pgtheme, pghost, pghostwin32, pgfontft;
 
 const
   WinW = 420;

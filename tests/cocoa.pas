@@ -16,7 +16,7 @@ program cocoa;
 {$IFDEF DARWIN}{$modeswitch objectivec1}{$ENDIF}
 
 uses
-  pgcanvas, pgcanvasmem, pgtheme, pghost, pghostcocoa, pgfontnative
+  pgcanvas, pgcanvasmem, pgtheme, pghost, pghostcocoa, pgfontft
   {$IFDEF DARWIN}, CocoaAll{$ENDIF};
 
 const

@@ -20,7 +20,7 @@ program app;
 {$mode objfpc}{$H+}
 
 uses
-  pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgapp, sdl3, SysUtils;
+  pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgui, pgapp, sdl3, SysUtils;
 
 const
   MainFlags  = [wfClose, wfZoom, wfGrow, wfDrag];

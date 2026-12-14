@@ -11,7 +11,7 @@ program vecicons;
 
 uses
   ctypes, Math, SysUtils, sdl3, sdl3util,
-  pgcanvas, pgcanvassdl, pgfont, pgfontnative, pgfontfind, pgvec;
+  pgcanvas, pgcanvassdl, pgfont, pgfontft, pgfontfind, pgvec;
 
 const
   Cols   = 4;          { icons per row in the catalog grid }

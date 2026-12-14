@@ -10,7 +10,7 @@ program items;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgicons, SysUtils;
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgui, pgicons, SysUtils;
 
 type
   TStubCanvas = class(TCanvas)

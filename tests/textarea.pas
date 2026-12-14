@@ -10,7 +10,7 @@ program textarea;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgtextedit, pgui, SysUtils;
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgtextedit, pgui, SysUtils;
 
 type
   { a fixed-metric canvas: every glyph is 7 wide, the line 12 tall }

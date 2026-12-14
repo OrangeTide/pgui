@@ -200,7 +200,7 @@ The smallest real program opens a window with a label and a button:
 ```pascal
 program hello;
 {$mode objfpc}{$H+}
-uses SysUtils, pgtheme, pghostsdl, pgfontnative, pgui, pgapp;
+uses SysUtils, pgtheme, pghostsdl, pgfontft, pgui, pgapp;
 
 var
   host:  TSdlHost;

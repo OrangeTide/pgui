@@ -14,7 +14,7 @@ program popup;
 {$mode objfpc}{$H+}
 
 uses
-  pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgmenu, pgapp,
+  pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgui, pgmenu, pgapp,
   sdl3, SysUtils;
 
 const

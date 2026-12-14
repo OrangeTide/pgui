@@ -215,7 +215,7 @@ to `TEmbeddedUI.Create` changes.
 ## A note on the native backend
 
 None of this touches the native path. A desktop app still uses `pghostsdl` with
-`pgfontnative`, where SDL owns the window and the loop and the font comes from
+`pgfontft`, where SDL owns the window and the loop and the font comes from
 FreeType. The embedded path is the one that drops SDL; the two share the whole
 widget set, the shell, and the themes without change.
 

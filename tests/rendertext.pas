@@ -12,7 +12,7 @@ program rendertext;
 {$mode objfpc}{$H+}
 
 uses
-  Math, ctypes, sdl3, sdl3util, pgcanvas, pgfont, pgfontfind, pgfontnative,
+  Math, ctypes, sdl3, sdl3util, pgcanvas, pgfont, pgfontfind, pgfontft,
   pgcanvassdl;
 
 var

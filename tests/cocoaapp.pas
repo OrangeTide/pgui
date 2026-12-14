@@ -14,7 +14,7 @@ program cocoaapp;
 {$IFDEF DARWIN}{$modeswitch objectivec1}{$ENDIF}
 
 uses
-  pgtheme, pghost, pghostcocoa, pgfontnative, pgui, pgmenu, pgapp, pgmenumac,
+  pgtheme, pghost, pghostcocoa, pgfontft, pgui, pgmenu, pgapp, pgmenumac,
   pgclip
   {$IFDEF DARWIN}, CocoaAll{$ENDIF};
 

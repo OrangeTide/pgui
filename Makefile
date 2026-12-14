@@ -100,7 +100,7 @@ FT_CFLAGS  := $(shell pkg-config --cflags freetype2)
 # link flags and is empty elsewhere.
 # The OS-native backends (Arc 22, Arc 25) link no SDL3, which is a point of the
 # ports. Their targets use NATIVE_FPCFLAGS, the same flags without -lSDL3. The
-# library path and rpath stay, since FreeType (pgfontnative) still needs them.
+# library path and rpath stay, since FreeType (pgfontft) still needs them.
 NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
                    -Fo$(BUILDDIR) -Fl$(SDL_LIBDIR) -k-rpath -k$(SDL_LIBDIR)
 FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
@@ -500,7 +500,7 @@ example-%: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 # stb_truetype glue instead of the FreeType one, over pghostembed. An explicit
 # rule overrides the native example-% pattern so it never links FreeType. The
 # backend a program gets is settled by the units it names (pgfontembed and
-# pghostembed here, pgfontnative and pghostsdl for the native build) and the
+# pghostembed here, pgfontft and pghostsdl for the native build) and the
 # glue object this rule links; there is no single global define to flip.
 example-embedded: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) examples/embedded.pas

@@ -6,7 +6,7 @@ unit pgfontembed;
   The font rasterizer is owned by the host backend. This unit is the embedded
   backend's choice: it links the stb_truetype glue object, which supplies the
   pgfont_* symbols that pgfont.pas binds. A game that embeds PGUI pulls this unit
-  in and links no FreeType; the native backend links pgfontnative instead. The
+  in and links no FreeType; the native backend links pgfontft instead. The
   two glues export the same symbols and never link together: one per build.
   Using pgfont alone is not enough to link, so a program names this unit to pick
   stb_truetype. }

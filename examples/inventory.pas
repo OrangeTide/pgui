@@ -16,7 +16,7 @@ program inventory;
 {$mode objfpc}{$H+}
 
 uses
-  SysUtils, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgapp,
+  SysUtils, pgtheme, pghost, pghostsdl, pgfontft, pgui, pgapp,
   pgbrowse, pgfinder, pgicons;
 
 { ---- the inventory browse model ---- }

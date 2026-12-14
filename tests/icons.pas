@@ -9,7 +9,7 @@ program icons;
 {$mode objfpc}{$H+}
 
 uses
-  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontnative, pgui, pgicons, pgfs, SysUtils;
+  sdl3, pgcanvas, pgtheme, pghost, pghostsdl, pgfontft, pgui, pgicons, pgfs, SysUtils;
 
 var
   theme:    TTheme;
