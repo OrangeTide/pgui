@@ -74,6 +74,13 @@ All notable changes to PGUI are recorded here. The format follows
   (the modern default); on an 8-bit palette or 16-bit visual that rendered
   garbage or raised a BadMatch later. It now checks the default visual at startup
   and reports the mismatch instead.
+- The X11 host delivers non-ASCII and composed text as UTF-8. It looked keys up
+  with `XLookupString`, which returns Latin-1 bytes and knows nothing of dead
+  keys or an input method, so an accented letter arrived as a stray byte and a
+  composed character not at all. The host now opens an input method, gives each
+  window an input context, and looks presses up with `Xutf8LookupString`, so a
+  dead-key sequence or an accented key becomes the right UTF-8 text. It falls
+  back to the plain lookup when no input method is running, so ASCII still works.
 - The X11 host reads a clipboard paste larger than one transfer. A big selection
   arrives through the INCR protocol, which `ClipGet` did not handle, so a paste
   over roughly 256 KB came back wrong. The host now gathers the INCR chunks until

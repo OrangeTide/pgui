@@ -287,6 +287,27 @@ var
     Post(e, KeyPress, KeyPressMask);
   end;
 
+  { map a spare keycode to sym, so a synthetic press produces sym whatever the
+    server's default layout is, then post that press. Used for a non-ASCII key,
+    to check the host returns UTF-8 text rather than a raw Latin-1 byte. }
+  procedure KeyUtf8(sym: TKeySym);
+  var
+    e: TXEvent;
+    mink, maxk, code: cint;
+    ks: TKeySym;
+  begin
+    XDisplayKeycodes(dpy, @mink, @maxk);
+    code := maxk;                 { the highest keycode, normally unused }
+    ks := sym;
+    XChangeKeyboardMapping(dpy, code, 1, @ks, 1);
+    XSync(dpy, TBool(0));
+    FillChar(e, SizeOf(e), 0);
+    e.xkey.display := dpy; e.xkey.window := win; e.xkey.root := root;
+    e.xkey.same_screen := TBool(1); e.xkey.send_event := TBool(1);
+    e.xkey.keycode := code; e.xkey.state := 0;
+    Post(e, KeyPress, KeyPressMask);
+  end;
+
   procedure Configure(w, h: LongInt);
   var e: TXEvent;
   begin
@@ -315,6 +336,7 @@ var
   ev: TPgEvent;
   pass, w, h: LongInt;
   gotDown, gotWheel, gotMove, gotTab, gotText, gotResize, gotClose: Boolean;
+  gotUtf8: Boolean;
 begin
   dpy := host.NativeDisplay;
   win := host.NativeWindow(id);
@@ -327,11 +349,13 @@ begin
   Motion(55, 66);
   Key(XK_Tab);                                        { a promised nav key }
   Key(XK_a);                                          { a text character }
+  KeyUtf8(XK_eacute);                                 { a non-ASCII character }
   Configure(NewW, NewH);                              { a resize }
   CloseMsg;                                           { the close box }
 
   gotDown := False; gotWheel := False; gotMove := False;
   gotTab := False; gotText := False; gotResize := False; gotClose := False;
+  gotUtf8 := False;
 
   { the events travel through the server; sync and drain a few passes so all of
     them are in the queue before we decide what is missing. }
@@ -350,7 +374,11 @@ begin
         peKeyDown:
           if ev.Key = PgKeyTab then gotTab := True;
         peTextInput:
-          if ev.Text = 'a' then gotText := True;
+          if ev.Text = 'a' then gotText := True
+          { U+00E9 is C3 A9 in UTF-8; compare the bytes so a string codepage
+            cannot transcode the comparison. }
+          else if (Length(ev.Text) = 2) and (Ord(ev.Text[1]) = $C3)
+                  and (Ord(ev.Text[2]) = $A9) then gotUtf8 := True;
         peWindowResized:
           if (ev.W = NewW) and (ev.H = NewH) then gotResize := True;
         peWindowClose:
@@ -363,6 +391,7 @@ begin
   if not gotMove then Fail('no motion event');
   if not gotTab then Fail('Tab did not map to a key scancode');
   if not gotText then Fail('the ''a'' key did not arrive as text');
+  if not gotUtf8 then Fail('the non-ASCII key did not arrive as UTF-8');
   if not gotResize then Fail('ConfigureNotify did not report a resize');
   if not gotClose then Fail('WM_DELETE_WINDOW did not report a close');
 

@@ -44,9 +44,9 @@ performance, and structure work. The per-change detail is in
   event queues in linear time through fixed-capacity rings and reuses closed
   window slots; the Win32 host captures the mouse through a drag and takes astral
   text through a Unicode window; the X11 host reads large pastes over the INCR
-  protocol and fails clearly on an unsupported visual. Still open: X11 locale
-  (XmbLookupString) input for composed and IME text, and a few lower-priority
-  items noted in the review.
+  protocol, fails clearly on an unsupported visual, and takes composed and
+  non-ASCII text as UTF-8 through an input method. A few lower-priority items
+  noted in the review remain.
 
 ## Remaining work
 

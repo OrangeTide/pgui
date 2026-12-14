@@ -34,6 +34,7 @@ type
     Gc:      TGC;
     Img:     PXImage;      { wraps the canvas buffer; data not owned }
     Canvas:  TMemCanvas;
+    Xic:     PXIC;         { the input context, for UTF-8 and composed text }
     W, H:    LongInt;
     HitProc: TPgHitTest;
     HitUser: Pointer;
@@ -52,6 +53,7 @@ type
     FRoot:    TWindow;
     FVisual:  PVisual;
     FDepth:   LongInt;
+    FXim:     PXIM;         { the input method, or nil if none could be opened }
     FFace:    TFontFace;
     FWindows: array of TX11WindowRec;
     FNextId:  TPgWindowId;
@@ -151,6 +153,14 @@ implementation
 uses
   ctypes, sysutils, pgfontfind, pgclip, FPImage, FPWritePNG;
 
+const
+  LC_CTYPE = 0;   { the glibc category for character classification }
+
+{ Set the C locale from the environment, so the X input method loads the user's
+  compose and keyboard tables. Declared here to avoid pulling in a whole locale
+  unit. }
+function setlocale(category: cint; locale: PChar): PChar; cdecl; external 'c' name 'setlocale';
+
 var
   gX11Host: TX11Host = nil;   { the host whose selection serves the clip hooks }
 
@@ -211,6 +221,14 @@ begin
   FClipWin := XCreateSimpleWindow(FDisplay, FRoot, -10, -10, 1, 1, 0, 0, 0);
   { watch the property for the PropertyNotify chunks of an INCR paste. }
   XSelectInput(FDisplay, FClipWin, PropertyChangeMask);
+  { Open an input method, so key presses turn into UTF-8 text with dead-key and
+    compose support (a per-window input context does the lookup). The locale and
+    the modifiers must be set first. A nil result just means no IM is running;
+    the key handler then falls back to a plain Latin lookup, so text still works
+    for the ASCII and Latin-1 keys. }
+  setlocale(LC_CTYPE, '');
+  XSetLocaleModifiers('');
+  FXim := XOpenIM(FDisplay, nil, nil, nil);
   gX11Host := Self;
   PgClipGetHook := @X11ClipGet;
   PgClipSetHook := @X11ClipSet;
@@ -235,10 +253,12 @@ begin
       if FWindows[i].InUse then begin
         DropImage(i);
         FWindows[i].Canvas.Free;
+        if FWindows[i].Xic <> nil then XDestroyIC(FWindows[i].Xic);
         XFreeGC(FDisplay, FWindows[i].Gc);
         XDestroyWindow(FDisplay, FWindows[i].Win);
         FWindows[i].InUse := False;
       end;
+    if FXim <> nil then XCloseIM(FXim);
     if FClipWin <> 0 then XDestroyWindow(FDisplay, FClipWin);
     FFace.Free;
     XCloseDisplay(FDisplay);
@@ -651,6 +671,16 @@ begin
   XSelectInput(FDisplay, rec.Win, ExposureMask or KeyPressMask or KeyReleaseMask
     or ButtonPressMask or ButtonReleaseMask or PointerMotionMask
     or StructureNotifyMask or FocusChangeMask);
+  { an input context for this window: it turns key presses into UTF-8 text and
+    runs the compose and dead-key machinery. The pointer args are cast through
+    Pointer so each fills one 64-bit varargs slot, as Xlib expects. }
+  if FXim <> nil then
+    rec.Xic := XCreateIC(FXim,
+      [Pointer(PChar(XNInputStyle)),
+       Pointer(PtrUInt(XIMPreeditNothing or XIMStatusNothing)),
+       Pointer(PChar(XNClientWindow)),
+       Pointer(PtrUInt(rec.Win)),
+       nil]);
   { ask the window manager to send a WM_DELETE_WINDOW client message on the
     close box instead of killing the connection. }
   XSetWMProtocols(FDisplay, rec.Win, @FWmDelete, 1);
@@ -679,6 +709,10 @@ begin
   if i < 0 then exit;
   DropImage(i);
   FWindows[i].Canvas.Free;
+  if FWindows[i].Xic <> nil then begin
+    XDestroyIC(FWindows[i].Xic);
+    FWindows[i].Xic := nil;
+  end;
   XFreeGC(FDisplay, FWindows[i].Gc);
   XDestroyWindow(FDisplay, FWindows[i].Win);
   XFlush(FDisplay);
@@ -823,7 +857,8 @@ var
   i, n: LongInt;
   ks: TKeySym;
   st: TXComposeStatus;
-  buf: array[0..31] of Char;
+  status: TStatus;
+  buf: array[0..63] of Char;
   s: String;
   hk: TPgHitKind;
 begin
@@ -904,7 +939,14 @@ begin
         i := IndexByWin(xe.xkey.window);
         if i < 0 then exit;
         ks := 0;
-        n := XLookupString(@xe.xkey, @buf[0], SizeOf(buf), @ks, @st);
+        { a press through the input context yields UTF-8 text (and the composed
+          result of a dead-key sequence); without an IC, or for a release, fall
+          back to the plain lookup, which still gives the keysym. }
+        if (xe._type = KeyPress) and (FWindows[i].Xic <> nil) then
+          n := Xutf8LookupString(FWindows[i].Xic, @xe.xkey, @buf[0],
+                                 SizeOf(buf), @ks, @status)
+        else
+          n := XLookupString(@xe.xkey, @buf[0], SizeOf(buf), @ks, @st);
         ev.Window := FWindows[i].Id;
         ev.Shift := (xe.xkey.state and ShiftMask) <> 0;
         ev.Ctrl := (xe.xkey.state and ControlMask) <> 0;
@@ -969,6 +1011,11 @@ begin
       begin
         i := IndexByWin(xe.xfocus.window);
         if i < 0 then exit;
+        { keep the input method pointed at the focused window's context. }
+        if FWindows[i].Xic <> nil then begin
+          if xe._type = FocusIn then XSetICFocus(FWindows[i].Xic)
+          else XUnsetICFocus(FWindows[i].Xic);
+        end;
         if xe._type = FocusIn then ev.Kind := peWindowFocus
         else ev.Kind := peWindowBlur;
         ev.Window := FWindows[i].Id;
@@ -1006,6 +1053,9 @@ begin
     Some X events (an unmapped key release, a no-op resize) map to nothing. }
   while XPending(FDisplay) > 0 do begin
     XNextEvent(FDisplay, @xe);
+    { let the input method swallow events it needs (a dead key mid-compose, a
+      preedit keystroke); such an event is not ours to translate. }
+    if XFilterEvent(@xe, 0) then continue;
     if Translate(xe, ev) then begin
       PollEvent := True;
       exit;
