@@ -7,6 +7,12 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Added
 
+- A `make macapp` target packages a built binary into a double-clickable macOS
+  `.app` bundle, through the reusable `dist/macapp/make-app.sh`. It is
+  parameterized by the binary, bundle name, identifier, and an optional icon (a
+  `.icns`, or a square `.png` it builds into one with `iconutil` and `sips`), so
+  any program bundles the same way. macOS only; off Darwin the target skips.
+
 - Sixteen vector icons, cooked from CC0 line SVGs through `svg2xvh` into the
   built-in set, which is now 91: a directional arrow family (up, down, left,
   right, the two lower diagonals, the two-way horizontal and vertical pairs, and

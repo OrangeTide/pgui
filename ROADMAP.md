@@ -71,8 +71,6 @@ All deferred by choice; none is a current commitment.
   integer-only geometry rounds today, and following a window live as it moves
   between monitors of different density. The SDL backend still runs at 1x and
   keeps its own high-DPI story.
-- **macOS app bundle.** A double-clickable `.app` with an icon and `Info.plist`.
-  Out of scope for now (see DESIGN.md Non-Goals).
 
 ## Ideas, not scheduled
 

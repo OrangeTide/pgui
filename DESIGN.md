@@ -49,8 +49,8 @@ These are settled. The rest of the document builds on them.
   with the whole suite green (FPC and SDL3 from Homebrew). The system menu bar is
   done (a Cocoa bridge), and the three OS-native backends with no SDL are all built:
   Cocoa (`pghostcocoa`), X11 (`pghostx11`, Xlib), and Win32 (`pghostwin32`, GDI,
-  cross-built and tested under Wine); a macOS app bundle is still planned (see
-  Backends and Non-Goals). Wayland is a later stretch
+  cross-built and tested under Wine); a `make macapp` target packages any built
+  binary into a double-clickable macOS `.app`. Wayland is a later stretch
   goal; on Wayland we run as an X11 client for now, which XWayland still supports
   well.
 - **License.** Multi-licensed: `0BSD OR CC0-1.0 OR Unlicense`. Every source
@@ -1032,11 +1032,6 @@ now.
 - A published-property model and a form-description format for a visual
   designer. This is the heaviest part of LCL and it is not in.
 - LCL drop-in compatibility.
-- A macOS app bundle. Out of scope for now. The SDL3 backend already runs
-  natively on macOS (Apple Silicon, the whole suite green), after Linux/X11 and
-  Windows (the Windows build tested under Wine, Arc 11), and a native Cocoa
-  backend is built besides (Arc 25). The system menu bar is no longer a non-goal:
-  it is built through a Cocoa bridge (`pgmenumac`, Arc 21; see Backends).
 - Global-menu integration with the Linux DBus app-menu. `top` mode draws PGUI's
   own bar there. On macOS the Cocoa bridge already uses the real system bar.
 
