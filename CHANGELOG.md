@@ -12,6 +12,13 @@ All notable changes to PGUI are recorded here. The format follows
   later, so one stray quote coloured the rest of the buffer as a string. It now
   stops at a newline as well as at the closing quote. The `editor` test covers an
   unterminated quote not bleeding onto the next line.
+- The config reader no longer loses a section whose header has a trailing comment,
+  and keeps a `#rrggbb` value. A `[section]` line with a comment after the `]` was
+  not recognised as a header, so the keys under it bound to the previous section;
+  the reader now reads the name between the brackets wherever the `]` sits. And an
+  inline comment is now a `#` or `;` only when whitespace precedes it, so a value
+  that is itself such a token, like a `#rrggbb` colour, is kept whole instead of
+  truncating to empty. The `config` test covers both.
 - The save dialog no longer overwrites a filtered-out file without asking. The
   overwrite check scanned the filtered view (`FModel.Count`/`Entry`), so saving
   over a file the active format filter hid skipped the "Replace?" prompt and

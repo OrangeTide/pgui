@@ -57,7 +57,12 @@ const
     '[window "editor"]'                             + LineEnding +
     '    menubar = frame'                           + LineEnding +
     '[window "palette"]'                            + LineEnding +
-    '    width = 180'                               + LineEnding;
+    '    width = 180'                               + LineEnding +
+    ''                                              + LineEnding +
+    '; a trailing comment after the header must not hide the section'+ LineEnding +
+    '[theme "dark"]   # the dark palette'           + LineEnding +
+    '    accent = #ff8800   # a colour value, not a comment'+ LineEnding +
+    '    name   = midnight'                         + LineEnding;
 
 var
   cfg: TPgConfig;
@@ -107,6 +112,12 @@ begin
   { distinct subsections under a section }
   subs := cfg.Subsections('window');
   CheckInt('window subsection count', Length(subs), 2);
+
+  { a header with a trailing comment is still recognised, so its keys bind to it
+    and not to the previous section }
+  Check('theme dark name', cfg.Get('theme', 'dark', 'name', '?'), 'midnight');
+  { a '#rrggbb' value is kept whole; only a space-separated marker is a comment }
+  Check('theme dark accent', cfg.Get('theme', 'dark', 'accent', '?'), '#ff8800');
 
   { per-app override: [pgui "myapp"] wins over [pgui] for its own keys }
   Check('app override wins',

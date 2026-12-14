@@ -167,13 +167,17 @@ end;
 
 { Cut a trailing inline comment from a value: everything from the first # or ;
   onward. Values are unquoted, so this is a plain scan. }
+{ Drop a trailing inline comment from an already-trimmed value. A '#' or ';'
+  begins a comment only when whitespace precedes it, so a value that is itself a
+  marked token, such as a '#rrggbb' colour, is kept whole instead of truncating
+  to empty. }
 function StripInlineComment(const v: String): String;
 var
   i: LongInt;
 begin
-  for i := 1 to Length(v) do
-    if (v[i] = '#') or (v[i] = ';') then begin
-      StripInlineComment := Copy(v, 1, i - 1);
+  for i := 2 to Length(v) do
+    if ((v[i] = '#') or (v[i] = ';')) and ((v[i - 1] = ' ') or (v[i - 1] = #9)) then begin
+      StripInlineComment := TrimRight(Copy(v, 1, i - 1));
       exit;
     end;
   StripInlineComment := v;
@@ -208,7 +212,7 @@ end;
 procedure TPgConfig.LoadFile(const path: String);
 var
   sl: TStringList;
-  i, eq, n: LongInt;
+  i, eq, n, rb: LongInt;
   line, curSec, curSub, k, v: String;
 begin
   SetLength(FLines, 0);
@@ -221,15 +225,21 @@ begin
       line := Trim(sl[i]);
       if (line = '') or (line[1] = '#') or (line[1] = ';') then Continue;
       if line[1] = '[' then begin
-        if line[Length(line)] = ']' then
-          ParseHeader(Copy(line, 2, Length(line) - 2), curSec, curSub);
+        { take the name between the brackets wherever the closing one sits, so a
+          trailing comment after ']' does not stop the header being recognised
+          and leave the keys below it bound to the previous section. }
+        rb := Pos(']', line);
+        if rb > 2 then
+          ParseHeader(Copy(line, 2, rb - 2), curSec, curSub);
         Continue;
       end;
       eq := Pos('=', line);
       if eq = 0 then Continue;
       k := Trim(Copy(line, 1, eq - 1));
-      v := Copy(line, eq + 1, Length(line));
-      v := Trim(StripInlineComment(v));
+      { trim first, then strip a trailing inline comment, so the whitespace that
+        separates a value from a comment is judged on the real value. }
+      v := Trim(Copy(line, eq + 1, Length(line)));
+      v := StripInlineComment(v);
       n := Length(FLines);
       SetLength(FLines, n + 1);
       FLines[n].Sec := curSec;
