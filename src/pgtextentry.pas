@@ -28,9 +28,13 @@ type
     FScrollX:   LongInt;
     FInputLine: Boolean;
     FDragging:  Boolean;
-    FGlyphOff:  array of LongInt;   { byte offset of each character boundary }
-    FGlyphX:    array of LongInt;   { pixel x of each boundary from the text start }
+    FEchoChar:  String;             { non-empty masks each character with this glyph }
+    FGlyphOff:  array of LongInt;   { real-text byte offset of each character boundary }
+    FGlyphX:    array of LongInt;   { pixel x of each boundary in the displayed string }
     function InnerRect: TRect;
+    function DisplayText: String;
+    function DisplaySlice(a, b: LongInt): String;
+    procedure SetEchoChar(const v: String);
     procedure Relayout(cv: TCanvas);
     function PixelAt(off: LongInt): LongInt;
     function CaretPixel: LongInt;
@@ -59,6 +63,11 @@ type
     property Edit: TTextEdit read FEdit;
     { byte cap on the text, 0 for no limit. }
     property MaxLen: LongInt read GetMaxLen write SetMaxLen;
+    { When non-empty, the field draws this one glyph per character in place of the
+      real text, and suppresses Copy and Cut so the hidden text cannot be lifted
+      from the clipboard. Editing, OnChange, and Text still see the real content.
+      Empty (the default) echoes the text literally. A portable value is '*'. }
+    property EchoChar: String read FEchoChar write SetEchoChar;
     { Return clears the field (a command line) rather than keeping the text. }
     property IsInputLine: Boolean read FInputLine write FInputLine;
   end;
@@ -90,6 +99,7 @@ begin
   FScrollX := 0;
   FInputLine := False;
   FDragging := False;
+  FEchoChar := '';
   SetBounds(l, t, l + w, t + h);
   FMinH := h;   { keep the height in a box; the width may stretch }
 end;
@@ -113,10 +123,56 @@ begin
   InnerRect := Rect(r.Left + 5, r.Top + 2, r.Right - 5, r.Bottom - 2);
 end;
 
+{ the real text, or one echo glyph per whole character (not per byte) when an echo
+  is set. Measured and drawn in place of the text. }
+function TTextField.DisplayText: String;
+var
+  s, r: String;
+  len, off: LongInt;
+begin
+  if FEchoChar = '' then exit(FEdit.Text);
+  s := FEdit.Text;
+  len := Length(s);
+  r := '';
+  off := 0;
+  while off < len do begin
+    Inc(off);
+    while (off < len) and Utf8Cont(Byte(s[off + 1])) do Inc(off);
+    r := r + FEchoChar;
+  end;
+  DisplayText := r;
+end;
+
+{ the displayed substring for the real-text byte range [a, b): the literal slice,
+  or one echo glyph per character boundary that falls inside it. }
+function TTextField.DisplaySlice(a, b: LongInt): String;
+var
+  r: String;
+  i: LongInt;
+begin
+  if FEchoChar = '' then exit(System.Copy(FEdit.Text, a + 1, b - a));
+  r := '';
+  for i := 0 to High(FGlyphOff) do
+    if (FGlyphOff[i] > a) and (FGlyphOff[i] <= b) then r := r + FEchoChar;
+  DisplaySlice := r;
+end;
+
+procedure TTextField.SetEchoChar(const v: String);
+begin
+  if v = FEchoChar then exit;
+  FEchoChar := v;
+  FScrollX := 0;   { glyph widths change; Relayout rebuilds on the next Draw }
+end;
+
+{ Boundaries are indexed by the real text, so caret and selection byte offsets
+  resolve unchanged, while the pixel column measures the displayed string. The two
+  diverge whenever the echo glyph is not the same byte width as the character it
+  stands in for, so the display prefix is accumulated alongside the real walk. }
 procedure TTextField.Relayout(cv: TCanvas);
 var
-  s: String;
+  s, disp: String;
   len, off, n: LongInt;
+  masked: Boolean;
 
   procedure AddStop(o: LongInt);
   begin
@@ -124,19 +180,23 @@ var
     SetLength(FGlyphOff, n + 1);
     SetLength(FGlyphX, n + 1);
     FGlyphOff[n] := o;
-    FGlyphX[n] := cv.TextWidth(System.Copy(s, 1, o));
+    FGlyphX[n] := cv.TextWidth(disp);
   end;
 
 begin
   s := FEdit.Text;
+  masked := FEchoChar <> '';
   len := Length(s);
   SetLength(FGlyphOff, 0);
   SetLength(FGlyphX, 0);
+  disp := '';
   AddStop(0);
   off := 0;
   while off < len do begin
     Inc(off);
     while (off < len) and Utf8Cont(Byte(s[off + 1])) do Inc(off);
+    if masked then disp := disp + FEchoChar
+    else disp := System.Copy(s, 1, off);
     AddStop(off);
   end;
 end;
@@ -220,7 +280,7 @@ begin
   foc := FEnabled and (IsFocused or ForceFocus);
   theme.DrawField(cv, AbsRect, foc);
   ir := InnerRect;
-  s := FEdit.Text;
+  s := DisplayText;
   th := cv.TextHeight;
   if th <= 0 then th := 12;
   ty := ir.Top + (RectH(ir) - th) div 2;
@@ -232,7 +292,7 @@ begin
     xb := PixelAt(b);
     cv.FillRect(Rect(tx + xa, ir.Top, tx + xb, ir.Bottom), clBlack);
     cv.DrawText(tx, ty, s, clBlack);
-    cv.DrawText(tx + xa, ty, System.Copy(s, a + 1, b - a), clWhite);
+    cv.DrawText(tx + xa, ty, DisplaySlice(a, b), clWhite);
   end else begin
     cv.DrawText(tx, ty, s, clBlack);
     if foc then
@@ -287,8 +347,13 @@ begin
         if FInputLine then begin FEdit.SetText(''); Changed; end;
       end;
     UIKeyA: if ctrl then FEdit.SelectAll else exit;
-    UIKeyC: if ctrl then FEdit.Copy else exit;
-    UIKeyX: if ctrl then begin FEdit.Cut; Changed; end else exit;
+    UIKeyC: if ctrl then begin if FEchoChar = '' then FEdit.Copy; end else exit;
+    UIKeyX:
+      if ctrl then begin
+        if FEchoChar = '' then FEdit.Cut
+        else if FEdit.HasSelection then FEdit.Insert('');   { delete, never copy }
+        Changed;
+      end else exit;
     UIKeyV: if ctrl then begin FEdit.Paste; Changed; end else exit;
     UIKeyZ: if ctrl then begin FEdit.Undo; Changed; end else exit;
     UIKeyY: if ctrl then begin FEdit.Redo; Changed; end else exit;

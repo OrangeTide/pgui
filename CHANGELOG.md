@@ -5,6 +5,19 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `TTextField` takes an optional `EchoChar`, for a password field. When it is set,
+  the field draws that one glyph per character in place of the real text, and
+  suppresses Copy and Cut so the hidden text cannot be lifted from the clipboard;
+  editing, `OnChange`, and `Text` still see the real content. Empty (the default)
+  echoes the text literally, as before. The glyph boundary table stays indexed by
+  the real text while its pixel columns measure the masked glyphs, so the caret,
+  click hit-test, and selection stay correct when the echo glyph is a different
+  byte width than the character it stands in for. The `textfield` test covers the
+  masking, the clipboard suppression, and a click landing on the right offset
+  through a multibyte echo glyph.
+
 ### Fixed
 
 - The syntax highlighter ends a string at the line end. A Pascal string cannot

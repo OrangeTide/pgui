@@ -18,6 +18,9 @@ const
   WinW = 260;
   WinH = 140;
 
+const
+  Bullet = #$E2#$97#$8F;   { U+25CF BLACK CIRCLE, three UTF-8 bytes }
+
 var
   theme:    TTheme;
   clip:     String = '';
@@ -100,6 +103,31 @@ begin
   Check(accepted, 'input line Return fires OnAccept');
   Check(fld.Text = '', 'input line clears on Return');
   fld.Free;
+
+  { a masked field keeps the real text but never feeds the clipboard }
+  fld := TTextField.Create(nil, theme, 0, 0, 200, 24);
+  fld.EchoChar := '*';
+  SendText('secret');
+  Check(fld.Text = 'secret', 'a masked field keeps the real text');
+  clip := 'sentinel';
+  SendKey(UIKeyA, False, True);        { select all }
+  SendKey(UIKeyC, False, True);        { Ctrl+C is suppressed }
+  Check(clip = 'sentinel', 'a masked field does not copy to the clipboard');
+  SendKey(UIKeyX, False, True);        { Ctrl+X deletes without copying }
+  Check(clip = 'sentinel', 'a masked field does not cut to the clipboard');
+  Check(fld.Text = '', 'Ctrl+X on a masked field still deletes the selection');
+  fld.Free;
+
+  { clearing the echo restores the literal copy }
+  fld := TTextField.Create(nil, theme, 0, 0, 200, 24);
+  fld.EchoChar := Bullet;
+  SendText('pw');
+  fld.EchoChar := '';
+  clip := '';
+  SendKey(UIKeyA, False, True);
+  SendKey(UIKeyC, False, True);
+  Check(clip = 'pw', 'clearing the echo restores a normal copy');
+  fld.Free;
 end;
 
 { ---- shot scaffolding ---- }
@@ -145,6 +173,30 @@ begin
   host.Present(id);
 end;
 
+{ The caret and the click hit-test index the real text, while the pixel columns
+  measure the masked glyphs. A click past two bullets must land on real offset 2,
+  not on the display-string offset 6. Guards the boundary defect in masking. }
+procedure CheckMaskedCaret(cv: TCanvas);
+var
+  f: TTextField;
+  e: TUIEvent;
+  twoW: LongInt;
+begin
+  if cv = nil then begin Check(False, 'no canvas for the masked-caret check'); exit; end;
+  f := TTextField.Create(nil, theme, 0, 0, 200, 24);
+  f.EchoChar := Bullet;        { three bytes a glyph, so display and real offsets diverge }
+  f.SetText('abcde');
+  f.Draw(cv, theme);           { populates the glyph boundary table against this canvas }
+  twoW := cv.TextWidth(Bullet + Bullet);
+  FillChar(e, SizeOf(e), 0);
+  e.Kind := uiMouseDown;
+  e.Pos.X := 5 + twoW;         { InnerRect left is bounds.Left + 5, here 0 + 5 }
+  e.Pos.Y := 12;
+  f.OnMouseDown(e);
+  Check(f.Edit.Caret = 2, 'a click past two masked glyphs lands the caret at offset 2');
+  f.Free;
+end;
+
 procedure RunShot;
 var
   id: TPgWindowId;
@@ -171,6 +223,9 @@ begin
   Redraw(id);
   if host.SaveShot(id, 'build/textfield.bmp') then WriteLn('wrote build/textfield.bmp')
   else WriteLn('screenshot failed');
+
+  CheckMaskedCaret(host.CanvasOf(id));
+
   win.Free; host.Free;
 end;
 
