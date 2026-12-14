@@ -7,6 +7,13 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Changed
 
+- The text-edit engine (`pgtextedit`) records undo as per-edit deltas with a
+  bounded history, instead of a full copy of the whole text on every edit. Each
+  undo step now stores only the changed span (the removed and inserted text) plus
+  the caret and a run snapshot, so typing in a large buffer no longer retains a
+  full copy of it per keystroke, and the history is capped so a long session no
+  longer grows without end. Undo and redo restore the text, caret, and styles
+  exactly as before, and a typing run still collapses to one step.
 - The text area (`TTextArea`) wraps a line in time linear in its length. The wrap
   scan measured the whole line prefix from its start on every character, which is
   O(L^2) per hard line and bit hardest in the non-wrapping editor, where a long

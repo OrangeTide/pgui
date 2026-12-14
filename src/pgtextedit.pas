@@ -44,21 +44,37 @@ type
     Runs:  array of TStyleRun;
   end;
 
+  {** One reversible edit, the unit of undo and redo. The edit replaced the text
+    at [At, At+Length(Removed)) with Inserted. Caret and Runs record the state to
+    restore when this entry is consumed: for an entry on the undo stack that is
+    the state before the edit, for one on the redo stack the state after it. Only
+    the changed span is stored, not the whole document. }
+  TEditDelta = record
+    At:       LongInt;
+    Removed:  String;
+    Inserted: String;
+    Caret:    LongInt;
+    Runs:     array of TStyleRun;
+  end;
+
   TTextEdit = class
   private
     FText:    String;
     FCaret:   LongInt;
     FAnchor:  LongInt;
     FMaxLen:  LongInt;         { byte cap, 0 means no limit }
-    FUndo:    array of TTextEditState;
-    FRedo:    array of TTextEditState;
+    FUndo:    array of TEditDelta;
+    FRedo:    array of TEditDelta;
     FRuns:    array of TStyleRun;
     FTyping:  Boolean;         { the last change was single-char typing }
     function NextCharStart(off: LongInt): LongInt;
     function PrevCharStart(off: LongInt): LongInt;
     function ClampBoundary(off: LongInt): LongInt;
-    procedure PushUndo;
-    procedure DeleteSelRaw;
+    {** replace FText[a, b) with ins, move the runs and caret with the edit, and
+      record it for undo. When coalesce is set and this continues an open
+      single-character typing run, it extends that run's entry instead of pushing
+      a new one. }
+    procedure DoEdit(a, b: LongInt; const ins: String; coalesce: Boolean);
     procedure ShiftRunsForInsert(at, len: LongInt);
     procedure AdjustRunsForDelete(a, b: LongInt);
   public
@@ -169,15 +185,49 @@ begin
   ClampBoundary := off;
 end;
 
-procedure TTextEdit.PushUndo;
+const
+  UndoLimit = 500;   { most edits kept for undo; the oldest drop past this }
+
+procedure TTextEdit.DoEdit(a, b: LongInt; const ins: String; coalesce: Boolean);
 var
-  n: LongInt;
+  removed: String;
+  preRuns: array of TStyleRun;
+  preCaret, n, i: LongInt;
 begin
-  n := Length(FUndo);
-  SetLength(FUndo, n + 1);
-  FUndo[n].Text := FText;
-  FUndo[n].Caret := FCaret;
-  FUndo[n].Runs := System.Copy(FRuns);
+  removed := System.Copy(FText, a + 1, b - a);
+  preCaret := FCaret;
+  preRuns := System.Copy(FRuns);
+
+  if b > a then begin
+    System.Delete(FText, a + 1, b - a);
+    AdjustRunsForDelete(a, b);
+  end;
+  if ins <> '' then begin
+    ShiftRunsForInsert(a, Length(ins));
+    System.Insert(ins, FText, a + 1);
+  end;
+  FCaret := a + Length(ins);
+  FAnchor := FCaret;
+
+  { a single typed character that continues the open typing run extends that
+    run's entry, so one Undo takes back the whole run. Otherwise push a new
+    entry holding the state from before this edit. }
+  if coalesce and FTyping and (Length(FUndo) > 0) and (removed = '')
+     and (FUndo[High(FUndo)].At + Length(FUndo[High(FUndo)].Inserted) = a) then
+    FUndo[High(FUndo)].Inserted := FUndo[High(FUndo)].Inserted + ins
+  else begin
+    n := Length(FUndo);
+    SetLength(FUndo, n + 1);
+    FUndo[n].At := a;
+    FUndo[n].Removed := removed;
+    FUndo[n].Inserted := ins;
+    FUndo[n].Caret := preCaret;
+    FUndo[n].Runs := preRuns;
+    if Length(FUndo) > UndoLimit then begin
+      for i := 0 to Length(FUndo) - 2 do FUndo[i] := FUndo[i + 1];
+      SetLength(FUndo, Length(FUndo) - 1);
+    end;
+  end;
   SetLength(FRedo, 0);
 end;
 
@@ -214,12 +264,10 @@ end;
 
 procedure TTextEdit.SetText(const s: String);
 begin
-  PushUndo;
+  { replace the whole text; the full-range delete drops the old styling, which
+    the undo entry's run snapshot restores. }
+  DoEdit(0, Length(FText), s, False);
   FTyping := False;
-  FText := s;
-  SetLength(FRuns, 0);   { new text drops the old styling }
-  FCaret := Length(FText);
-  FAnchor := FCaret;
 end;
 
 function TTextEdit.HasSelection: Boolean;
@@ -241,17 +289,6 @@ begin
   SelectedText := System.Copy(FText, a + 1, b - a);
 end;
 
-procedure TTextEdit.DeleteSelRaw;
-var
-  a, b: LongInt;
-begin
-  SelectionRange(a, b);
-  System.Delete(FText, a + 1, b - a);
-  AdjustRunsForDelete(a, b);
-  FCaret := a;
-  FAnchor := a;
-end;
-
 { The longest prefix of s that fits in maxBytes bytes without splitting a UTF-8
   sequence: if the cut would land on a continuation byte (10xxxxxx), back up to
   the codepoint boundary, so a byte-sized MaxLen never stores a half character. }
@@ -267,72 +304,48 @@ end;
 
 procedure TTextEdit.Insert(const s: String);
 var
-  single: Boolean;
+  a, b, room: LongInt;
   ins: String;
-  room: LongInt;
+  single: Boolean;
 begin
-  { decide up front whether this call changes anything, so a no-op (the field is
-    full, or an empty string with no selection) pushes no undo step and does not
-    clear the redo stack. }
+  if HasSelection then SelectionRange(a, b)
+  else begin a := FCaret; b := FCaret; end;
+  { clamp the insert against MaxLen, measured against the length left once the
+    selection (if any) is removed, so replacing a selection frees its room. }
   ins := s;
-  if (FMaxLen > 0) and not HasSelection then begin
-    room := FMaxLen - Length(FText);
-    if room <= 0 then exit;
+  if FMaxLen > 0 then begin
+    room := FMaxLen - (Length(FText) - (b - a));
+    if room < 0 then room := 0;
     if Length(ins) > room then ins := ClampUtf8(ins, room);
   end;
-  if (ins = '') and not HasSelection then exit;
-
-  single := (Length(s) = 1) and not HasSelection;
-  if not (single and FTyping) then PushUndo;
+  { a no-op: nothing to insert and nothing selected. Push no undo step and leave
+    the redo stack alone. }
+  if (ins = '') and (a = b) then exit;
+  single := (Length(s) = 1) and (a = b);
+  DoEdit(a, b, ins, single);
   FTyping := single;
-  if HasSelection then begin
-    DeleteSelRaw;
-    { re-clamp against the room the selection freed; the delete alone is still a
-      real edit, so the undo step just pushed stands. }
-    if FMaxLen > 0 then begin
-      room := FMaxLen - Length(FText);
-      if room <= 0 then exit;
-      if Length(ins) > room then ins := ClampUtf8(ins, room);
-    end;
-  end;
-  if ins <> '' then begin
-    ShiftRunsForInsert(FCaret, Length(ins));
-    System.Insert(ins, FText, FCaret + 1);
-    FCaret := FCaret + Length(ins);
-    FAnchor := FCaret;
-  end;
 end;
 
 procedure TTextEdit.DeleteBack;
 var
-  prev: LongInt;
+  a, b: LongInt;
 begin
   if not (HasSelection or (FCaret > 0)) then exit;   { nothing to delete }
-  PushUndo;
+  if HasSelection then SelectionRange(a, b)
+  else begin b := FCaret; a := PrevCharStart(FCaret); end;
+  DoEdit(a, b, '', False);
   FTyping := False;
-  if HasSelection then DeleteSelRaw
-  else begin
-    prev := PrevCharStart(FCaret);
-    System.Delete(FText, prev + 1, FCaret - prev);
-    AdjustRunsForDelete(prev, FCaret);
-    FCaret := prev;
-    FAnchor := prev;
-  end;
 end;
 
 procedure TTextEdit.DeleteForward;
 var
-  nxt: LongInt;
+  a, b: LongInt;
 begin
   if not (HasSelection or (FCaret < Length(FText))) then exit;
-  PushUndo;
+  if HasSelection then SelectionRange(a, b)
+  else begin a := FCaret; b := NextCharStart(FCaret); end;
+  DoEdit(a, b, '', False);
   FTyping := False;
-  if HasSelection then DeleteSelRaw
-  else begin
-    nxt := NextCharStart(FCaret);
-    System.Delete(FText, FCaret + 1, nxt - FCaret);
-    AdjustRunsForDelete(FCaret, nxt);
-  end;
 end;
 
 procedure TTextEdit.MoveLeft(extend: Boolean);
@@ -414,12 +427,14 @@ begin
 end;
 
 procedure TTextEdit.Cut;
+var
+  a, b: LongInt;
 begin
   if not HasSelection then exit;
   ClipSet(SelectedText);
-  PushUndo;
+  SelectionRange(a, b);
+  DoEdit(a, b, '', False);
   FTyping := False;
-  DeleteSelRaw;
 end;
 
 procedure TTextEdit.Paste;
@@ -433,17 +448,25 @@ end;
 
 procedure TTextEdit.Undo;
 var
-  n: LongInt;
+  n, m: LongInt;
+  d: TEditDelta;
 begin
   n := Length(FUndo);
   if n = 0 then exit;
-  SetLength(FRedo, Length(FRedo) + 1);
-  FRedo[High(FRedo)].Text := FText;
-  FRedo[High(FRedo)].Caret := FCaret;
-  FRedo[High(FRedo)].Runs := System.Copy(FRuns);
-  FText := FUndo[n - 1].Text;
-  FCaret := FUndo[n - 1].Caret;
-  FRuns := System.Copy(FUndo[n - 1].Runs);
+  d := FUndo[n - 1];
+  { record the current (post-edit) state on the redo stack before reverting }
+  m := Length(FRedo);
+  SetLength(FRedo, m + 1);
+  FRedo[m].At := d.At;
+  FRedo[m].Removed := d.Removed;
+  FRedo[m].Inserted := d.Inserted;
+  FRedo[m].Caret := FCaret;
+  FRedo[m].Runs := System.Copy(FRuns);
+  { reverse the edit: take out what it inserted, put back what it removed }
+  if Length(d.Inserted) > 0 then System.Delete(FText, d.At + 1, Length(d.Inserted));
+  if d.Removed <> '' then System.Insert(d.Removed, FText, d.At + 1);
+  FRuns := System.Copy(d.Runs);
+  FCaret := d.Caret;
   FAnchor := FCaret;
   SetLength(FUndo, n - 1);
   FTyping := False;
@@ -451,17 +474,25 @@ end;
 
 procedure TTextEdit.Redo;
 var
-  n: LongInt;
+  n, m: LongInt;
+  d: TEditDelta;
 begin
   n := Length(FRedo);
   if n = 0 then exit;
-  SetLength(FUndo, Length(FUndo) + 1);
-  FUndo[High(FUndo)].Text := FText;
-  FUndo[High(FUndo)].Caret := FCaret;
-  FUndo[High(FUndo)].Runs := System.Copy(FRuns);
-  FText := FRedo[n - 1].Text;
-  FCaret := FRedo[n - 1].Caret;
-  FRuns := System.Copy(FRedo[n - 1].Runs);
+  d := FRedo[n - 1];
+  { record the current (pre-edit) state on the undo stack before replaying }
+  m := Length(FUndo);
+  SetLength(FUndo, m + 1);
+  FUndo[m].At := d.At;
+  FUndo[m].Removed := d.Removed;
+  FUndo[m].Inserted := d.Inserted;
+  FUndo[m].Caret := FCaret;
+  FUndo[m].Runs := System.Copy(FRuns);
+  { replay the edit: take out what it removed, put in what it inserted }
+  if d.Removed <> '' then System.Delete(FText, d.At + 1, Length(d.Removed));
+  if Length(d.Inserted) > 0 then System.Insert(d.Inserted, FText, d.At + 1);
+  FRuns := System.Copy(d.Runs);
+  FCaret := d.Caret;
   FAnchor := FCaret;
   SetLength(FRedo, n - 1);
   FTyping := False;
