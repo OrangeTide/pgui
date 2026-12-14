@@ -222,6 +222,24 @@ begin
   Check(lastPath = P('/work/notes.txt'), 'the save returns the overwritten path');
   Check(win.ModalCount = 0, 'both modals close after the save');
   win.Free;
+
+  { ---- save mode: a file the active filter hides still prompts ---- }
+  win := TWindow.Create(theme, 'Host', [wfClose], 480, 320);
+  d := TFileDialog.Create(theme, MakeModel, fmSave);
+  d.AddFilter('All Files', []);
+  d.AddFilter('Text', ['txt']);
+  d.OnAccept := @OnPick;
+  d.Navigate(P('/work'));
+  d.ShowModal(win);
+  d.Filter.Selected := 1;            { the Text filter hides photo.png }
+  win.Paint(cv, theme);
+  Check(RowIdByName(d, 'photo.png') = -1, 'the filter hides the png from the view');
+  d.PathField.SetText('photo.png');  { exists on disk, but hidden by the filter }
+  accepted := 0;
+  KeyTo(win, UIKeyReturn);            { must still raise the overwrite notice }
+  Check(win.ModalCount = 2, 'saving over a filter-hidden file still prompts');
+  Check(accepted = 0, 'the hidden-file save waits on the confirmation');
+  win.Free;
 end;
 
 { ---- shot ---- }

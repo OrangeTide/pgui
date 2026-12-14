@@ -255,13 +255,10 @@ begin
 end;
 
 function TFileDialog.FindFile(const name: String): Boolean;
-var
-  i: LongInt;
 begin
-  FindFile := False;
-  for i := 0 to FModel.Count - 1 do
-    if (FModel.Entry(i).Kind = fkFile) and (FModel.Entry(i).Name = name) then
-      exit(True);
+  { ask the model's full listing, not the filtered view (FModel.Count/Entry), so
+    the overwrite prompt still fires for a file the active filter hides. }
+  FindFile := FModel.HasFile(name);
 end;
 
 procedure TFileDialog.DoAccept;

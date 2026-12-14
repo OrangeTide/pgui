@@ -136,6 +136,11 @@ type
     function Count: LongInt;
     function Entry(i: LongInt): TFsEntry;
 
+    {** True if a file of this name is in the current directory, whatever the
+      active filter hides. Used for an overwrite check that a filter must not
+      defeat. The match is case-sensitive, as the listing is. }
+    function HasFile(const name: String): Boolean;
+
     property Path:       String      read FPath;
     property SortKey:    TFsSortKey  read FSortKey;
     property SortAscending: Boolean  read FSortAsc;
@@ -496,6 +501,16 @@ end;
 function TFsModel.Entry(i: LongInt): TFsEntry;
 begin
   Entry := FView[i];
+end;
+
+function TFsModel.HasFile(const name: String): Boolean;
+var
+  i: LongInt;
+begin
+  HasFile := False;
+  for i := 0 to High(FAll) do
+    if (FAll[i].Kind = fkFile) and (FAll[i].Name = name) then
+      exit(True);
 end;
 
 end.

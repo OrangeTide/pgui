@@ -7,6 +7,12 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Fixed
 
+- The save dialog no longer overwrites a filtered-out file without asking. The
+  overwrite check scanned the filtered view (`FModel.Count`/`Entry`), so saving
+  over a file the active format filter hid skipped the "Replace?" prompt and
+  replaced it silently. The model now answers `HasFile` from its full listing,
+  independent of the filter, and the dialog's overwrite check uses it. The
+  `filedlg` test covers saving over a filter-hidden file.
 - A widget no longer double-frees when a child is freed directly. `TWidget`
   tracked its parent but `Destroy` never detached from it, so freeing a child on
   its own (not through the parent's `RemoveChild`) left the parent holding a
