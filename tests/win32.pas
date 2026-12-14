@@ -21,7 +21,7 @@ program win32;
 
 uses
   {$IFDEF WINDOWS}windows,{$ENDIF}
-  pgcanvas, pgcanvasmem, pgtheme, pghost, pghostwin32, pgfontnative;
+  sysutils, pgcanvas, pgcanvasmem, pgtheme, pghost, pghostwin32, pgfontnative;
 
 const
   WinW = 420;
@@ -125,6 +125,9 @@ var
   w, hh: LongInt;
   gotDown, gotWheel, gotMove, gotTab, gotText, gotResize, gotClose: Boolean;
   gotEmoji: Boolean;
+  wbuf: array[0..63] of WideChar;
+  wlen: LongInt;
+  titleUtf8: RawByteString;
 begin
   h := host.NativeWindow(id);
   if h = 0 then Fail('no native window handle');
@@ -181,6 +184,19 @@ begin
 
   host.GetWindowSize(id, w, hh);
   if (w <> NewW) or (hh <> NewH) then Fail('the canvas did not follow the resize');
+
+  { the title goes out as UTF-8: set one with an astral character (U+1F600) and
+    read the native UTF-16 title back, re-encoded to UTF-8, to confirm it round
+    trips rather than being mangled through an ANSI path. U+1F600 is F0 9F 98 80;
+    compare the bytes so a string codepage does not transcode the comparison. }
+  host.SetTitle(id, 'A' + #$F0#$9F#$98#$80);
+  FillChar(wbuf, SizeOf(wbuf), 0);
+  wlen := GetWindowTextW(h, @wbuf[0], Length(wbuf));
+  titleUtf8 := UTF8Encode(WideCharLenToString(@wbuf[0], wlen));
+  if (Length(titleUtf8) <> 5) or (Ord(titleUtf8[1]) <> $41)
+     or (Ord(titleUtf8[2]) <> $F0) or (Ord(titleUtf8[3]) <> $9F)
+     or (Ord(titleUtf8[4]) <> $98) or (Ord(titleUtf8[5]) <> $80) then
+    Fail('the window title did not round trip as UTF-8');
 
   WriteLn('input ok (W2: button, wheel, motion, keys, resize, close)');
 end;
