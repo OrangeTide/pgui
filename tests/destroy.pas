@@ -17,9 +17,11 @@ uses
 var
   theme: TTheme;
   win:   TWindow;
+  win2:  TWindow;
   dlg:   TDialog;
   btn:   TButton;
   dbtn:  TButton;
+  c1:    TButton;
   e:     TUIEvent;
   failures: LongInt = 0;
 
@@ -61,6 +63,18 @@ begin
   dlg.Content.RemoveChild(dbtn);
   dbtn.Free;
   Check(dlg.Focus = nil, 'modal dropped the freed widget');
+
+  { freeing a child directly detaches it from its parent, so the parent does not
+    free it a second time when it is destroyed. Without the detach this parent
+    free double-frees the first child. }
+  win2 := TWindow.Create(theme, 'Tree', [wfClose], 400, 200);
+  c1 := TButton.Create(win2.Content, 'A', 0, 0, 40, 20);
+  TButton.Create(win2.Content, 'B', 0, 0, 40, 20);   { owned by the window }
+  Check(win2.Content.ChildCount = 2, 'two children added');
+  c1.Free;                              { a direct free, not through RemoveChild }
+  Check(win2.Content.ChildCount = 1, 'the direct free detached the child');
+  win2.Free;                            { frees c2 once; c1 must not free again }
+  Check(True, 'freeing the parent after a direct child free did not double-free');
 
   if failures = 0 then
     WriteLn('all destroy checks passed')

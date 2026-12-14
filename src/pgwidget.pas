@@ -208,6 +208,7 @@ destructor TWidget.Destroy;
 var
   i: LongInt;
   r: TWidget;
+  kids: array of TWidget;
 begin
   { if this widget held the root window's or modal's keyboard focus or mouse
     capture, clear those references so a later event does not dereference freed
@@ -215,8 +216,22 @@ begin
   r := Root;
   if r is TWindow then TWindow(r).ForgetWidget(Self)
   else if r is TModal then TModal(r).ForgetWidget(Self);
-  for i := 0 to High(FChildren) do
-    FChildren[i].Free;
+  { Free the children first, while the parent chain is still whole, so each one
+    can reach the root for its own focus and capture cleanup. Move them aside and
+    clear the list before the loop: a child detaches from us as it dies, and that
+    must not resize a list we are walking. }
+  kids := FChildren;
+  FChildren := nil;
+  for i := 0 to High(kids) do
+    kids[i].Free;
+  { Detach from the parent, so freeing a widget directly (not through the
+    parent's RemoveChild) does not leave the parent holding a dangling pointer to
+    free a second time. When the parent is the one freeing us, it has already
+    cleared its own list, so this call is a harmless no-op. }
+  if FParent <> nil then begin
+    FParent.RemoveChild(Self);
+    FParent := nil;
+  end;
   inherited Destroy;
 end;
 

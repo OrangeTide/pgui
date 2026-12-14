@@ -3,6 +3,18 @@
 All notable changes to PGUI are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- A widget no longer double-frees when a child is freed directly. `TWidget`
+  tracked its parent but `Destroy` never detached from it, so freeing a child on
+  its own (not through the parent's `RemoveChild`) left the parent holding a
+  dangling pointer that it freed a second time when it was destroyed. `Destroy`
+  now removes the widget from its parent's child list, and frees its own children
+  from a list it clears first so a child's detach cannot disturb the walk. The
+  `destroy` test covers the direct-free case.
+
 ## [0.3.0] - 2026-12-13
 
 ### Changed
