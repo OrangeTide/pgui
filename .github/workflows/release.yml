@@ -1,0 +1,123 @@
+name: Release
+
+# Build the lite embedding bundle on a version tag and attach it to the
+# release. `make lite` cuts the flat drop-in source bundle and verifies it
+# builds on its own; this workflow runs that on a clean tag checkout, then
+# creates the release (if the push did not already) and uploads the tarball
+# with a checksum. The lite verify build compiles the OpenGL engine example,
+# which links SDL3, so this job builds SDL3 from source the same way the CI
+# check job does, cached by the pinned tag.
+#
+# Trigger: pushing a tag like v0.3.0. workflow_dispatch rebuilds and reattaches
+# the bundle for an existing tag given as input.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag to build the lite bundle for, e.g. v0.3.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Keep this in step with the SDL3_TAG in ci.yml so both jobs share one cache.
+  SDL3_TAG: release-3.4.12
+
+jobs:
+  lite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Full history and tags so the Makefile's git describe resolves the tag to
+      # the bare version number. A shallow checkout has no tags, and the version
+      # would fall back to a -dev-g<sha> suffix and misname the tarball.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve the release tag
+        id: tag
+        run: echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Check the tag matches the VERSION file
+        run: |
+          want="v$(cat VERSION)"
+          got="${{ steps.tag.outputs.tag }}"
+          if [ "$want" != "$got" ]; then
+            echo "tag $got does not match VERSION ($want)" >&2
+            exit 1
+          fi
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fpc cmake build-essential pkg-config
+
+      - name: Cache SDL3
+        id: sdl3-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/sdl3-install
+          key: sdl3-${{ runner.os }}-${{ env.SDL3_TAG }}
+
+      - name: Build SDL3 from source
+        if: steps.sdl3-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$SDL3_TAG" \
+            https://github.com/libsdl-org/SDL.git /tmp/SDL
+          cmake -S /tmp/SDL -B /tmp/SDL/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$HOME/sdl3-install" \
+            -DSDL_STATIC=OFF
+          cmake --build /tmp/SDL/build --parallel
+          cmake --install /tmp/SDL/build
+
+      - name: Build the lite bundle
+        run: |
+          # The lite verify build links SDL3; point pkg-config and the loader at
+          # the cached install, as the Makefile reads the libdir from pkg-config.
+          export PKG_CONFIG_PATH="$HOME/sdl3-install/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$HOME/sdl3-install/lib"
+          pkg-config --modversion sdl3
+          make lite
+
+      - name: Collect the tarball and its checksum
+        id: artifact
+        run: |
+          tar=$(ls build/lite/pgui-lite-*.tar.gz)
+          dir=$(dirname "$tar")
+          ( cd "$dir" && sha256sum "$(basename "$tar")" > SHA256SUMS )
+          echo "tar=$tar" >> "$GITHUB_OUTPUT"
+          echo "sums=$dir/SHA256SUMS" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the bundle as a build artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: pgui-lite
+          path: |
+            build/lite/pgui-lite-*.tar.gz
+            build/lite/SHA256SUMS
+          retention-days: 7
+
+      - name: Attach the bundle to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ steps.tag.outputs.tag }}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "PGUI $tag" --generate-notes
+          fi
+          gh release upload "$tag" \
+            "${{ steps.artifact.outputs.tar }}" \
+            "${{ steps.artifact.outputs.sums }}" --clobber

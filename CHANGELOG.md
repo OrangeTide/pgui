@@ -7,6 +7,12 @@ All notable changes to PGUI are recorded here. The format follows
 
 ### Added
 
+- A release workflow (`.github/workflows/release.yml`) builds the lite embedding
+  bundle on a version tag and attaches its tarball, with a SHA-256 checksum, to
+  the GitHub release. It checks the tag against the `VERSION` file and runs the
+  same `make lite` verify build CI uses, so the published bundle is one that
+  compiles on its own. This finishes the Arc 26 release automation.
+
 - HiDPI support for the three OS-native backends (X11, Win32, Cocoa). The software
   canvas takes a scale factor: the widget tree and the theme keep drawing in
   logical pixels, while the backing buffer and the glyph rasterization run at

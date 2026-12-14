@@ -71,9 +71,6 @@ All deferred by choice; none is a current commitment.
   integer-only geometry rounds today, and following a window live as it moves
   between monitors of different density. The SDL backend still runs at 1x and
   keeps its own high-DPI story.
-- **Lite-bundle release automation.** `make lite` builds the lite embedding source
-  bundle and its tarball on demand. A GitHub Action to build it on a tag and attach
-  it to the release is not wired yet (Arc 26).
 - **macOS app bundle.** A double-clickable `.app` with an icon and `Info.plist`.
   Out of scope for now (see DESIGN.md Non-Goals).
 - **Icon gap-fillers.** A few game-specific icons were deferred because SVG Repo is
@@ -174,4 +171,4 @@ detail is in the git log and the changelog.
 - **Arc 26 - Lite source amalgamation.** `make lite` cuts a flat, drop-in source
   bundle for embedding PGUI in a game, with a buffer example and two GPU examples
   (OpenGL and Vulkan) on the retained draw-list seam, and no SDL 2D renderer.
-  Release automation deferred.
+  A release workflow builds the bundle on a version tag and attaches it.
