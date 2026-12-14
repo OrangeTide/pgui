@@ -13,6 +13,14 @@ behind it are in [DESIGN.md](DESIGN.md).
 
 ## Releases
 
+- **v0.3.0** (2026-12-13, shipped). A review-driven round of correctness,
+  performance, structure, and host-robustness work on the shipped toolkit: the
+  `pgui` unit split into eight topical units, a focus use-after-free fix, Ctrl
+  editing shortcuts through every backend, O(n log n) table sort, linear and
+  incremental text wrap, delta-based undo, the embedded host's linear event
+  drain and slot reuse, Win32 mouse capture and Unicode input and title, and the
+  X11 INCR clipboard, visual check, and UTF-8 input and title. See the detail
+  below.
 - **v0.2.0** (2026-12-13, shipped). Everything past the SDL3 toolkit: the
   engine-agnostic embedding path and the retained draw-list GPU seam with OpenGL
   and Vulkan backends, the native X11, Win32, and Cocoa hosts, the Windows and
@@ -22,11 +30,11 @@ behind it are in [DESIGN.md](DESIGN.md).
   composition core, the rich-text area, the Finder and file dialog, the code
   editor, dialogs and menus, and the System 7 theme.
 
-## Since v0.2.0 (unreleased)
+## In v0.3.0
 
 A project-wide review of the shipped toolkit drove a round of correctness,
 performance, and structure work. The per-change detail is in
-[CHANGELOG.md](CHANGELOG.md) under Unreleased.
+[CHANGELOG.md](CHANGELOG.md) under 0.3.0.
 
 - **Structure.** The widget core was split out of the single 5,900-line `pgui`
   unit into eight topical units (`pgwidget`, `pgcontrols`, `pgtextentry`,
