@@ -46,7 +46,8 @@ type
     function  Has(const id: String): Boolean;
     { draw glyph id centred in r at its natural size (never upscaled), tinted }
     procedure Glyph(cv: TCanvas; const r: TRect; const id: String; tint: TColor);
-    procedure TextMid(cv: TCanvas; const r: TRect; const s: String; col: TColor);
+    procedure TextMid(cv: TCanvas; const r: TRect; const s: String; col: TColor;
+      role: TFontRole = frLabel);
     procedure Tri(cv: TCanvas; cx, cy, half: LongInt; dir: LongInt; col: TColor);
   public
     {** load sprites from dir, reading 9-slice margins from
@@ -221,13 +222,13 @@ begin
 end;
 
 procedure TSpriteTheme.TextMid(cv: TCanvas; const r: TRect; const s: String;
-  col: TColor);
+  col: TColor; role: TFontRole = frLabel);
 var
   tx, ty: LongInt;
 begin
-  tx := r.Left + (RectW(r) - cv.TextWidth(s)) div 2;
-  ty := r.Top + (RectH(r) - cv.TextHeight) div 2;
-  cv.DrawText(tx, ty, s, col);
+  tx := r.Left + (RectW(r) - cv.TextWidth(s, role)) div 2;
+  ty := r.Top + (RectH(r) - cv.TextHeight(role)) div 2;
+  cv.DrawText(tx, ty, s, col, role);
 end;
 
 { a small filled triangle, dir 0 up, 1 down, 2 left, 3 right }
@@ -285,8 +286,8 @@ var
 begin
   Spr(cv, Rect(0, 0, wc.W, wc.H), idWindow, clWhite);
   tb := Rect(0, 0, wc.W, TitleBarHeight);
-  if wc.Active then TextMid(cv, tb, wc.Title, clGold)
-  else TextMid(cv, tb, wc.Title, clBrass);
+  if wc.Active then TextMid(cv, tb, wc.Title, clGold, frTitle)
+  else TextMid(cv, tb, wc.Title, clBrass, frTitle);
 
   if wfMinimize in wc.Flags then begin
     zb := IconifyBoxRect(wc);
@@ -343,14 +344,14 @@ begin
     cv.HLine(r.Left + 6, r.Right - 6, midY, clBrassMid);
     exit;
   end;
-  ty := r.Top + (RectH(r) - cv.TextHeight) div 2;
+  ty := r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2;
   if highlighted and enabled then begin
     cv.FillRect(r, clBrassMid);
-    cv.DrawText(r.Left + 14, ty, caption, clInk);
+    cv.DrawText(r.Left + 14, ty, caption, clInk, frLabel);
   end else if enabled then
-    cv.DrawText(r.Left + 14, ty, caption, clIvory)
+    cv.DrawText(r.Left + 14, ty, caption, clIvory, frLabel)
   else
-    cv.DrawText(r.Left + 14, ty, caption, clDisabled);
+    cv.DrawText(r.Left + 14, ty, caption, clDisabled, frLabel);
 end;
 
 procedure TSpriteTheme.DrawButton(cv: TCanvas; const r: TRect;
@@ -428,29 +429,29 @@ begin
   ix := r.Left + (RectW(r) - iw) div 2;
   iy := r.Top + 4;
   DrawIcon(cv, ix, iy, g, scale, selected);
-  tw := cv.TextWidth(caption); th := cv.TextHeight;
+  tw := cv.TextWidth(caption, frLabel); th := cv.TextHeight(frLabel);
   tx := r.Left + (RectW(r) - tw) div 2;
   ty := iy + ih + 3;
   tr := Rect(tx - 3, ty - 1, tx + tw + 3, ty + th + 1);
   if selected then begin
     cv.FillRect(tr, clBrassMid);
-    cv.DrawText(tx, ty, caption, clInk);
+    cv.DrawText(tx, ty, caption, clInk, frLabel);
   end else
-    cv.DrawText(tx, ty, caption, clIvory);
+    cv.DrawText(tx, ty, caption, clIvory, frLabel);
 end;
 
 procedure TSpriteTheme.DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String);
 var
   capH, midY, tw: LongInt;
 begin
-  capH := cv.TextHeight;
+  capH := cv.TextHeight(frHeading);
   if capH <= 0 then capH := 12;
   midY := r.Top + capH div 2;
   cv.FrameRect(Rect(r.Left, midY, r.Right, r.Bottom), clBrassMid);
   if caption <> '' then begin
-    tw := cv.TextWidth(caption);
+    tw := cv.TextWidth(caption, frHeading);
     cv.FillRect(Rect(r.Left + 8, midY, r.Left + 12 + tw, midY + 1), clObsidian);
-    cv.DrawText(r.Left + 10, r.Top, caption, clBrass);
+    cv.DrawText(r.Left + 10, r.Top, caption, clBrass, frHeading);
   end;
 end;
 
@@ -463,8 +464,8 @@ begin
   cv.HLine(r.Left, r.Right, r.Top, clStoneMid);
   cv.HLine(r.Left, r.Right, r.Bottom - 1, clObsidian);
   cv.VLine(r.Right - 1, r.Top, r.Bottom, clObsidian);
-  ty := r.Top + (RectH(r) - cv.TextHeight) div 2;
-  cv.DrawText(r.Left + 6, ty, caption, clIvory);
+  ty := r.Top + (RectH(r) - cv.TextHeight(frHeading)) div 2;
+  cv.DrawText(r.Left + 6, ty, caption, clIvory, frHeading);
   if sorted then begin
     cy := (r.Top + r.Bottom) div 2;
     if asc then Tri(cv, r.Right - 10, cy, 4, 0, clBrass)

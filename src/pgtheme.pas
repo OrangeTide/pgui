@@ -381,10 +381,10 @@ begin
   end;
 
   { title text on a knockout, so the stripes do not run through it }
-  tw := cv.TextWidth(wc.Title);
+  tw := cv.TextWidth(wc.Title, frTitle);
   cx := (wc.W - tw) div 2;
   cv.FillRect(Rect(cx - 6, tb.Top + 3, cx + tw + 6, TitleBarHeight - 4), clWhite);
-  cv.DrawText(cx, tb.Top + (TitleBarHeight - cv.TextHeight) div 2, wc.Title, clBlack);
+  cv.DrawText(cx, tb.Top + (TitleBarHeight - cv.TextHeight(frTitle)) div 2, wc.Title, clBlack, frTitle);
 
   { close box: a plain hollow square at the left, the System 7 close control }
   if wfClose in wc.Flags then begin
@@ -437,13 +437,13 @@ procedure TSystem7Theme.DrawMenuTitle(cv: TCanvas; const r: TRect;
 var
   tx: LongInt;
 begin
-  tx := r.Left + (RectW(r) - cv.TextWidth(caption)) div 2;
+  tx := r.Left + (RectW(r) - cv.TextWidth(caption, frLabel)) div 2;
   if open then begin
     { inverted: black field, white text, the classic pulled-down look }
     cv.FillRect(r, clBlack);
-    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clWhite);
+    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clWhite, frLabel);
   end else
-    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clBlack);
+    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clBlack, frLabel);
 end;
 
 procedure TSystem7Theme.DrawMenuPanel(cv: TCanvas; const r: TRect);
@@ -468,11 +468,11 @@ begin
   end;
   if highlighted and enabled then begin
     cv.FillRect(r, clBlack);
-    cv.DrawText(r.Left + 14, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clWhite);
+    cv.DrawText(r.Left + 14, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clWhite, frLabel);
   end else if enabled then
-    cv.DrawText(r.Left + 14, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clBlack)
+    cv.DrawText(r.Left + 14, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clBlack, frLabel)
   else
-    cv.DrawText(r.Left + 14, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clGray);
+    cv.DrawText(r.Left + 14, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clGray, frLabel);
 end;
 
 procedure TSystem7Theme.DrawButton(cv: TCanvas; const r: TRect; const caption: String;
@@ -484,9 +484,9 @@ begin
     cv.FrameRect(Rect(r.Left - 3, r.Top - 3, r.Right + 3, r.Bottom + 3), clBlack);
   if pressed then cv.FillRect(r, clLtGray) else cv.FillRect(r, clWhite);
   cv.FrameRect(r, clBlack);
-  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption) div 2;
-  cy := (r.Top + r.Bottom) div 2 - cv.TextHeight div 2;
-  cv.DrawText(cx, cy, caption, clBlack);
+  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption, frLabel) div 2;
+  cy := (r.Top + r.Bottom) div 2 - cv.TextHeight(frLabel) div 2;
+  cv.DrawText(cx, cy, caption, clBlack, frLabel);
 end;
 
 procedure TSystem7Theme.DrawFocusRing(cv: TCanvas; const r: TRect);
@@ -560,15 +560,15 @@ begin
   ix := r.Left + (RectW(r) - iw) div 2;
   iy := r.Top + 4;
   DrawIcon(cv, ix, iy, g, scale, selected);
-  tw := cv.TextWidth(caption); th := cv.TextHeight;
+  tw := cv.TextWidth(caption, frLabel); th := cv.TextHeight(frLabel);
   tx := r.Left + (RectW(r) - tw) div 2;
   ty := iy + ih + 3;
   tr := Rect(tx - 3, ty - 1, tx + tw + 3, ty + th + 1);
   if selected then begin
     cv.FillRect(tr, clBlack);
-    cv.DrawText(tx, ty, caption, clWhite);
+    cv.DrawText(tx, ty, caption, clWhite, frLabel);
   end else
-    cv.DrawText(tx, ty, caption, clBlack);
+    cv.DrawText(tx, ty, caption, clBlack, frLabel);
 end;
 
 procedure TSystem7Theme.DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String);
@@ -578,16 +578,16 @@ var
 begin
   { an etched rectangle whose top edge runs through the middle of the caption,
     with the caption text breaking the line at the top-left }
-  capH := cv.TextHeight;
+  capH := cv.TextHeight(frHeading);
   if capH <= 0 then capH := 12;
   midY := r.Top + capH div 2;
   fr := Rect(r.Left, midY, r.Right, r.Bottom);
   cv.FrameRect(fr, clGray);
   if caption <> '' then begin
-    tw := cv.TextWidth(caption);
+    tw := cv.TextWidth(caption, frHeading);
     { clear the frame's top line behind the caption, then draw it }
     cv.FillRect(Rect(r.Left + 8, midY, r.Left + 12 + tw, midY + 1), clWhite);
-    cv.DrawText(r.Left + 10, r.Top, caption, clBlack);
+    cv.DrawText(r.Left + 10, r.Top, caption, clBlack, frHeading);
   end;
 end;
 
@@ -629,10 +629,10 @@ begin
   cv.HLine(r.Left, r.Right, r.Top, clWhite);
   cv.HLine(r.Left, r.Right, r.Bottom - 1, clDkGray);
   cv.VLine(r.Right - 1, r.Top, r.Bottom, clDkGray);
-  th := cv.TextHeight;
+  th := cv.TextHeight(frHeading);
   if th <= 0 then th := 12;
   ty := r.Top + (RectH(r) - th) div 2;
-  cv.DrawText(r.Left + 4, ty, caption, clBlack);
+  cv.DrawText(r.Left + 4, ty, caption, clBlack, frHeading);
   if sorted then DrawSortGlyph(cv, r, asc, clBlack);
 end;
 
@@ -779,8 +779,8 @@ var
 begin
   if active then cv.FillRect(r, clWhite) else cv.FillRect(r, clLtGray);
   cv.FrameRect(r, clBlack);
-  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption) div 2;
-  cv.DrawText(cx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clBlack);
+  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption, frLabel) div 2;
+  cv.DrawText(cx, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clBlack, frLabel);
 end;
 
 procedure TSystem7Theme.DrawScrollbar(cv: TCanvas; const bar, thumb: TRect);
@@ -931,9 +931,9 @@ begin
   else VGrad(cv, tb, clXpTitleTopIn, clXpTitleBotIn);
 
   { the caption at the left, white, with a faint shadow for legibility }
-  ty := tb.Top + (TitleBarHeight - cv.TextHeight) div 2;
-  cv.DrawText(9, ty + 1, wc.Title, clXpBtnLine);
-  cv.DrawText(8, ty, wc.Title, clWhite);
+  ty := tb.Top + (TitleBarHeight - cv.TextHeight(frTitle)) div 2;
+  cv.DrawText(9, ty + 1, wc.Title, clXpBtnLine, frTitle);
+  cv.DrawText(8, ty, wc.Title, clWhite, frTitle);
 
   { close button: a red gradient with a white X }
   if wfClose in wc.Flags then begin
@@ -988,12 +988,12 @@ procedure TWinXpTheme.DrawMenuTitle(cv: TCanvas; const r: TRect;
 var
   tx: LongInt;
 begin
-  tx := r.Left + (RectW(r) - cv.TextWidth(caption)) div 2;
+  tx := r.Left + (RectW(r) - cv.TextWidth(caption, frLabel)) div 2;
   if open then begin
     cv.FillRect(r, clXpHi);
-    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpHiText);
+    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clXpHiText, frLabel);
   end else
-    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpText);
+    cv.DrawText(tx, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clXpText, frLabel);
 end;
 
 procedure TWinXpTheme.DrawMenuPanel(cv: TCanvas; const r: TRect);
@@ -1016,11 +1016,11 @@ begin
   end;
   if highlighted and enabled then begin
     cv.FillRect(r, clXpHi);
-    cv.DrawText(r.Left + 26, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpHiText);
+    cv.DrawText(r.Left + 26, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clXpHiText, frLabel);
   end else if enabled then
-    cv.DrawText(r.Left + 26, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpText)
+    cv.DrawText(r.Left + 26, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clXpText, frLabel)
   else
-    cv.DrawText(r.Left + 26, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpDisText);
+    cv.DrawText(r.Left + 26, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clXpDisText, frLabel);
 end;
 
 procedure TWinXpTheme.DrawButton(cv: TCanvas; const r: TRect; const caption: String;
@@ -1035,11 +1035,11 @@ begin
   cv.FrameRect(r, clXpBtnLine);
   { a default or focused-looking button gets an inner blue ring }
   if isDefault then cv.FrameRect(Inset(r, 1), clXpBorder);
-  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption) div 2;
-  cy := (r.Top + r.Bottom) div 2 - cv.TextHeight div 2;
+  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption, frLabel) div 2;
+  cy := (r.Top + r.Bottom) div 2 - cv.TextHeight(frLabel) div 2;
   if pressed then begin Inc(cx); Inc(cy); end;
   if enabled then tcol := clXpText else tcol := clXpDisText;
-  cv.DrawText(cx, cy, caption, tcol);
+  cv.DrawText(cx, cy, caption, tcol, frLabel);
 end;
 
 procedure TWinXpTheme.DrawFocusRing(cv: TCanvas; const r: TRect);
@@ -1105,15 +1105,15 @@ begin
   ix := r.Left + (RectW(r) - iw) div 2;
   iy := r.Top + 4;
   DrawIcon(cv, ix, iy, g, scale, selected);
-  tw := cv.TextWidth(caption); th := cv.TextHeight;
+  tw := cv.TextWidth(caption, frLabel); th := cv.TextHeight(frLabel);
   tx := r.Left + (RectW(r) - tw) div 2;
   ty := iy + ih + 3;
   tr := Rect(tx - 3, ty - 1, tx + tw + 3, ty + th + 1);
   if selected then begin
     cv.FillRect(tr, clXpHi);
-    cv.DrawText(tx, ty, caption, clXpHiText);
+    cv.DrawText(tx, ty, caption, clXpHiText, frLabel);
   end else
-    cv.DrawText(tx, ty, caption, clXpText);
+    cv.DrawText(tx, ty, caption, clXpText, frLabel);
 end;
 
 procedure TWinXpTheme.DrawGroupBox(cv: TCanvas; const r: TRect; const caption: String);
@@ -1121,15 +1121,15 @@ var
   capH, midY, tw: LongInt;
   fr: TRect;
 begin
-  capH := cv.TextHeight;
+  capH := cv.TextHeight(frHeading);
   if capH <= 0 then capH := 12;
   midY := r.Top + capH div 2;
   fr := Rect(r.Left, midY, r.Right, r.Bottom);
   cv.FrameRect(fr, clXpGroove);
   if caption <> '' then begin
-    tw := cv.TextWidth(caption);
+    tw := cv.TextWidth(caption, frHeading);
     cv.FillRect(Rect(r.Left + 8, midY, r.Left + 12 + tw, midY + 1), clXpBg);
-    cv.DrawText(r.Left + 10, r.Top, caption, clXpBorder);
+    cv.DrawText(r.Left + 10, r.Top, caption, clXpBorder, frHeading);
   end;
 end;
 
@@ -1141,10 +1141,10 @@ begin
   VGrad(cv, r, clXpFaceTop, clXpFaceBot);
   cv.VLine(r.Right - 1, r.Top, r.Bottom - 1, clXpGroove);
   cv.HLine(r.Left, r.Right - 1, r.Bottom - 1, clXpGroove);
-  th := cv.TextHeight;
+  th := cv.TextHeight(frHeading);
   if th <= 0 then th := 12;
   ty := r.Top + (RectH(r) - th) div 2;
-  cv.DrawText(r.Left + 4, ty, caption, clXpText);
+  cv.DrawText(r.Left + 4, ty, caption, clXpText, frHeading);
   if sorted then DrawSortGlyph(cv, r, asc, clXpBorder);
 end;
 
@@ -1316,8 +1316,8 @@ begin
   else cv.FillRect(r, clXpBg);
   cv.FrameRect(r, clXpGroove);
   if active then cv.HLine(r.Left + 1, r.Right - 2, r.Top, clXpBorder);
-  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption) div 2;
-  cv.DrawText(cx, r.Top + (RectH(r) - cv.TextHeight) div 2, caption, clXpText);
+  cx := (r.Left + r.Right) div 2 - cv.TextWidth(caption, frLabel) div 2;
+  cv.DrawText(cx, r.Top + (RectH(r) - cv.TextHeight(frLabel)) div 2, caption, clXpText, frLabel);
 end;
 
 procedure TWinXpTheme.DrawScrollbar(cv: TCanvas; const bar, thumb: TRect);
