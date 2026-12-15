@@ -75,7 +75,10 @@ const
   GL_R8                    = $8229;
   GL_RGB                   = $1907;
   GL_RGBA                  = $1908;
+  GL_RGBA8                 = $8058;
+  GL_BGRA                  = $80E1;
   GL_UNSIGNED_BYTE         = $1401;
+  GL_UNSIGNED_INT_8_8_8_8_REV = $8367;
   GL_UNSIGNED_SHORT        = $1403;
   GL_FLOAT                 = $1406;
   GL_NO_ERROR              = 0;

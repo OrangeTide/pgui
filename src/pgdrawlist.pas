@@ -76,13 +76,18 @@ type
 
   {** One draw command: a run of IdxCount indices starting at IdxOffset in the
     index array, each index relative to BaseVertex, all clipped to Clip (surface
-    pixels, right and bottom exclusive). Commands share one vertex buffer, one
-    index buffer, and one atlas, and differ only in clip and index range. }
+    pixels, right and bottom exclusive). Commands share one vertex buffer and one
+    index buffer. Img is nil for the common path, where the quads sample the
+    coverage atlas (solids and glyphs) and the vertex colour tints them; when Img
+    is set, the command's quads instead sample that image's own texture and the
+    vertex colour is a per-channel tint. A command breaks on a change of clip, of
+    Img, or at the 16-bit index limit. }
   TPgDrawCmd = record
     Clip:       TRect;
     BaseVertex: LongInt;
     IdxOffset:  LongInt;
     IdxCount:   LongInt;
+    Img:        TImage;
   end;
   PPgDrawCmd = ^TPgDrawCmd;
 
@@ -150,6 +155,7 @@ type
     { the current clip and whether the open command still matches it }
     FClip:     TRect;
     FCmdOpen:  Boolean;
+    FCurImg:   TImage;   { the image the open command samples, nil for the atlas }
 
     { the R8 coverage atlas, its pages, and the frame clock for LRU }
     FAtlas:    array of Byte;
@@ -171,6 +177,8 @@ type
     procedure PackGlyph(w, h: LongInt; const cov: array of Byte;
                 out page, local: LongInt);
     procedure OpenCmd;
+    procedure EmitQuad(x0, y0, x1, y1, u0, v0, u1, v1: Single; c: TColor;
+                       img: TImage);
     procedure EmitSlot(x0, y0, x1, y1: Single; const sl: TPgSlot; c: TColor);
   protected
     procedure DrawSprite(dstX, dstY: LongInt; s: PGlyphSprite; ink: TColor); override;
@@ -185,6 +193,8 @@ type
     procedure BeginFrame(surfW, surfH: LongInt); override;
     procedure EndFrame; override;
     procedure FillRect(const r: TRect; c: TColor); override;
+    procedure DrawImage(const dst: TRect; img: TImage; const src: TRect;
+                        tint: TColor); override;
   end;
 
 implementation
@@ -408,16 +418,21 @@ begin
   FCmds[FCmdCount].BaseVertex := FVertCount;
   FCmds[FCmdCount].IdxOffset := FIdxCount;
   FCmds[FCmdCount].IdxCount := 0;
+  FCmds[FCmdCount].Img := FCurImg;
   Inc(FCmdCount);
   FCmdOpen := True;
 end;
 
-procedure TDrawListCanvas.EmitSlot(x0, y0, x1, y1: Single; const sl: TPgSlot;
-  c: TColor);
+{ record one quad: the two triangles of the rect (x0,y0)-(x1,y1) with texture
+  coordinates (u0,v0)-(u1,v1) and the flat colour c. img selects the sampler: nil
+  for the coverage atlas, an image for its own texture. The quad opens a new
+  command on a change of clip (FCmdOpen cleared), a change of image, or a 16-bit
+  index overflow. }
+procedure TDrawListCanvas.EmitQuad(x0, y0, x1, y1, u0, v0, u1, v1: Single;
+  c: TColor; img: TImage);
 var
   base, local: LongInt;
   rr, gg, bb, aa: Byte;
-  u0, v0, u1, v1: Single;
 
   procedure PutVertex(x, y, u, v: Single);
   begin
@@ -445,20 +460,11 @@ begin
   bb := c and $FF;
   aa := (c shr 24) and $FF;
 
-  { texture coordinates from the slot's pixel rect against the current atlas
-    size, inset half a texel so NEAREST sampling stays inside the slot and never
-    reaches the one-pixel gap. For the 1x1 white texel this collapses to its
-    centre, so a solid fill samples pure white. }
-  u0 := (sl.PX + 0.5) / FAtlasW;
-  v0 := (sl.PY + 0.5) / FAtlasH;
-  u1 := (sl.PX + sl.W - 0.5) / FAtlasW;
-  v1 := (sl.PY + sl.H - 0.5) / FAtlasH;
-
-  { open a command on a clip change, or before a 16-bit index would overflow the
-    current command's base vertex }
-  if (not FCmdOpen) or
-     (FVertCount - FCmds[FCmdCount - 1].BaseVertex + 4 > MaxVtxPerCmd) then
+  if (not FCmdOpen) or (FCurImg <> img) or
+     (FVertCount - FCmds[FCmdCount - 1].BaseVertex + 4 > MaxVtxPerCmd) then begin
+    FCurImg := img;
     OpenCmd;
+  end;
 
   base := FCmds[FCmdCount - 1].BaseVertex;
   local := FVertCount - base;   { index of the first vertex within this command }
@@ -470,12 +476,43 @@ begin
   PutIndex(local + 0); PutIndex(local + 2); PutIndex(local + 3);
 end;
 
+procedure TDrawListCanvas.EmitSlot(x0, y0, x1, y1: Single; const sl: TPgSlot;
+  c: TColor);
+var
+  u0, v0, u1, v1: Single;
+begin
+  { texture coordinates from the slot's pixel rect against the current atlas
+    size, inset half a texel so NEAREST sampling stays inside the slot and never
+    reaches the one-pixel gap. For the 1x1 white texel this collapses to its
+    centre, so a solid fill samples pure white. }
+  u0 := (sl.PX + 0.5) / FAtlasW;
+  v0 := (sl.PY + 0.5) / FAtlasH;
+  u1 := (sl.PX + sl.W - 0.5) / FAtlasW;
+  v1 := (sl.PY + sl.H - 0.5) / FAtlasH;
+  EmitQuad(x0, y0, x1, y1, u0, v0, u1, v1, c, nil);
+end;
+
 { ---- canvas overrides ---- }
 
 procedure TDrawListCanvas.FillRect(const r: TRect; c: TColor);
 begin
   if (r.Right <= r.Left) or (r.Bottom <= r.Top) then exit;
   EmitSlot(r.Left, r.Top, r.Right, r.Bottom, FWhite, c);   { the white texel }
+end;
+
+procedure TDrawListCanvas.DrawImage(const dst: TRect; img: TImage;
+  const src: TRect; tint: TColor);
+var
+  u0, v0, u1, v1: Single;
+begin
+  if img = nil then exit;
+  if (img.W <= 0) or (img.H <= 0) then exit;
+  if (dst.Right <= dst.Left) or (dst.Bottom <= dst.Top) then exit;
+  { texture coordinates are the src sub-rect as a fraction of the image size; the
+    backend samples the image's own texture, so the atlas is not touched }
+  u0 := src.Left / img.W;  v0 := src.Top / img.H;
+  u1 := src.Right / img.W; v1 := src.Bottom / img.H;
+  EmitQuad(dst.Left, dst.Top, dst.Right, dst.Bottom, u0, v0, u1, v1, tint, img);
 end;
 
 procedure TDrawListCanvas.DrawSprite(dstX, dstY: LongInt; s: PGlyphSprite; ink: TColor);
@@ -530,6 +567,7 @@ begin
   FIdxCount := 0;
   FCmdCount := 0;
   FCmdOpen := False;
+  FCurImg := nil;
   FClip := Rect(0, 0, surfW, surfH);
   Inc(FFrame);   { the LRU clock: pages drawn this frame are not evictable }
 end;

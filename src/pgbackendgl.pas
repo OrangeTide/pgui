@@ -71,7 +71,8 @@ type
   TGLBackend = class(TPgDrawBackend)
   private
     FReady:  Boolean;        { program, buffers, and texture built and valid }
-    FProg:   GLuint;
+    FProg:   GLuint;         { the coverage program (solids and glyphs) }
+    FImgProg: GLuint;        { the image program (colour sprites) }
     FVao:    GLuint;
     FVbo:    GLuint;
     FEbo:    GLuint;
@@ -79,9 +80,13 @@ type
     FTexVersion: LongInt;    { atlas version last uploaded, -1 before any }
     FuProj:  GLint;
     FuTex:   GLint;
+    FuImgProj: GLint;
+    FuImgTex:  GLint;
     FProj:   array[0..15] of GLfloat;
+    FImages: array of TImage;   { images uploaded, to free their textures on destroy }
     procedure EnsureBuilt;
     procedure SetProjection(w, h: LongInt);
+    function  ImageTexture(img: TImage): GLuint;
   public
     constructor Create;
     destructor Destroy; override;
@@ -116,6 +121,18 @@ const
     '  fragColor = vec4(vColor.rgb, vColor.a * cov);'#10 +
     '}'#10;
 
+  { the image program's fragment shader: sample the bound RGBA image and multiply
+    by the vertex colour, which carries the tint. The vertex shader is shared. }
+  ImageFragmentSrc =
+    '#version 330 core'#10 +
+    'in vec2 vUV;'#10 +
+    'in vec4 vColor;'#10 +
+    'out vec4 fragColor;'#10 +
+    'uniform sampler2D uTex;'#10 +
+    'void main() {'#10 +
+    '  fragColor = texture(uTex, vUV) * vColor;'#10 +
+    '}'#10;
+
 { ---- shader build ---- }
 
 function CompileShader(shaderType: GLenum; const src: AnsiString): GLuint;
@@ -141,16 +158,16 @@ begin
   CompileShader := sh;
 end;
 
-function BuildProgram: GLuint;
+function BuildProgram(const vsrc, fsrc: AnsiString): GLuint;
 var
   vs, fs, prog: GLuint;
   status: GLint;
   log: array[0..1023] of AnsiChar;
 begin
   BuildProgram := 0;
-  vs := CompileShader(GL_VERTEX_SHADER, VertexSrc);
+  vs := CompileShader(GL_VERTEX_SHADER, vsrc);
   if vs = 0 then exit;
-  fs := CompileShader(GL_FRAGMENT_SHADER, FragmentSrc);
+  fs := CompileShader(GL_FRAGMENT_SHADER, fsrc);
   if fs = 0 then begin glDeleteShader(vs); exit; end;
   prog := glCreateProgram();
   glAttachShader(prog, vs);
@@ -175,17 +192,21 @@ constructor TGLBackend.Create;
 begin
   inherited Create;
   FReady := False;
-  FProg := 0; FVao := 0; FVbo := 0; FEbo := 0; FTex := 0;
+  FProg := 0; FImgProg := 0; FVao := 0; FVbo := 0; FEbo := 0; FTex := 0;
   FTexVersion := -1;
 end;
 
 procedure TGLBackend.EnsureBuilt;
 begin
   if FReady or (FProg <> 0) then exit;
-  FProg := BuildProgram;
+  FProg := BuildProgram(VertexSrc, FragmentSrc);
   if FProg = 0 then exit;            { stays not ready; RenderFrame becomes a no-op }
   FuProj := glGetUniformLocation(FProg, 'uProj');
   FuTex := glGetUniformLocation(FProg, 'uTex');
+  FImgProg := BuildProgram(VertexSrc, ImageFragmentSrc);
+  if FImgProg = 0 then exit;         { stays not ready }
+  FuImgProj := glGetUniformLocation(FImgProg, 'uProj');
+  FuImgTex := glGetUniformLocation(FImgProg, 'uTex');
 
   glGenVertexArrays(1, @FVao);
   glGenBuffers(1, @FVbo);
@@ -214,13 +235,55 @@ begin
 end;
 
 destructor TGLBackend.Destroy;
+var
+  i: LongInt;
+  t: GLuint;
 begin
+  { free the image textures this backend built; the context is still current, as
+    the owner destroys the backend before the context. Images are assumed to
+    outlive the backend, so clearing their Backend here is safe. }
+  for i := 0 to High(FImages) do
+    if (FImages[i] <> nil) and (FImages[i].Backend <> nil) then begin
+      t := GLuint(PtrUint(FImages[i].Backend));
+      glDeleteTextures(1, @t);
+      FImages[i].Backend := nil;
+    end;
   if FTex <> 0 then glDeleteTextures(1, @FTex);
   if FEbo <> 0 then glDeleteBuffers(1, @FEbo);
   if FVbo <> 0 then glDeleteBuffers(1, @FVbo);
   if FVao <> 0 then glDeleteVertexArrays(1, @FVao);
+  if FImgProg <> 0 then glDeleteProgram(FImgProg);
   if FProg <> 0 then glDeleteProgram(FProg);
   inherited Destroy;
+end;
+
+{ the GL texture for img, built and cached in img.Backend on first use. The
+  pixels are the TColor layout (0xAARRGGBB); GL_BGRA with 8_8_8_8_REV uploads
+  that packed word with no byte shuffling, on either endianness. }
+function TGLBackend.ImageTexture(img: TImage): GLuint;
+var
+  tex: GLuint;
+  filt: GLint;
+begin
+  if img.Backend <> nil then begin
+    ImageTexture := GLuint(PtrUint(img.Backend));
+    exit;
+  end;
+  glGenTextures(1, @tex);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, img.W, img.H, 0,
+    GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, @img.Pixels[0]);
+  if img.Filter = ifLinear then filt := GL_LINEAR else filt := GL_NEAREST;
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  img.Backend := Pointer(PtrUint(tex));
+  SetLength(FImages, Length(FImages) + 1);
+  FImages[High(FImages)] := img;
+  ImageTexture := tex;
 end;
 
 { ---- frame ---- }
@@ -306,6 +369,8 @@ var
   i: LongInt;
   cmd: TPgDrawCmd;
   sv: TSavedGL;
+  imgMode, imgProjSet: Boolean;
+  boundImg: TImage;
 begin
   EnsureBuilt;
   if not FReady then exit;
@@ -342,16 +407,49 @@ begin
     glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
     glEnable(GL_SCISSOR_TEST);
 
-    glUseProgram(FProg);
+    { start in coverage mode: the coverage program with the atlas on unit 0.
+      SetProjection is computed once; the image program picks it up lazily the
+      first time an image command switches to it. }
     SetProjection(dd.SurfW, dd.SurfH);
-    glUniformMatrix4fv(FuProj, 1, GL_FALSE, @FProj[0]);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, FTex);
+    glUseProgram(FProg);
+    glUniformMatrix4fv(FuProj, 1, GL_FALSE, @FProj[0]);
     glUniform1i(FuTex, 0);
+    glBindTexture(GL_TEXTURE_2D, FTex);
+    imgMode := False;
+    imgProjSet := False;
+    boundImg := nil;
 
     for i := 0 to dd.CmdCount - 1 do begin
       cmd := dd.Cmds[i];
       if cmd.IdxCount = 0 then continue;
+
+      { pick the program and texture for this command: the coverage atlas, or the
+        command's own image. Switches happen only on a change, so a run of
+        coverage commands (the common case) binds nothing extra. }
+      if cmd.Img = nil then begin
+        if imgMode then begin
+          glUseProgram(FProg);
+          glBindTexture(GL_TEXTURE_2D, FTex);
+          imgMode := False;
+        end;
+      end else begin
+        if not imgMode then begin
+          glUseProgram(FImgProg);
+          if not imgProjSet then begin
+            glUniformMatrix4fv(FuImgProj, 1, GL_FALSE, @FProj[0]);
+            glUniform1i(FuImgTex, 0);
+            imgProjSet := True;
+          end;
+          imgMode := True;
+          boundImg := nil;   { unit 0 holds the atlas or another image; rebind }
+        end;
+        if cmd.Img <> boundImg then begin
+          glBindTexture(GL_TEXTURE_2D, ImageTexture(cmd.Img));
+          boundImg := cmd.Img;
+        end;
+      end;
+
       { GL scissor is framebuffer pixels from the bottom-left; flip the top-left
         surface rect against the surface height. }
       glScissor(cmd.Clip.Left, dd.SurfH - cmd.Clip.Bottom,
