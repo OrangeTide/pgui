@@ -129,10 +129,12 @@ begin
 
   SDL_RenderPresent(ren);
 
+  { free the canvas before the images: its destructor reads each image's Backend
+    slot to destroy the texture it built }
+  canvas.Free;
   quad.Free;
   frame.Free;
   solid.Free;
-  canvas.Free;
   SDL_DestroyRenderer(ren);
   SDL_DestroyWindow(win);
   SDL_Quit;

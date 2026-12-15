@@ -70,10 +70,13 @@ type
     FMemProps: VkPhysicalDeviceMemoryProperties;
     FReady:    Boolean;
 
-    FVertSM, FFragSM: VkHandle;
-    FDSL, FPipeLayout, FPipe: VkHandle;
+    FVertSM, FFragSM, FImgFragSM: VkHandle;
+    FDSL, FPipeLayout, FPipe, FImgPipe: VkHandle;
     FDescPool, FDescSet: VkHandle;
-    FSampler:  VkHandle;
+    FImgPool:  VkHandle;     { descriptor pool for per-image sets }
+    FSampler:  VkHandle;     { nearest, for the atlas and nearest images }
+    FSamplerLinear: VkHandle;
+    FImages:   array of TImage;   { images uploaded, to free on destroy }
     FXferPool: VkHandle;
     FXferCmd:  VkHandle;
 
@@ -97,6 +100,7 @@ type
     procedure MakeAtlas(w, h: LongInt);
     procedure WriteDescriptor;
     procedure UploadAtlas(const dd: TPgDrawData);
+    function  ImageRes(img: TImage): Pointer;
     procedure Build;
   public
     {** build the pipeline and fixed objects against ctx. The device, queue, and
@@ -334,9 +338,161 @@ begin
   vkQueueWaitIdle(FCtx.Queue);
 end;
 
+{ ---- colour images ---- }
+
+type
+  PVkImgRes = ^TVkImgRes;
+  {** one colour image's Vulkan objects, held in the TImage's Backend slot: the
+    sampled image, its memory and view, and the descriptor set that binds it. }
+  TVkImgRes = record
+    Img, Mem, View, DescSet: VkHandle;
+  end;
+
+{ the Vulkan objects for img, built and cached in img.Backend on first use. The
+  pixels upload through the shared staging buffer as a self-contained transfer,
+  the same shape as the atlas upload, so no copy runs in the game's render pass. }
+function TVkBackend.ImageRes(img: TImage): Pointer;
+var
+  res: PVkImgRes;
+  ii:  VkImageCreateInfo;
+  req: VkMemoryRequirements;
+  mai: VkMemoryAllocateInfo;
+  vi:  VkImageViewCreateInfo;
+  bytes: VkDeviceSize;
+  p:   Pointer;
+  bi:  VkCommandBufferBeginInfo;
+  bar: VkImageMemoryBarrier;
+  region: VkBufferImageCopy;
+  si:  VkSubmitInfo;
+  dsai: VkDescriptorSetAllocateInfo;
+  di:  VkDescriptorImageInfo;
+  wr:  VkWriteDescriptorSet;
+begin
+  if img.Backend <> nil then begin
+    ImageRes := img.Backend;
+    exit;
+  end;
+  New(res);
+  FillChar(res^, SizeOf(res^), 0);
+
+  { the RGBA image, device local, a transfer target and sampled }
+  FillChar(ii, SizeOf(ii), 0);
+  ii.sType := VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  ii.imageType := VK_IMAGE_TYPE_2D;
+  ii.format := VK_FORMAT_B8G8R8A8_UNORM;
+  ii.extent.width := img.W; ii.extent.height := img.H; ii.extent.depth := 1;
+  ii.mipLevels := 1; ii.arrayLayers := 1;
+  ii.samples := VK_SAMPLE_COUNT_1_BIT;
+  ii.tiling := VK_IMAGE_TILING_OPTIMAL;
+  ii.usage := VK_IMAGE_USAGE_TRANSFER_DST_BIT or VK_IMAGE_USAGE_SAMPLED_BIT;
+  ii.sharingMode := VK_SHARING_MODE_EXCLUSIVE;
+  ii.initialLayout := VK_IMAGE_LAYOUT_UNDEFINED;
+  vkCreateImage(FCtx.Device, @ii, nil, @res^.Img);
+  vkGetImageMemoryRequirements(FCtx.Device, res^.Img, @req);
+  FillChar(mai, SizeOf(mai), 0);
+  mai.sType := VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+  mai.allocationSize := req.size;
+  mai.memoryTypeIndex := MemType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+  vkAllocateMemory(FCtx.Device, @mai, nil, @res^.Mem);
+  vkBindImageMemory(FCtx.Device, res^.Img, res^.Mem, 0);
+
+  FillChar(vi, SizeOf(vi), 0);
+  vi.sType := VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  vi.image := res^.Img;
+  vi.viewType := VK_IMAGE_VIEW_TYPE_2D;
+  vi.format := VK_FORMAT_B8G8R8A8_UNORM;
+  vi.subresourceRange.aspectMask := VK_IMAGE_ASPECT_COLOR_BIT;
+  vi.subresourceRange.levelCount := 1;
+  vi.subresourceRange.layerCount := 1;
+  vkCreateImageView(FCtx.Device, @vi, nil, @res^.View);
+
+  { stage the pixels and copy them in, with the two layout transitions }
+  bytes := VkDeviceSize(img.W) * img.H * 4;
+  EnsureStage(bytes);
+  p := nil;
+  vkMapMemory(FCtx.Device, FStageMem, 0, bytes, 0, @p);
+  Move(img.Pixels[0], p^, bytes);
+  vkUnmapMemory(FCtx.Device, FStageMem);
+
+  vkResetCommandBuffer(FXferCmd, 0);
+  FillChar(bi, SizeOf(bi), 0);
+  bi.sType := VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+  bi.flags := VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  vkBeginCommandBuffer(FXferCmd, @bi);
+
+  FillChar(bar, SizeOf(bar), 0);
+  bar.sType := VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+  bar.oldLayout := VK_IMAGE_LAYOUT_UNDEFINED;
+  bar.newLayout := VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  bar.srcQueueFamilyIndex := VK_QUEUE_FAMILY_IGNORED;
+  bar.dstQueueFamilyIndex := VK_QUEUE_FAMILY_IGNORED;
+  bar.image := res^.Img;
+  bar.subresourceRange.aspectMask := VK_IMAGE_ASPECT_COLOR_BIT;
+  bar.subresourceRange.levelCount := 1;
+  bar.subresourceRange.layerCount := 1;
+  bar.srcAccessMask := 0;
+  bar.dstAccessMask := VK_ACCESS_TRANSFER_WRITE_BIT;
+  vkCmdPipelineBarrier(FXferCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+    VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nil, 0, nil, 1, @bar);
+
+  FillChar(region, SizeOf(region), 0);
+  region.imageSubresource.aspectMask := VK_IMAGE_ASPECT_COLOR_BIT;
+  region.imageSubresource.layerCount := 1;
+  region.imageExtent.width := img.W;
+  region.imageExtent.height := img.H;
+  region.imageExtent.depth := 1;
+  vkCmdCopyBufferToImage(FXferCmd, FStageBuf, res^.Img,
+    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, @region);
+
+  bar.oldLayout := VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  bar.newLayout := VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  bar.srcAccessMask := VK_ACCESS_TRANSFER_WRITE_BIT;
+  bar.dstAccessMask := VK_ACCESS_SHADER_READ_BIT;
+  vkCmdPipelineBarrier(FXferCmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nil, 0, nil, 1, @bar);
+
+  vkEndCommandBuffer(FXferCmd);
+  FillChar(si, SizeOf(si), 0);
+  si.sType := VK_STRUCTURE_TYPE_SUBMIT_INFO;
+  si.commandBufferCount := 1;
+  si.pCommandBuffers := @FXferCmd;
+  vkQueueSubmit(FCtx.Queue, 1, @si, 0);
+  vkQueueWaitIdle(FCtx.Queue);
+
+  { a descriptor set from the image pool, bound to this image and a sampler
+    chosen by the image's filter }
+  FillChar(dsai, SizeOf(dsai), 0);
+  dsai.sType := VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+  dsai.descriptorPool := FImgPool;
+  dsai.descriptorSetCount := 1;
+  dsai.pSetLayouts := @FDSL;
+  vkAllocateDescriptorSets(FCtx.Device, @dsai, @res^.DescSet);
+
+  FillChar(di, SizeOf(di), 0);
+  if img.Filter = ifLinear then di.sampler := FSamplerLinear
+  else di.sampler := FSampler;
+  di.imageView := res^.View;
+  di.imageLayout := VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  FillChar(wr, SizeOf(wr), 0);
+  wr.sType := VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  wr.dstSet := res^.DescSet;
+  wr.dstBinding := 0;
+  wr.descriptorCount := 1;
+  wr.descriptorType := VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  wr.pImageInfo := @di;
+  vkUpdateDescriptorSets(FCtx.Device, 1, @wr, 0, nil);
+
+  img.Backend := res;
+  SetLength(FImages, Length(FImages) + 1);
+  FImages[High(FImages)] := img;
+  ImageRes := res;
+end;
+
 { ---- build the fixed pipeline objects ---- }
 
 procedure TVkBackend.Build;
+const
+  ImgPoolMax = 256;   { most distinct images a theme is expected to bind }
 var
   smi: VkShaderModuleCreateInfo;
   dslb: VkDescriptorSetLayoutBinding;
@@ -374,6 +530,9 @@ begin
   smi.codeSize := SizeOf(PgFragSpv);
   smi.pCode := @PgFragSpv[0];
   vkCreateShaderModule(FCtx.Device, @smi, nil, @FFragSM);
+  smi.codeSize := SizeOf(PgImageFragSpv);
+  smi.pCode := @PgImageFragSpv[0];
+  vkCreateShaderModule(FCtx.Device, @smi, nil, @FImgFragSM);
 
   { descriptor set layout: binding 0, combined image sampler, fragment stage }
   FillChar(dslb, SizeOf(dslb), 0);
@@ -413,6 +572,12 @@ begin
   sci.borderColor := VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
   vkCreateSampler(FCtx.Device, @sci, nil, @FSampler);
 
+  { a linear twin of the sampler, for images whose filter is ifLinear }
+  sci.magFilter := VK_FILTER_LINEAR;
+  sci.minFilter := VK_FILTER_LINEAR;
+  sci.mipmapMode := VK_SAMPLER_MIPMAP_MODE_LINEAR;
+  vkCreateSampler(FCtx.Device, @sci, nil, @FSamplerLinear);
+
   { descriptor pool and a single set }
   dps.descriptorType := VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
   dps.descriptorCount := 1;
@@ -428,6 +593,16 @@ begin
   dsai.descriptorSetCount := 1;
   dsai.pSetLayouts := @FDSL;
   vkAllocateDescriptorSets(FCtx.Device, @dsai, @FDescSet);
+
+  { a larger pool for the per-image descriptor sets, one set per image }
+  dps.descriptorType := VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  dps.descriptorCount := ImgPoolMax;
+  FillChar(dpi, SizeOf(dpi), 0);
+  dpi.sType := VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+  dpi.maxSets := ImgPoolMax;
+  dpi.poolSizeCount := 1;
+  dpi.pPoolSizes := @dps;
+  vkCreateDescriptorPool(FCtx.Device, @dpi, nil, @FImgPool);
 
   { a transfer command pool and one reusable buffer for atlas uploads }
   FillChar(cpi, SizeOf(cpi), 0);
@@ -525,8 +700,14 @@ begin
   gp.layout := FPipeLayout;
   gp.renderPass := FCtx.RenderPass;
   gp.subpass := 0;
-  if vkCreateGraphicsPipelines(FCtx.Device, 0, 1, @gp, nil, @FPipe) = VK_SUCCESS then
-    FReady := True;
+  if vkCreateGraphicsPipelines(FCtx.Device, 0, 1, @gp, nil, @FPipe) <> VK_SUCCESS then
+    exit;
+  { the image pipeline: the same layout, vertex shader, and state, with the image
+    fragment shader in place of the coverage one }
+  stages[1].module := FImgFragSM;
+  if vkCreateGraphicsPipelines(FCtx.Device, 0, 1, @gp, nil, @FImgPipe) <> VK_SUCCESS then
+    exit;
+  FReady := True;
 end;
 
 { ---- lifetime ---- }
@@ -541,8 +722,25 @@ begin
 end;
 
 destructor TVkBackend.Destroy;
+var
+  i: LongInt;
+  res: PVkImgRes;
 begin
   if FCtx.Device <> 0 then vkDeviceWaitIdle(FCtx.Device);
+  { free the per-image objects; the descriptor sets go with the image pool }
+  for i := 0 to High(FImages) do
+    if (FImages[i] <> nil) and (FImages[i].Backend <> nil) then begin
+      res := PVkImgRes(FImages[i].Backend);
+      if res^.View <> 0 then vkDestroyImageView(FCtx.Device, res^.View, nil);
+      if res^.Img <> 0 then vkDestroyImage(FCtx.Device, res^.Img, nil);
+      if res^.Mem <> 0 then vkFreeMemory(FCtx.Device, res^.Mem, nil);
+      Dispose(res);
+      FImages[i].Backend := nil;
+    end;
+  if FImgPool <> 0 then vkDestroyDescriptorPool(FCtx.Device, FImgPool, nil);
+  if FImgPipe <> 0 then vkDestroyPipeline(FCtx.Device, FImgPipe, nil);
+  if FSamplerLinear <> 0 then vkDestroySampler(FCtx.Device, FSamplerLinear, nil);
+  if FImgFragSM <> 0 then vkDestroyShaderModule(FCtx.Device, FImgFragSM, nil);
   if FVbuf <> 0 then vkDestroyBuffer(FCtx.Device, FVbuf, nil);
   if FVmem <> 0 then vkFreeMemory(FCtx.Device, FVmem, nil);
   if FIbuf <> 0 then vkDestroyBuffer(FCtx.Device, FIbuf, nil);
@@ -581,6 +779,9 @@ var
   offset0: VkDeviceSize;
   cmd: TPgDrawCmd;
   l, t, r, b: LongInt;
+  mode: LongInt;
+  boundDesc: VkHandle;
+  res: PVkImgRes;
 begin
   if not FReady then exit;
 
@@ -593,6 +794,12 @@ begin
   if (FCmd = 0) or (dd.VertCount = 0) or (dd.CmdCount = 0) then exit;
 
   EnsureGeom(dd);
+
+  { upload any image a command references but that is not yet resident, before
+    recording the draws, so every transfer stays out of the render pass }
+  for i := 0 to dd.CmdCount - 1 do
+    if (dd.Cmds[i].Img <> nil) and (dd.Cmds[i].Img.Backend = nil) then
+      ImageRes(dd.Cmds[i].Img);
 
   FillChar(viewport, SizeOf(viewport), 0);
   viewport.width := FTargetW;
@@ -615,10 +822,39 @@ begin
   vkCmdBindIndexBuffer(FCmd, FIbuf, 0, VK_INDEX_TYPE_UINT16);
   vkCmdBindDescriptorSets(FCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, FPipeLayout,
     0, 1, @FDescSet, 0, nil);
+  mode := 0;            { 0 coverage (atlas), 1 image }
+  boundDesc := FDescSet;
 
   for i := 0 to dd.CmdCount - 1 do begin
     cmd := dd.Cmds[i];
     if cmd.IdxCount = 0 then continue;
+
+    { pick the pipeline and descriptor for this command: the coverage atlas, or
+      the command's own image. The layout is shared, so the vertex and index
+      buffers and the push constants stay bound across a pipeline switch. }
+    if cmd.Img = nil then begin
+      if mode <> 0 then begin
+        vkCmdBindPipeline(FCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, FPipe);
+        vkCmdBindDescriptorSets(FCmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+          FPipeLayout, 0, 1, @FDescSet, 0, nil);
+        boundDesc := FDescSet;
+        mode := 0;
+      end;
+    end else begin
+      res := PVkImgRes(cmd.Img.Backend);
+      if res = nil then continue;
+      if mode <> 1 then begin
+        vkCmdBindPipeline(FCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, FImgPipe);
+        mode := 1;
+        boundDesc := 0;   { force a descriptor rebind }
+      end;
+      if res^.DescSet <> boundDesc then begin
+        vkCmdBindDescriptorSets(FCmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+          FPipeLayout, 0, 1, @res^.DescSet, 0, nil);
+        boundDesc := res^.DescSet;
+      end;
+    end;
+
     { clamp the clip into the target; a scissor must stay inside the render area }
     l := cmd.Clip.Left;   if l < 0 then l := 0;
     t := cmd.Clip.Top;    if t < 0 then t := 0;

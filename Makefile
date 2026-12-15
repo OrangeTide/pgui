@@ -106,7 +106,7 @@ NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
 FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
 
 .PHONY: all check lite smoke config menumode macmenu cocoa cocoaapp macapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext sdlimage hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas image imageload hidpi drawlist glimage input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook shaders-cook hooks version show-version wincross-versions release-check win-build win-gui-build wine-check install uninstall clean win-clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas image imageload hidpi drawlist glimage vkimage input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook shaders-cook hooks version show-version wincross-versions release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -156,7 +156,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext sdlimage hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas image imageload hidpi drawlist glimage input browse findbar items popup app menuapp examples
+all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext sdlimage hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas image imageload hidpi drawlist glimage vkimage input browse findbar items popup app menuapp examples
 
 # The committed fallback font, baked into a C header and compiled into each glue
 # object through -Iassets/fonts, so every font glue carries a last-resort font.
@@ -194,6 +194,7 @@ shaders-cook:
 	@tmp=$$(mktemp -d); \
 	glslc assets/shaders/pgui.vert -o $$tmp/vert.spv; \
 	glslc assets/shaders/pgui.frag -o $$tmp/frag.spv; \
+	glslc assets/shaders/pgui_image.frag -o $$tmp/imgfrag.spv; \
 	gen() { \
 	  n=$$(( $$(stat -c%s "$$2") / 4 )); \
 	  printf '  %s: array[0..%d] of LongWord = (\n' "$$1" "$$((n-1))"; \
@@ -202,11 +203,13 @@ shaders-cook:
 	  printf '\n  );\n'; \
 	}; \
 	{ echo '{ SPDX-License-Identifier: 0BSD OR CC0-1.0 OR Unlicense }'; \
-	  echo '{ Generated from assets/shaders/pgui.vert and pgui.frag by make shaders-cook.'; \
-	  echo '  SPIR-V words in host order, for vkCreateShaderModule. Do not edit by hand. }'; \
+	  echo '{ Generated from assets/shaders/pgui.vert, pgui.frag and pgui_image.frag'; \
+	  echo '  by make shaders-cook. SPIR-V words in host order, for'; \
+	  echo '  vkCreateShaderModule. Do not edit by hand. }'; \
 	  echo 'const'; \
 	  gen PgVertSpv $$tmp/vert.spv; \
 	  gen PgFragSpv $$tmp/frag.spv; \
+	  gen PgImageFragSpv $$tmp/imgfrag.spv; \
 	} > $(SHADER_INC); \
 	rm -rf $$tmp; \
 	echo "wrote $(SHADER_INC)"
@@ -438,6 +441,9 @@ sdlimage: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 
 glimage: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/glimage.pas
+
+vkimage: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) tests/vkimage.pas
 
 hostwin: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/hostwin.pas
@@ -742,7 +748,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode macmenu cocoa cocoaapp macapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext sdlimage hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas image imageload hidpi drawlist glimage input browse findbar items popup app menuapp examples
+check: version smoke config menumode macmenu cocoa cocoaapp macapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext sdlimage hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas image imageload hidpi drawlist glimage vkimage input browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
@@ -803,6 +809,8 @@ check: version smoke config menumode macmenu cocoa cocoaapp macapp x11 x11app wi
 	$(XVFB) $(BUILDDIR)/rendertext
 	@$(XVFB) $(BUILDDIR)/sdlimage; s=$$?; if [ $$s -eq 77 ]; then echo "sdlimage: skipped (no SDL)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@$(XVFB) env LIBGL_ALWAYS_SOFTWARE=1 $(BUILDDIR)/glimage; s=$$?; if [ $$s -eq 77 ]; then echo "glimage: skipped (no GL)"; elif [ $$s -ne 0 ]; then exit $$s; fi
+	@if [ -n "$(LVP_ICD)" ]; then icd="VK_ICD_FILENAMES=$(LVP_ICD)"; else icd=""; fi; \
+	    env $$icd $(BUILDDIR)/vkimage; s=$$?; if [ $$s -eq 77 ]; then echo "vkimage: skipped (no Vulkan)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(XVFB) $(BUILDDIR)/hostwin --shot
 	$(XVFB) $(BUILDDIR)/menubar frame --shot
 	$(XVFB) $(BUILDDIR)/menubar top --shot

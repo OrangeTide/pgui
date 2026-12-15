@@ -155,11 +155,13 @@ begin
   Check(PixNear(32, 32, 0, 0, 255, 8),  'the 9-slice centre stretches the interior');
   Check(PixNear(32, 2, 0, 0, 255, 8),   'the coverage fill after the image still draws');
 
+  { free the backend before the images: TGLBackend.Destroy reads each image's
+    Backend slot to delete its texture }
+  cv.Free;
+  gl.Free;
   quad.Free;
   frame.Free;
   solid.Free;
-  cv.Free;
-  gl.Free;
   SDL_GL_DestroyContext(ctx);
   SDL_DestroyWindow(win);
   SDL_Quit;
