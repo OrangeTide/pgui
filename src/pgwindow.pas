@@ -628,7 +628,7 @@ begin
   w := 0;
   for i := 0 to FMenu.Count - 1 do
     if not FMenu.Items[i].Separator then begin
-      tw := cv.TextWidth(FMenu.Items[i].Caption);
+      tw := cv.TextWidth(FMenu.Items[i].Caption, frLabel);
       if tw > w then w := tw;
     end;
   FPanelW := w + PopupTextPad + PopupRightPad;

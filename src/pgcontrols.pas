@@ -18,6 +18,10 @@ type
   public
     Caption:   String;
     TextColor: TColor;
+    { which font the label draws in. It defaults to frLabel; set it to frHeading
+      for a section title, or to any other role, and the canvas picks that font
+      (falling back to the body font when the host bound none to the role). }
+    Role:      TFontRole;
     constructor Create(AParent: TWidget; const ACaption: String; l, t: LongInt);
     function Measure(cv: TCanvas): TPoint; override;
     procedure Draw(cv: TCanvas; theme: TTheme); override;
@@ -411,6 +415,7 @@ begin
   inherited Create(AParent);
   Caption := ACaption;
   TextColor := clBlack;
+  Role := frLabel;
   SetBounds(l, t, l + 100, t + 16);
 end;
 
@@ -419,10 +424,10 @@ var
   w, h: LongInt;
 begin
   w := FMinW;
-  if w = 0 then w := cv.TextWidth(Caption);
+  if w = 0 then w := cv.TextWidth(Caption, Role);
   h := FMinH;
   if h = 0 then begin
-    h := cv.TextHeight;
+    h := cv.TextHeight(Role);
     if h = 0 then h := 16;
   end;
   Measure := Pt(w, h);
@@ -433,7 +438,7 @@ var
   r: TRect;
 begin
   r := AbsRect;
-  cv.DrawText(r.Left, r.Top, Caption, TextColor);
+  cv.DrawText(r.Left, r.Top, Caption, TextColor, Role);
 end;
 
 { ---- TBox ---- }
@@ -974,10 +979,10 @@ begin
   theme.DrawIcon(cv, ix, iy, it.Glyph, ItemIconScale, False);
   if it.Count > 1 then begin
     s := IntToStr(it.Count);
-    tw := cv.TextWidth(s);
-    th := cv.TextHeight;
+    tw := cv.TextWidth(s, frBody);
+    th := cv.TextHeight(frBody);
     if th <= 0 then th := 12;
-    cv.DrawText(r.Right - tw - 3, r.Bottom - th - 1, s, clBlack);
+    cv.DrawText(r.Right - tw - 3, r.Bottom - th - 1, s, clBlack, frBody);
   end;
 end;
 
@@ -1274,7 +1279,7 @@ begin
     if i < 9 then key := IntToStr(i + 1)
     else if i = 9 then key := '0'
     else key := '';
-    if key <> '' then cv.DrawText(sr.Left + 2, sr.Top + 1, key, clDkGray);
+    if key <> '' then cv.DrawText(sr.Left + 2, sr.Top + 1, key, clDkGray, frBody);
   end;
   if IsFocused then theme.DrawFocusRing(cv, ar);
 end;
@@ -1373,7 +1378,7 @@ end;
 
 function TCheckBox.Measure(cv: TCanvas): TPoint;
 begin
-  Measure := Pt(CheckBoxBox + 6 + cv.TextWidth(Caption), 16);
+  Measure := Pt(CheckBoxBox + 6 + cv.TextWidth(Caption, frLabel), 16);
 end;
 
 procedure TCheckBox.Draw(cv: TCanvas; theme: TTheme);
@@ -1382,7 +1387,7 @@ var
 begin
   r := AbsRect;
   theme.DrawCheckBox(cv, Rect(r.Left, r.Top + 1, r.Left + CheckBoxBox, r.Top + 1 + CheckBoxBox), FChecked);
-  cv.DrawText(r.Left + CheckBoxBox + 6, r.Top + 1, Caption, clBlack);
+  cv.DrawText(r.Left + CheckBoxBox + 6, r.Top + 1, Caption, clBlack, frLabel);
   { the ring wraps the box and label, so outset it past the control's tight bounds }
   if FEnabled and IsFocused then theme.DrawFocusRing(cv, Inset(r, -3));
 end;
@@ -1452,7 +1457,7 @@ var
 begin
   w := 0;
   for i := 0 to High(FItems) do begin
-    tw := cv.TextWidth(FItems[i]);
+    tw := cv.TextWidth(FItems[i], frLabel);
     if tw > w then w := tw;
   end;
   Measure := Pt(RadioBox + 6 + w, RadioRow * Length(FItems));
@@ -1468,7 +1473,7 @@ begin
     y := r.Top + i * RadioRow;
     br := Rect(r.Left, y + 2, r.Left + RadioBox, y + 2 + RadioBox);
     theme.DrawRadio(cv, br, i = FSelected);
-    cv.DrawText(r.Left + RadioBox + 6, y + 2, FItems[i], clBlack);
+    cv.DrawText(r.Left + RadioBox + 6, y + 2, FItems[i], clBlack, frLabel);
   end;
   { the ring wraps every row and its label, so outset it past the tight bounds }
   if FEnabled and IsFocused then theme.DrawFocusRing(cv, Inset(r, -3));
@@ -1548,7 +1553,7 @@ begin
   r := AbsRect;
   fr := Rect(r.Left, r.Top, r.Right - SpinArrowW, r.Bottom);
   theme.DrawField(cv, fr, FEnabled and IsFocused);
-  cv.DrawText(fr.Left + 5, fr.Top + (RectH(fr) - cv.TextHeight) div 2, IntToStr(FValue), clBlack);
+  cv.DrawText(fr.Left + 5, fr.Top + (RectH(fr) - cv.TextHeight(frBody)) div 2, IntToStr(FValue), clBlack, frBody);
   theme.DrawStepper(cv, StepperRect, False, False);
 end;
 

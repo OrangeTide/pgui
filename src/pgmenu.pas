@@ -281,14 +281,14 @@ begin
   x := FBounds.Left + TitlePad;
   for i := 0 to FBar.Count - 1 do begin
     m := FBar.Menus[i];
-    tw := cv.TextWidth(m.Title) + TitlePad * 2;
+    tw := cv.TextWidth(m.Title, frLabel) + TitlePad * 2;
     FTitleRects[i] := Rect(x, FBounds.Top, x + tw, FBounds.Bottom);
     x := x + tw;
     { widest item sets the panel width }
     w := 0;
     for j := 0 to m.Count - 1 do
       if not m.Items[j].Separator then begin
-        tw := cv.TextWidth(m.Items[j].Caption);
+        tw := cv.TextWidth(m.Items[j].Caption, frLabel);
         if tw > w then w := tw;
       end;
     FPanelW[i] := w + PanelTextPad + PanelRightPad;

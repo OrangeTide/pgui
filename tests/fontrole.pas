@@ -14,7 +14,7 @@ program fontrole;
 {$mode objfpc}{$H+}
 
 uses
-  pgcanvas, pgfont, pgfontembed, pgfontfind, pgcanvasmem, SysUtils;
+  pgcanvas, pgfont, pgfontembed, pgfontfind, pgcanvasmem, pgui, SysUtils;
 
 var
   failures: LongInt = 0;
@@ -47,6 +47,27 @@ begin
     for x := l to r - 1 do
       if Px(x, y) <> clWhite then Inc(n);
   CountNonWhite := n;
+end;
+
+procedure TestLabelRole;
+var
+  root: TWidget;
+  lbl: TLabel;
+  asLabel, asHeading: TPoint;
+begin
+  { bind a larger face to frHeading, then compare a label measured as a plain
+    label against the same label promoted to a heading. }
+  cv.SetRoleFont(frHeading, titleFace);
+  root := TWidget.Create(nil);
+  lbl := TLabel.Create(root, 'Chapter', 0, 0);
+  lbl.Role := frLabel;
+  asLabel := lbl.Measure(cv);
+  lbl.Role := frHeading;
+  asHeading := lbl.Measure(cv);
+  Check(asHeading.Y > asLabel.Y, 'a label as a heading measures taller');
+  Check(asHeading.X > asLabel.X, 'a label as a heading measures wider');
+  root.Free;
+  cv.SetRoleFont(frHeading, nil);
 end;
 
 const
@@ -104,6 +125,10 @@ begin
   { clearing a role restores the body fallback. }
   cv.SetRoleFont(frTitle, nil);
   Check(cv.TextHeight(frTitle) = bodyH, 'clearing a role restores the body fallback');
+
+  { a widget honours its role: a label promoted to frHeading measures in the
+    bound heading face, not the body face. }
+  TestLabelRole;
 
   cv.Free;
   bodyFace.Free;
