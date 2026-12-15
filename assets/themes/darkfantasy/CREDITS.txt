@@ -1,0 +1,15 @@
+Dark Fantasy sprite theme assets
+=================================
+
+The PNG sprites and nine_slice_margins.json in this folder are a subset of the
+"Classic Dark Fantasy RPG UI Kit" by amompharetus, dedicated to the public
+domain under Creative Commons CC0 1.0. Attribution is not required but is
+appreciated.
+
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+The kit also bundles the Cinzel and Crimson Text fonts under the SIL Open Font
+License 1.1; those fonts are not included here.
+
+Only the sprites the pgthemesprite theme draws were copied. The ids in
+nine_slice_margins.json still list the full kit, but unused entries are ignored.
