@@ -33,6 +33,8 @@ type
     procedure DoApplyClip(const rc: TRect); override;
     procedure DoDisableClip; override;
     procedure DrawSprite(dstX, dstY: LongInt; s: PGlyphSprite; ink: TColor); override;
+    procedure DrawImage(const dst: TRect; img: TImage; const src: TRect;
+                        tint: TColor); override;
   public
     {** a buffer canvas w by h logical pixels, laying out text through face. When
       scale is above 1 the backing buffer is w*scale by h*scale device pixels and
@@ -152,6 +154,97 @@ begin
       a := (cov * ca) div 255;
       Blend(dstX + x, dstY + y, cr, cg, cb, a);
     end;
+end;
+
+procedure TMemCanvas.DrawImage(const dst: TRect; img: TImage; const src: TRect;
+  tint: TColor);
+var
+  fullDst, ddst, sr: TRect;
+  dw, dh, sw, sh, x, y: LongInt;
+  tr, tg, tb, ta, pr, pg, pb, pa: LongInt;
+  u, v, fx, fy: Double;
+
+  { the source pixel at integer (ix, iy), clamped into the source sub-rect }
+  procedure Texel(ix, iy: LongInt; out cr, cg, cb, ca: LongInt);
+  var
+    p: LongWord;
+  begin
+    if ix < sr.Left then ix := sr.Left
+    else if ix > sr.Right - 1 then ix := sr.Right - 1;
+    if iy < sr.Top then iy := sr.Top
+    else if iy > sr.Bottom - 1 then iy := sr.Bottom - 1;
+    p := img.Pixels[iy * img.W + ix];
+    ca := (p shr 24) and $FF; cr := (p shr 16) and $FF;
+    cg := (p shr 8) and $FF;  cb := p and $FF;
+  end;
+
+  { the sampled source colour at the continuous coordinate (fx, fy), by the
+    image's filter. Straight per-channel interpolation for ifLinear, matching
+    what a GPU sampler does on a straight-alpha texture. }
+  procedure Sample(fx, fy: Double; out cr, cg, cb, ca: LongInt);
+  var
+    gx, gy, wx, wy: Double;
+    x0, y0: LongInt;
+    r00, g00, b00, a00, r10, g10, b10, a10: LongInt;
+    r01, g01, b01, a01, r11, g11, b11, a11: LongInt;
+  begin
+    if img.Filter = ifNearest then begin
+      Texel(Trunc(fx), Trunc(fy), cr, cg, cb, ca);
+      exit;
+    end;
+    { bilinear: pixel centres sit at integer + 0.5 }
+    gx := fx - 0.5; gy := fy - 0.5;
+    x0 := Trunc(gx); if gx < 0 then Dec(x0);
+    y0 := Trunc(gy); if gy < 0 then Dec(y0);
+    wx := gx - x0; wy := gy - y0;
+    Texel(x0,     y0,     r00, g00, b00, a00);
+    Texel(x0 + 1, y0,     r10, g10, b10, a10);
+    Texel(x0,     y0 + 1, r01, g01, b01, a01);
+    Texel(x0 + 1, y0 + 1, r11, g11, b11, a11);
+    cr := Round((r00*(1-wx) + r10*wx)*(1-wy) + (r01*(1-wx) + r11*wx)*wy);
+    cg := Round((g00*(1-wx) + g10*wx)*(1-wy) + (g01*(1-wx) + g11*wx)*wy);
+    cb := Round((b00*(1-wx) + b10*wx)*(1-wy) + (b01*(1-wx) + b11*wx)*wy);
+    ca := Round((a00*(1-wx) + a10*wx)*(1-wy) + (a01*(1-wx) + a11*wx)*wy);
+  end;
+
+begin
+  if img = nil then exit;
+  if (img.W <= 0) or (img.H <= 0) or (Length(img.Pixels) = 0) then exit;
+
+  { clamp the source sub-rect to the image }
+  sr := IntersectRect(src, Rect(0, 0, img.W, img.H));
+  sw := RectW(sr); sh := RectH(sr);
+  if (sw <= 0) or (sh <= 0) then exit;
+
+  { the full device destination sets the sampling origin and span; iterate over
+    its intersection with the clip. At scale 1 fullDst is dst. }
+  fullDst := Rect(dst.Left * FScale, dst.Top * FScale,
+                  dst.Right * FScale, dst.Bottom * FScale);
+  dw := RectW(fullDst); dh := RectH(fullDst);
+  if (dw <= 0) or (dh <= 0) then exit;
+  ddst := IntersectRect(fullDst, FClip);
+  if (RectW(ddst) <= 0) or (RectH(ddst) <= 0) then exit;
+
+  ta := (tint shr 24) and $FF; tr := (tint shr 16) and $FF;
+  tg := (tint shr 8) and $FF;  tb := tint and $FF;
+
+  for y := ddst.Top to ddst.Bottom - 1 do begin
+    v := (y + 0.5 - fullDst.Top) / dh;
+    fy := sr.Top + v * sh;
+    for x := ddst.Left to ddst.Right - 1 do begin
+      u := (x + 0.5 - fullDst.Left) / dw;
+      fx := sr.Left + u * sw;
+      Sample(fx, fy, pr, pg, pb, pa);
+      if (pa = 0) and (ta = 255) then continue;
+      { modulate by the tint, alpha included }
+      pa := (pa * ta) div 255;
+      if pa = 0 then continue;
+      pr := (pr * tr) div 255;
+      pg := (pg * tg) div 255;
+      pb := (pb * tb) div 255;
+      Blend(x, y, pr, pg, pb, pa);
+    end;
+  end;
 end;
 
 procedure TMemCanvas.Clear(c: TColor);

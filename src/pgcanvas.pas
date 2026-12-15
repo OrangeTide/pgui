@@ -27,6 +27,36 @@ type
     Left, Top, Right, Bottom: LongInt;
   end;
 
+  {** how an image samples when it is drawn scaled: nearest-neighbour keeps hard
+    pixel edges, linear smooths them. A 9-slice panel usually wants linear on its
+    stretched edges and centre. }
+  TImageFilter = (ifNearest, ifLinear);
+
+  {** A full-colour image the canvas can draw. Pixels is W*H straight-alpha
+    $AARRGGBB, row-major, the same layout a pixel of the software canvas has. The
+    caller owns the image and frees it; the canvas borrows it, the way it borrows
+    a font face. Backend is a scratch slot the active backend owns: nil until the
+    backend builds a cached handle (a GPU texture, say), which the backend
+    releases when it is destroyed. One image is bound to one backend at a time, so
+    an app that uses a single backend, the usual case, needs no more. }
+  TImage = class
+  public
+    W, H:    LongInt;
+    Pixels:  array of LongWord;
+    Filter:  TImageFilter;
+    Backend: Pointer;
+    {** an image aw by ah pixels, its buffer allocated and zeroed (transparent
+      black), ready for the caller to fill Pixels. Filter defaults to linear. }
+    constructor Create(aw, ah: LongInt);
+  end;
+
+  {** the source-pixel insets of a 9-slice image: the width of the left and right
+    columns and the height of the top and bottom rows that stay unscaled. The
+    middle column and row stretch to fill. }
+  TNineMargins = record
+    L, T, R, B: LongInt;
+  end;
+
   {** The abstract drawing surface.
 
     FillRect fills the rectangle; FrameRect draws a one-pixel border inside it.
@@ -82,6 +112,20 @@ type
       backend that can blend (TFontCanvas) overrides it for true anti-aliasing. }
     procedure DrawCoverage(x, y, w, h: LongInt; const cov: array of Byte;
                            ink: TColor); virtual;
+    {** draw the src sub-rect of img, scaled to fill dst, multiplying every
+      sampled pixel by tint (per channel, tint's alpha included). A tint of
+      clWhite draws the image unchanged; a lower tint alpha fades it. The default
+      is a per-pixel nearest-sampled fallback through FillRect, so every backend
+      gets it from the one primitive it already has; a concrete backend overrides
+      it for speed, alpha quality, and device-resolution sampling, the way it may
+      override FillPoly and DrawCoverage. }
+    procedure DrawImage(const dst: TRect; img: TImage; const src: TRect;
+                        tint: TColor); virtual;
+    {** draw img as a 9-slice into dst: the four corners at their natural margin
+      size, the four edges stretched along one axis, and the centre stretched on
+      both. Built on DrawImage, so every backend gets it from the one primitive. }
+    procedure DrawNineSlice(const dst: TRect; img: TImage;
+                            const m: TNineMargins; tint: TColor); virtual;
   end;
 
 { ---- geometry helpers ---- }
@@ -252,6 +296,99 @@ begin
       end;
     end;
   end;
+end;
+
+{ ---- TImage ---- }
+
+constructor TImage.Create(aw, ah: LongInt);
+begin
+  inherited Create;
+  if aw < 0 then aw := 0;
+  if ah < 0 then ah := 0;
+  W := aw;
+  H := ah;
+  Filter := ifLinear;
+  Backend := nil;
+  SetLength(Pixels, aw * ah);   { zero-filled: transparent black }
+end;
+
+{ ---- TCanvas.DrawImage and DrawNineSlice ---- }
+
+procedure TCanvas.DrawImage(const dst: TRect; img: TImage; const src: TRect;
+  tint: TColor);
+var
+  sr: TRect;
+  dw, dh, sw, sh, x, y, sx, sy: LongInt;
+  ta, tr, tg, tb, pa, pr, pg, pb: LongInt;
+  p: LongWord;
+begin
+  if img = nil then exit;
+  if (img.W <= 0) or (img.H <= 0) or (Length(img.Pixels) = 0) then exit;
+  sr := IntersectRect(src, Rect(0, 0, img.W, img.H));
+  sw := RectW(sr); sh := RectH(sr);
+  if (sw <= 0) or (sh <= 0) then exit;
+  dw := RectW(dst); dh := RectH(dst);
+  if (dw <= 0) or (dh <= 0) then exit;
+  ta := (tint shr 24) and $FF; tr := (tint shr 16) and $FF;
+  tg := (tint shr 8) and $FF;  tb := tint and $FF;
+  { nearest-sample each logical destination pixel and lay it down as a 1x1 fill;
+    the subclass's FillRect carries any device scaling and alpha blend }
+  for y := 0 to dh - 1 do begin
+    sy := sr.Top + (y * sh) div dh;
+    if sy > sr.Bottom - 1 then sy := sr.Bottom - 1;
+    for x := 0 to dw - 1 do begin
+      sx := sr.Left + (x * sw) div dw;
+      if sx > sr.Right - 1 then sx := sr.Right - 1;
+      p := img.Pixels[sy * img.W + sx];
+      pa := LongInt((p shr 24) and $FF) * ta div 255;
+      if pa = 0 then continue;
+      pr := LongInt((p shr 16) and $FF) * tr div 255;
+      pg := LongInt((p shr 8) and $FF) * tg div 255;
+      pb := LongInt(p and $FF) * tb div 255;
+      FillRect(Rect(dst.Left + x, dst.Top + y, dst.Left + x + 1, dst.Top + y + 1),
+               (LongWord(pa) shl 24) or (LongWord(pr) shl 16) or
+               (LongWord(pg) shl 8) or LongWord(pb));
+    end;
+  end;
+end;
+
+procedure TCanvas.DrawNineSlice(const dst: TRect; img: TImage;
+  const m: TNineMargins; tint: TColor);
+var
+  sx0, sx1, sx2, sx3, sy0, sy1, sy2, sy3: LongInt;
+  dx0, dx1, dx2, dx3, dy0, dy1, dy2, dy3: LongInt;
+
+  procedure Cell(sl, st, sr, sb, dl, dt, dr, db: LongInt);
+  begin
+    { skip a zero-width source column or row (a margin of zero), and a
+      destination region too small to hold its corners }
+    if (sr <= sl) or (sb <= st) then exit;
+    if (dr <= dl) or (db <= dt) then exit;
+    DrawImage(Rect(dl, dt, dr, db), img, Rect(sl, st, sr, sb), tint);
+  end;
+
+begin
+  if img = nil then exit;
+  { source column and row boundaries, from the margins }
+  sx0 := 0;           sy0 := 0;
+  sx1 := m.L;         sy1 := m.T;
+  sx2 := img.W - m.R; sy2 := img.H - m.B;
+  sx3 := img.W;       sy3 := img.H;
+  { destination boundaries: the corners keep the margin size, the middle fills }
+  dx0 := dst.Left;         dy0 := dst.Top;
+  dx1 := dst.Left + m.L;   dy1 := dst.Top + m.T;
+  dx2 := dst.Right - m.R;  dy2 := dst.Bottom - m.B;
+  dx3 := dst.Right;        dy3 := dst.Bottom;
+
+  Cell(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1);   { top-left }
+  Cell(sx1, sy0, sx2, sy1, dx1, dy0, dx2, dy1);   { top }
+  Cell(sx2, sy0, sx3, sy1, dx2, dy0, dx3, dy1);   { top-right }
+  Cell(sx0, sy1, sx1, sy2, dx0, dy1, dx1, dy2);   { left }
+  Cell(sx1, sy1, sx2, sy2, dx1, dy1, dx2, dy2);   { centre }
+  Cell(sx2, sy1, sx3, sy2, dx2, dy1, dx3, dy2);   { right }
+  Cell(sx0, sy2, sx1, sy3, dx0, dy2, dx1, dy3);   { bottom-left }
+  Cell(sx1, sy2, sx2, sy3, dx1, dy2, dx2, dy3);   { bottom }
+  Cell(sx2, sy2, sx3, sy3, dx2, dy2, dx3, dy3);   { bottom-right }
 end;
 
 end.

@@ -293,6 +293,101 @@ implements the same agreed interface. That would be its own arc ahead of such a
 backend in the dependency order. Until and unless that happens, the software
 canvas carries the drawing on every platform.
 
+## Image Primitives and Sprite Themes
+
+The canvas seam draws only flat fills, lines, text, 1-bit bitmaps, and
+single-colour coverage sprites. That is enough for the System 7 and Luna themes,
+which are built from rectangles and bevels, but it cannot draw a full-colour
+image. A game UI kit, such as a dark-fantasy RPG skin, ships its look as RGBA
+sprites meant to be stretched with 9-slice. To let a developer adapt such a kit
+into a `TTheme`, the seam gains one colour-image primitive and a 9-slice helper
+built on it.
+
+### The resource and the primitives
+
+A `TImage` is a caller-owned RGBA resource: `W` by `H` straight-alpha
+`$AARRGGBB` pixels, a sampling filter, and a `Backend` slot the active backend
+fills with its cached GPU handle on first draw. The canvas borrows an image the
+way it borrows a `TFontFace`, and frees nothing the caller passes.
+
+```
+TImageFilter = (ifNearest, ifLinear);
+TImage       = class W, H: LongInt; Pixels: array of LongWord;
+                     Filter: TImageFilter; Backend: Pointer; end;
+TNineMargins = record L, T, R, B: LongInt; end;   { source-pixel insets }
+```
+
+Two entry points sit on the seam. `DrawImage(dst, img, src, tint)` draws the
+`src` sub-rect of `img` scaled into `dst`, multiplying every sampled pixel by
+`tint`. A `tint` of `clWhite` is identity, and the tint's alpha fades the whole
+sprite, which is where hover and disabled states come from. Like `FillPoly` and
+`DrawCoverage`, it has a default in the base `TCanvas`, a per-pixel
+nearest-sampled fallback through `FillRect`, so every backend draws an image
+from the one primitive it already has, and a concrete backend overrides it for
+speed, alpha quality, and device-resolution sampling. `DrawNineSlice(dst, img,
+margins, tint)` is backend-neutral: it splits the source and destination into
+nine regions by the margins and calls `DrawImage` per region, corners one to
+one, edges stretched on one axis, centre on both.
+
+### Where colour pixels come from
+
+There is no image decoder in the tree, only stb_truetype for fonts and nanosvg
+for the cook-time icon path. Runtime PNG decoding is added behind the same glue
+pattern the font stack already uses: a small `pgimage_stb.c` over a vendored
+`stb_image.h` built `STBI_ONLY_PNG`, with the FPU control-word guard the
+floating-point stb code needs on some targets. A `pgimage` unit wraps it as
+`PgLoadPng`, so a developer points the theme at the kit's `png/` folder and it
+loads, and parses the kit's `nine_slice_margins.json` through FPC's bundled
+`fpjson`. A `TImage` can also be built from a raw RGBA buffer, so compile-time
+embedding through `bin2c` stays available and the decoder stays optional.
+
+### The two seam models carry it differently
+
+The software canvas (`pgcanvasmem`) and the SDL canvas draw an image directly: a
+sampled, tinted blend into the pixel buffer, or an RGBA texture tinted with
+SDL's colour and alpha modulation, the same path the coverage sprite already
+takes. The GPU draw-list (`pgdrawlist`) is the one that needs a real change,
+because its whole design is one single-channel (R8) coverage atlas replayed
+through one tint shader, and a colour image has no place in an R8 atlas.
+
+The chosen path keeps that atlas untouched and adds a second image path beside
+it. A draw command gains an image reference, nil for the existing coverage path.
+An image draw records a quad with the image's own texture coordinates and the
+tint as its vertex colour, and breaks the open command when the image changes,
+the way a clip change already breaks it. The backend uploads each image to its
+own GPU texture, cached in the image's `Backend` slot, and binds it for that
+command through a second program whose shader samples the texture and multiplies
+by the vertex colour. The glyph-and-solid bulk of a frame, which is almost all of
+it, runs through the unchanged coverage path with full batching; only the few
+image commands bind a texture. Large sprites are their own textures, so they are
+not forced through the glyph-sized paged atlas. A backend frees the image
+textures it built in its own destructor, while its context is still current, the
+lifetime rule the atlas and buffers already follow; v1 assumes images load once
+at theme setup and live for the backend's lifetime.
+
+The alternative, promoting the single atlas to RGBA8 so one shader serves
+glyphs, solids, and images alike, is conceptually cleaner but was not taken: the
+atlas is paged in bands tuned for glyph-sized coverage, so it cannot hold a large
+sprite, and it would quadruple the memory and every glyph write to serve a
+handful of images.
+
+### A sprite theme is still just a theme
+
+`TSpriteTheme` is a `TTheme` subclass that holds the loaded images and margins
+and implements each `Draw` method as a `DrawNineSlice` or `DrawImage` call, so
+nothing in the widget tree changes. The theme interface limit stands: a theme
+reskins only the parts PGUI already asks it to draw, and the fixed geometry, such
+as title-bar height and scrollbar breadth, still comes from the theme's reported
+numbers, not from any sprite's size.
+
+### Build order
+
+The CPU and SDL paths come first and already give a working sprite theme: the
+`pgcanvas` types and the `DrawNineSlice` default, then `TMemCanvas.DrawImage`
+with a rendered pixel test, then `pgimage` and the stb glue, then
+`TSdlCanvas.DrawImage`. The draw-list command extension, the GL image program,
+and the matching Vulkan pipeline are a later pass that does not change the API.
+
 ## Internal Architecture
 
 ### Three seams
@@ -302,8 +397,9 @@ abstract classes carry everything platform-specific, and each has swappable
 implementations.
 
 1. **`TCanvas` -- the drawing seam.** Rectangles, framed rectangles, lines,
-   text, 1-bit bitmaps, and a clip rectangle. The widget tree draws only through
-   this. The SDL3 renderer backs it.
+   text, 1-bit bitmaps, colour images (with a 9-slice helper), and a clip
+   rectangle. The widget tree draws only through this. The SDL3 renderer backs
+   it.
 2. **`TTheme` -- the chrome seam.** Every border, title bar, button face, slot,
    tab, and scrollbar is drawn here, never by the widget. This is also what
    draws window decorations, so client-side chrome is just the theme drawing a

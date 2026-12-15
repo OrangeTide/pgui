@@ -50,6 +50,8 @@ type
     function  TextHeight: LongInt; override;
     procedure DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
                          ofs, scale: LongInt; ink: TColor); override;
+    procedure DrawImage(const dst: TRect; img: TImage; const src: TRect;
+                        tint: TColor); override;
     property OriginX: LongInt read FOX;
     property OriginY: LongInt read FOY;
   end;
@@ -128,6 +130,12 @@ procedure TSubCanvas.DrawBitmap(x, y, w, h, rowBytes: LongInt;
 begin
   if FBase <> nil then
     FBase.DrawBitmap(x + FOX, y + FOY, w, h, rowBytes, bits, ofs, scale, ink);
+end;
+
+procedure TSubCanvas.DrawImage(const dst: TRect; img: TImage; const src: TRect;
+  tint: TColor);
+begin
+  if FBase <> nil then FBase.DrawImage(OffRect(dst), img, src, tint);
 end;
 
 end.
