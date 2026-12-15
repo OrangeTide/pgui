@@ -25,9 +25,8 @@ type
   TSdlCanvas = class(TFontCanvas)
   private
     FRen: PSDL_Renderer;
-    FImages: array of TImage;   { images this canvas uploaded, to free on destroy }
+    FImgTex: array of PSDL_Texture;   { image textures built, freed on destroy }
     procedure SetColor(c: TColor);
-    procedure TrackImage(img: TImage);
   protected
     procedure DrawSprite(dstX, dstY: LongInt; s: PGlyphSprite; ink: TColor); override;
     procedure DoFreeGlyph(s: PGlyphSprite); override;
@@ -73,23 +72,11 @@ var
 begin
   { free the image textures this canvas built, then let the base free the glyph
     textures. The renderer must still be alive, so the backend destroys the
-    canvas before the renderer. Images are assumed to outlive the canvas, so
-    clearing their Backend here is safe. }
-  for i := 0 to High(FImages) do
-    if (FImages[i] <> nil) and (FImages[i].Backend <> nil) then begin
-      SDL_DestroyTexture(PSDL_Texture(FImages[i].Backend));
-      FImages[i].Backend := nil;
-    end;
+    canvas before the renderer. The textures are tracked on their own, not
+    through the images, so an image may be freed before the canvas. }
+  for i := 0 to High(FImgTex) do
+    if FImgTex[i] <> nil then SDL_DestroyTexture(FImgTex[i]);
   inherited Destroy;
-end;
-
-procedure TSdlCanvas.TrackImage(img: TImage);
-var
-  n: LongInt;
-begin
-  n := Length(FImages);
-  SetLength(FImages, n + 1);
-  FImages[n] := img;
 end;
 
 { ---- clipping ---- }
@@ -185,7 +172,8 @@ begin
     SDL_SetTextureScaleMode(tex, sm);
     SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
     img.Backend := tex;
-    TrackImage(img);
+    SetLength(FImgTex, Length(FImgTex) + 1);
+    FImgTex[High(FImgTex)] := tex;
   end else
     tex := PSDL_Texture(img.Backend);
 

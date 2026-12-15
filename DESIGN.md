@@ -360,10 +360,12 @@ command through a second program whose shader samples the texture and multiplies
 by the vertex colour. The glyph-and-solid bulk of a frame, which is almost all of
 it, runs through the unchanged coverage path with full batching; only the few
 image commands bind a texture. Large sprites are their own textures, so they are
-not forced through the glyph-sized paged atlas. A backend frees the image
-textures it built in its own destructor, while its context is still current, the
-lifetime rule the atlas and buffers already follow; v1 assumes images load once
-at theme setup and live for the backend's lifetime.
+not forced through the glyph-sized paged atlas. A backend tracks the GPU handles
+it builds for images, not the images themselves, and frees those handles in its
+own destructor while its context is still current, the lifetime rule the atlas
+and buffers already follow. Tracking the handles rather than the images means an
+image can be freed before the backend, so a theme that owns its images and is
+freed ahead of the canvas is safe.
 
 The alternative, promoting the single atlas to RGBA8 so one shader serves
 glyphs, solids, and images alike, is conceptually cleaner but was not taken: the

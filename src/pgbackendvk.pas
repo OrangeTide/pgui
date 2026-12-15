@@ -76,7 +76,7 @@ type
     FImgPool:  VkHandle;     { descriptor pool for per-image sets }
     FSampler:  VkHandle;     { nearest, for the atlas and nearest images }
     FSamplerLinear: VkHandle;
-    FImages:   array of TImage;   { images uploaded, to free on destroy }
+    FImgResList: array of Pointer;   { PVkImgRes of each image, freed on destroy }
     FXferPool: VkHandle;
     FXferCmd:  VkHandle;
 
@@ -483,8 +483,8 @@ begin
   vkUpdateDescriptorSets(FCtx.Device, 1, @wr, 0, nil);
 
   img.Backend := res;
-  SetLength(FImages, Length(FImages) + 1);
-  FImages[High(FImages)] := img;
+  SetLength(FImgResList, Length(FImgResList) + 1);
+  FImgResList[High(FImgResList)] := res;
   ImageRes := res;
 end;
 
@@ -727,15 +727,16 @@ var
   res: PVkImgRes;
 begin
   if FCtx.Device <> 0 then vkDeviceWaitIdle(FCtx.Device);
-  { free the per-image objects; the descriptor sets go with the image pool }
-  for i := 0 to High(FImages) do
-    if (FImages[i] <> nil) and (FImages[i].Backend <> nil) then begin
-      res := PVkImgRes(FImages[i].Backend);
+  { free the per-image objects; the descriptor sets go with the image pool. The
+    records are tracked on their own, not through the images, so an image may be
+    freed before the backend. }
+  for i := 0 to High(FImgResList) do
+    if FImgResList[i] <> nil then begin
+      res := PVkImgRes(FImgResList[i]);
       if res^.View <> 0 then vkDestroyImageView(FCtx.Device, res^.View, nil);
       if res^.Img <> 0 then vkDestroyImage(FCtx.Device, res^.Img, nil);
       if res^.Mem <> 0 then vkFreeMemory(FCtx.Device, res^.Mem, nil);
       Dispose(res);
-      FImages[i].Backend := nil;
     end;
   if FImgPool <> 0 then vkDestroyDescriptorPool(FCtx.Device, FImgPool, nil);
   if FImgPipe <> 0 then vkDestroyPipeline(FCtx.Device, FImgPipe, nil);

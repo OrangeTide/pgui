@@ -83,7 +83,7 @@ type
     FuImgProj: GLint;
     FuImgTex:  GLint;
     FProj:   array[0..15] of GLfloat;
-    FImages: array of TImage;   { images uploaded, to free their textures on destroy }
+    FImgTex: array of GLuint;   { image textures built, freed on destroy }
     procedure EnsureBuilt;
     procedure SetProjection(w, h: LongInt);
     function  ImageTexture(img: TImage): GLuint;
@@ -240,14 +240,12 @@ var
   t: GLuint;
 begin
   { free the image textures this backend built; the context is still current, as
-    the owner destroys the backend before the context. Images are assumed to
-    outlive the backend, so clearing their Backend here is safe. }
-  for i := 0 to High(FImages) do
-    if (FImages[i] <> nil) and (FImages[i].Backend <> nil) then begin
-      t := GLuint(PtrUint(FImages[i].Backend));
-      glDeleteTextures(1, @t);
-      FImages[i].Backend := nil;
-    end;
+    the owner destroys the backend before the context. The textures are tracked
+    on their own, not through the images, so an image may be freed first. }
+  for i := 0 to High(FImgTex) do begin
+    t := FImgTex[i];
+    if t <> 0 then glDeleteTextures(1, @t);
+  end;
   if FTex <> 0 then glDeleteTextures(1, @FTex);
   if FEbo <> 0 then glDeleteBuffers(1, @FEbo);
   if FVbo <> 0 then glDeleteBuffers(1, @FVbo);
@@ -281,8 +279,8 @@ begin
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   img.Backend := Pointer(PtrUint(tex));
-  SetLength(FImages, Length(FImages) + 1);
-  FImages[High(FImages)] := img;
+  SetLength(FImgTex, Length(FImgTex) + 1);
+  FImgTex[High(FImgTex)] := tex;
   ImageTexture := tex;
 end;
 
