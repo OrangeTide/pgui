@@ -45,9 +45,12 @@ type
     procedure FrameRect(const r: TRect; c: TColor); override;
     procedure HLine(x1, x2, y: LongInt; c: TColor); override;
     procedure VLine(x, y1, y2: LongInt; c: TColor); override;
-    procedure DrawText(x, y: LongInt; const s: String; c: TColor); override;
-    function  TextWidth(const s: String): LongInt; override;
-    function  TextHeight: LongInt; override;
+    procedure DrawText(x, y: LongInt; const s: String; c: TColor); override; overload;
+    function  TextWidth(const s: String): LongInt; override; overload;
+    function  TextHeight: LongInt; override; overload;
+    procedure DrawText(x, y: LongInt; const s: String; c: TColor; role: TFontRole); override; overload;
+    function  TextWidth(const s: String; role: TFontRole): LongInt; override; overload;
+    function  TextHeight(role: TFontRole): LongInt; override; overload;
     procedure DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
                          ofs, scale: LongInt; ink: TColor); override;
     procedure DrawImage(const dst: TRect; img: TImage; const src: TRect;
@@ -123,6 +126,21 @@ end;
 function TSubCanvas.TextHeight: LongInt;
 begin
   if FBase <> nil then TextHeight := FBase.TextHeight else TextHeight := 0;
+end;
+
+procedure TSubCanvas.DrawText(x, y: LongInt; const s: String; c: TColor; role: TFontRole);
+begin
+  if FBase <> nil then FBase.DrawText(x + FOX, y + FOY, s, c, role);
+end;
+
+function TSubCanvas.TextWidth(const s: String; role: TFontRole): LongInt;
+begin
+  if FBase <> nil then TextWidth := FBase.TextWidth(s, role) else TextWidth := 0;
+end;
+
+function TSubCanvas.TextHeight(role: TFontRole): LongInt;
+begin
+  if FBase <> nil then TextHeight := FBase.TextHeight(role) else TextHeight := 0;
 end;
 
 procedure TSubCanvas.DrawBitmap(x, y, w, h, rowBytes: LongInt;

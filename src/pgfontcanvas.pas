@@ -51,13 +51,28 @@ type
   end;
   PGlyphSprite = ^TGlyphSprite;
 
+  {** One font face and its glyph cache. A canvas keeps one of these per text
+    role; Face is nil for a role no font was set for, and the canvas falls back
+    to the body role there. Ascent and TextH are the device-pixel metrics of
+    Face, cached so text layout need not re-read them. }
+  TFaceCtx = record
+    Face:   TFontFace;
+    Cache:  array[0..GlyphCacheMax - 1] of PGlyphSprite;
+    Ascent, TextH: LongInt;
+  end;
+  PFaceCtx = ^TFaceCtx;
+
   TFontCanvas = class(TCanvas)
   private
-    FFace:   TFontFace;
-    FCache:  array[0..GlyphCacheMax - 1] of PGlyphSprite;
-    FAscent, FTextH: LongInt;
-    function  BuildGlyph(codepoint: LongInt): TGlyphSprite;
-    function  GlyphOf(codepoint: LongInt): PGlyphSprite;
+    FCtx: array[TFontRole] of TFaceCtx;
+    function  BuildGlyph(face: TFontFace; codepoint: LongInt): TGlyphSprite;
+    function  GlyphOf(var ctx: TFaceCtx; codepoint: LongInt): PGlyphSprite;
+    function  ResolveRole(role: TFontRole): PFaceCtx;
+    procedure DrawTextCtx(var ctx: TFaceCtx; x, y: LongInt; const s: String; c: TColor);
+    function  TextWidthCtx(var ctx: TFaceCtx; const s: String): LongInt;
+    function  TextHeightCtx(var ctx: TFaceCtx): LongInt;
+    procedure SetFaceMetrics(var ctx: TFaceCtx);
+    procedure FreeCache(var ctx: TFaceCtx);
   protected
     { the device-pixels-per-logical-pixel factor, at least 1. The widget tree and
       the theme draw in logical pixels; a HiDPI backend passes a scale above 1 so
@@ -81,13 +96,26 @@ type
     destructor Destroy; override;
     { the device-pixels-per-logical-pixel factor in force, at least 1. }
     property Scale: LongInt read FScale;
+    {** assign the face a role draws in. The canvas frees neither this face nor
+      the body face; it owns only the glyph caches. face must be opened at the
+      device size (its nominal size times Scale), like the body face. Passing nil
+      clears the role, so it falls back to the body font again. Setting frBody
+      replaces the body font the no-role text methods use. Re-setting a role
+      drops that role's cached glyphs. }
+    procedure SetRoleFont(role: TFontRole; face: TFontFace);
+    {** the face a role resolves to (its own, or the body face as fallback), or
+      nil if neither is set. For a backend or theme that needs the metrics. }
+    function  RoleFace(role: TFontRole): TFontFace;
 
     procedure FrameRect(const r: TRect; c: TColor); override;
     procedure HLine(x1, x2, y: LongInt; c: TColor); override;
     procedure VLine(x, y1, y2: LongInt; c: TColor); override;
-    procedure DrawText(x, y: LongInt; const s: String; c: TColor); override;
-    function  TextWidth(const s: String): LongInt; override;
-    function  TextHeight: LongInt; override;
+    procedure DrawText(x, y: LongInt; const s: String; c: TColor); override; overload;
+    function  TextWidth(const s: String): LongInt; override; overload;
+    function  TextHeight: LongInt; override; overload;
+    procedure DrawText(x, y: LongInt; const s: String; c: TColor; role: TFontRole); override; overload;
+    function  TextWidth(const s: String; role: TFontRole): LongInt; override; overload;
+    function  TextHeight(role: TFontRole): LongInt; override; overload;
     procedure DrawBitmap(x, y, w, h, rowBytes: LongInt; const bits: array of Byte;
                          ofs, mag: LongInt; ink: TColor); override;
     {** composite an arbitrary 8-bit coverage mask (w*h bytes, row-major, one
@@ -103,34 +131,76 @@ implementation
 
 { ---- lifetime ---- }
 
+procedure TFontCanvas.SetFaceMetrics(var ctx: TFaceCtx);
+begin
+  if (ctx.Face <> nil) and ctx.Face.IsValid then begin
+    ctx.Ascent := ctx.Face.Ascent;
+    ctx.TextH := ctx.Face.Ascent + ctx.Face.Descent;
+  end else begin
+    ctx.Ascent := 0;
+    ctx.TextH := 0;
+  end;
+end;
+
+procedure TFontCanvas.FreeCache(var ctx: TFaceCtx);
+var
+  i: LongInt;
+begin
+  for i := 0 to GlyphCacheMax - 1 do
+    if ctx.Cache[i] <> nil then begin
+      DoFreeGlyph(ctx.Cache[i]);
+      Dispose(ctx.Cache[i]);
+      ctx.Cache[i] := nil;
+    end;
+end;
+
 constructor TFontCanvas.Create(face: TFontFace; scale: LongInt = 1);
 var
+  r: TFontRole;
   i: LongInt;
 begin
   inherited Create;
   if scale < 1 then scale := 1;
   FScale := scale;
-  FFace := face;
-  for i := 0 to GlyphCacheMax - 1 do FCache[i] := nil;
-  if (FFace <> nil) and FFace.IsValid then begin
-    FAscent := FFace.Ascent;
-    FTextH := FFace.Ascent + FFace.Descent;
-  end else begin
-    FAscent := 0;
-    FTextH := 0;
+  for r := Low(TFontRole) to High(TFontRole) do begin
+    FCtx[r].Face := nil;
+    FCtx[r].Ascent := 0;
+    FCtx[r].TextH := 0;
+    for i := 0 to GlyphCacheMax - 1 do FCtx[r].Cache[i] := nil;
   end;
+  FCtx[frBody].Face := face;
+  SetFaceMetrics(FCtx[frBody]);
 end;
 
 destructor TFontCanvas.Destroy;
 var
-  i: LongInt;
+  r: TFontRole;
 begin
-  for i := 0 to GlyphCacheMax - 1 do
-    if FCache[i] <> nil then begin
-      DoFreeGlyph(FCache[i]);
-      Dispose(FCache[i]);
-    end;
+  for r := Low(TFontRole) to High(TFontRole) do
+    FreeCache(FCtx[r]);
   inherited Destroy;
+end;
+
+procedure TFontCanvas.SetRoleFont(role: TFontRole; face: TFontFace);
+begin
+  { dropping the cache is required: a cached glyph was rasterized from the old
+    face, so it would render in the wrong shape under the new one. }
+  FreeCache(FCtx[role]);
+  FCtx[role].Face := face;
+  SetFaceMetrics(FCtx[role]);
+end;
+
+function TFontCanvas.ResolveRole(role: TFontRole): PFaceCtx;
+begin
+  if (FCtx[role].Face <> nil) and FCtx[role].Face.IsValid then
+    ResolveRole := @FCtx[role]
+  else
+    ResolveRole := @FCtx[frBody];
+end;
+
+function TFontCanvas.RoleFace(role: TFontRole): TFontFace;
+begin
+  RoleFace := ResolveRole(role)^.Face;
 end;
 
 procedure TFontCanvas.DoFreeGlyph(s: PGlyphSprite);
@@ -140,7 +210,7 @@ end;
 
 { ---- glyph rasterizing and cache ---- }
 
-function TFontCanvas.BuildGlyph(codepoint: LongInt): TGlyphSprite;
+function TFontCanvas.BuildGlyph(face: TFontFace; codepoint: LongInt): TGlyphSprite;
 var
   gb: TGlyphBitmap;
   n, row, col: LongInt;
@@ -150,9 +220,9 @@ begin
   BuildGlyph.Backend := nil;
   BuildGlyph.Loaded := True;
   SetLength(BuildGlyph.Cov, 0);
-  if (FFace = nil) or not FFace.IsValid then exit;
+  if (face = nil) or not face.IsValid then exit;
 
-  gb := FFace.Render(codepoint);
+  gb := face.Render(codepoint);
   BuildGlyph.W := gb.W;
   BuildGlyph.H := gb.H;
   BuildGlyph.Left := gb.Left;
@@ -168,13 +238,13 @@ begin
       BuildGlyph.Cov[row * gb.W + col] := (gb.Pixels + row * gb.Pitch + col)^;
 end;
 
-function TFontCanvas.GlyphOf(codepoint: LongInt): PGlyphSprite;
+function TFontCanvas.GlyphOf(var ctx: TFaceCtx; codepoint: LongInt): PGlyphSprite;
 begin
-  if FCache[codepoint] = nil then begin
-    New(FCache[codepoint]);
-    FCache[codepoint]^ := BuildGlyph(codepoint);
+  if ctx.Cache[codepoint] = nil then begin
+    New(ctx.Cache[codepoint]);
+    ctx.Cache[codepoint]^ := BuildGlyph(ctx.Face, codepoint);
   end;
-  GlyphOf := FCache[codepoint];
+  GlyphOf := ctx.Cache[codepoint];
 end;
 
 { ---- lines and frames, built on FillRect ---- }
@@ -232,29 +302,29 @@ begin
   Utf8Next := cp;
 end;
 
-procedure TFontCanvas.DrawText(x, y: LongInt; const s: String; c: TColor);
+procedure TFontCanvas.DrawTextCtx(var ctx: TFaceCtx; x, y: LongInt; const s: String; c: TColor);
 var
   i, pen, baseline, cp, prev: LongInt;
   sp: PGlyphSprite;
   temp: TGlyphSprite;
   cached: Boolean;
 begin
-  if (FFace = nil) or not FFace.IsValid then exit;
+  if (ctx.Face = nil) or not ctx.Face.IsValid then exit;
   { pen, baseline, and the glyph advances are all device pixels: the face is
     opened at the device size, and DrawSprite composites in the device buffer. At
     scale 1 this is x and y unchanged. }
   pen := x * FScale;
-  baseline := y * FScale + FAscent;
+  baseline := y * FScale + ctx.Ascent;
   prev := 0;
   i := 1;
   while i <= Length(s) do begin
     cp := Utf8Next(s, i);
-    if prev <> 0 then pen := pen + FFace.Kern(prev, cp);
+    if prev <> 0 then pen := pen + ctx.Face.Kern(prev, cp);
     cached := (cp >= 0) and (cp < GlyphCacheMax);
     if cached then
-      sp := GlyphOf(cp)
+      sp := GlyphOf(ctx, cp)
     else begin
-      temp := BuildGlyph(cp);
+      temp := BuildGlyph(ctx.Face, cp);
       sp := @temp;
     end;
     if Length(sp^.Cov) > 0 then
@@ -265,28 +335,58 @@ begin
   end;
 end;
 
-function TFontCanvas.TextWidth(const s: String): LongInt;
+function TFontCanvas.TextWidthCtx(var ctx: TFaceCtx; const s: String): LongInt;
 var
   i, w, cp, prev: LongInt;
 begin
   w := 0;
   prev := 0;
-  if (FFace = nil) or not FFace.IsValid then begin TextWidth := 0; exit; end;
+  if (ctx.Face = nil) or not ctx.Face.IsValid then begin TextWidthCtx := 0; exit; end;
   i := 1;
   while i <= Length(s) do begin
     cp := Utf8Next(s, i);
-    if prev <> 0 then w := w + FFace.Kern(prev, cp);
-    w := w + FFace.Advance(cp);
+    if prev <> 0 then w := w + ctx.Face.Kern(prev, cp);
+    w := w + ctx.Face.Advance(cp);
     prev := cp;
   end;
   { the face is at the device size, so w is device pixels; the widgets measure in
     logical pixels. Round to the nearest logical pixel. Identity at scale 1. }
-  TextWidth := (w + FScale div 2) div FScale;
+  TextWidthCtx := (w + FScale div 2) div FScale;
+end;
+
+function TFontCanvas.TextHeightCtx(var ctx: TFaceCtx): LongInt;
+begin
+  TextHeightCtx := (ctx.TextH + FScale div 2) div FScale;
+end;
+
+procedure TFontCanvas.DrawText(x, y: LongInt; const s: String; c: TColor);
+begin
+  DrawTextCtx(FCtx[frBody], x, y, s, c);
+end;
+
+function TFontCanvas.TextWidth(const s: String): LongInt;
+begin
+  TextWidth := TextWidthCtx(FCtx[frBody], s);
 end;
 
 function TFontCanvas.TextHeight: LongInt;
 begin
-  TextHeight := (FTextH + FScale div 2) div FScale;
+  TextHeight := TextHeightCtx(FCtx[frBody]);
+end;
+
+procedure TFontCanvas.DrawText(x, y: LongInt; const s: String; c: TColor; role: TFontRole);
+begin
+  DrawTextCtx(ResolveRole(role)^, x, y, s, c);
+end;
+
+function TFontCanvas.TextWidth(const s: String; role: TFontRole): LongInt;
+begin
+  TextWidth := TextWidthCtx(ResolveRole(role)^, s);
+end;
+
+function TFontCanvas.TextHeight(role: TFontRole): LongInt;
+begin
+  TextHeight := TextHeightCtx(ResolveRole(role)^);
 end;
 
 { ---- 1-bit bitmaps (icons, custom glyphs) ---- }

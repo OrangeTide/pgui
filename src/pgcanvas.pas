@@ -19,6 +19,15 @@ interface
 type
   TColor = LongWord;   { $AARRGGBB }
 
+  {** A text role: which font a piece of text is drawn in. A canvas maps each
+    role to a face; a role with no face falls back to frBody, so a one-font setup
+    behaves as if roles did not exist. The theme and the widgets name a role
+    rather than a face, so a program swaps, say, the heading font once without
+    touching either. frBody is the readable default for data and entry text;
+    frTitle is the window title bar; frHeading is section and group captions;
+    frLabel is control labels; frMono is fixed-pitch text such as code. }
+  TFontRole = (frBody, frLabel, frHeading, frTitle, frMono);
+
   TPoint = record
     X, Y: LongInt;
   end;
@@ -91,9 +100,16 @@ type
     procedure FrameRect(const r: TRect; c: TColor); virtual; abstract;
     procedure HLine(x1, x2, y: LongInt; c: TColor); virtual; abstract;
     procedure VLine(x, y1, y2: LongInt; c: TColor); virtual; abstract;
-    procedure DrawText(x, y: LongInt; const s: String; c: TColor); virtual; abstract;
-    function  TextWidth(const s: String): LongInt; virtual; abstract;
-    function  TextHeight: LongInt; virtual; abstract;
+    procedure DrawText(x, y: LongInt; const s: String; c: TColor); virtual; abstract; overload;
+    function  TextWidth(const s: String): LongInt; virtual; abstract; overload;
+    function  TextHeight: LongInt; virtual; abstract; overload;
+    {** The same three, drawn in the font of a given role. The default forwards
+      to the no-role version above, so a canvas that knows nothing of roles keeps
+      its single font; a font-aware canvas overrides these to pick a face per
+      role and falls back to the body font where a role has no face set. }
+    procedure DrawText(x, y: LongInt; const s: String; c: TColor; role: TFontRole); virtual; overload;
+    function  TextWidth(const s: String; role: TFontRole): LongInt; virtual; overload;
+    function  TextHeight(role: TFontRole): LongInt; virtual; overload;
     { A 1-bit bitmap w by h pixels, rowBytes per row (bit 7 is the leftmost
       column), starting at ofs in bits. A set bit draws in ink, a clear bit is
       transparent. scale is an integer magnification. }
@@ -232,6 +248,21 @@ end;
 procedure TCanvas.EndFrame;
 begin
   { no frame state by default }
+end;
+
+procedure TCanvas.DrawText(x, y: LongInt; const s: String; c: TColor; role: TFontRole);
+begin
+  DrawText(x, y, s, c);
+end;
+
+function TCanvas.TextWidth(const s: String; role: TFontRole): LongInt;
+begin
+  Result := TextWidth(s);
+end;
+
+function TCanvas.TextHeight(role: TFontRole): LongInt;
+begin
+  Result := TextHeight;
 end;
 
 procedure TCanvas.FillPoly(const pts: array of TPoint; c: TColor);
