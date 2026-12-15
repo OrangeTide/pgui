@@ -203,6 +203,7 @@ const
 
   { ---- pixel formats (for textures) ---- }
   SDL_PIXELFORMAT_RGBA8888 = cuint32($16462004);
+  SDL_PIXELFORMAT_ARGB8888 = cuint32($16362004);   { logical 0xAARRGGBB, a TColor }
   SDL_PIXELFORMAT_ABGR8888 = cuint32($16762004);
 
   { ---- SDL_TextureAccess ---- }
@@ -317,6 +318,8 @@ function SDL_RenderTexture(renderer: PSDL_Renderer; texture: PSDL_Texture;
 
 { ---- surfaces and screenshots ---- }
 function SDL_RenderReadPixels(renderer: PSDL_Renderer; const rect: PSDL_Rect): PSDL_Surface; cdecl; external 'SDL3';
+function SDL_ReadSurfacePixel(surface: PSDL_Surface; x, y: cint;
+  r, g, b, a: pcuint8): ByteBool; cdecl; external 'SDL3';
 function SDL_SaveBMP(surface: PSDL_Surface; const fileName: PAnsiChar): ByteBool; cdecl; external 'SDL3';
 procedure SDL_DestroySurface(surface: PSDL_Surface); cdecl; external 'SDL3';
 

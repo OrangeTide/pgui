@@ -25,18 +25,24 @@ type
   TSdlCanvas = class(TFontCanvas)
   private
     FRen: PSDL_Renderer;
+    FImages: array of TImage;   { images this canvas uploaded, to free on destroy }
     procedure SetColor(c: TColor);
+    procedure TrackImage(img: TImage);
   protected
     procedure DrawSprite(dstX, dstY: LongInt; s: PGlyphSprite; ink: TColor); override;
     procedure DoFreeGlyph(s: PGlyphSprite); override;
   public
     {** the canvas draws through renderer and takes its text from face.
-      it frees neither; it owns only the glyph textures it builds. }
+      it frees neither; it owns the glyph textures and the image textures it
+      builds, and frees them when it is destroyed. }
     constructor Create(renderer: PSDL_Renderer; face: TFontFace);
+    destructor Destroy; override;
 
     procedure DoApplyClip(const r: TRect); override;
     procedure DoDisableClip; override;
     procedure FillRect(const r: TRect; c: TColor); override;
+    procedure DrawImage(const dst: TRect; img: TImage; const src: TRect;
+                        tint: TColor); override;
   end;
 
 implementation
@@ -59,6 +65,31 @@ begin
   inherited Create(face);
   FRen := renderer;
   SDL_SetRenderDrawBlendMode(FRen, SDL_BLENDMODE_BLEND);
+end;
+
+destructor TSdlCanvas.Destroy;
+var
+  i: LongInt;
+begin
+  { free the image textures this canvas built, then let the base free the glyph
+    textures. The renderer must still be alive, so the backend destroys the
+    canvas before the renderer. Images are assumed to outlive the canvas, so
+    clearing their Backend here is safe. }
+  for i := 0 to High(FImages) do
+    if (FImages[i] <> nil) and (FImages[i].Backend <> nil) then begin
+      SDL_DestroyTexture(PSDL_Texture(FImages[i].Backend));
+      FImages[i].Backend := nil;
+    end;
+  inherited Destroy;
+end;
+
+procedure TSdlCanvas.TrackImage(img: TImage);
+var
+  n: LongInt;
+begin
+  n := Length(FImages);
+  SetLength(FImages, n + 1);
+  FImages[n] := img;
 end;
 
 { ---- clipping ---- }
@@ -127,6 +158,43 @@ begin
     SDL_DestroyTexture(PSDL_Texture(s^.Backend));
     s^.Backend := nil;
   end;
+end;
+
+{ ---- colour images ---- }
+
+procedure TSdlCanvas.DrawImage(const dst: TRect; img: TImage; const src: TRect;
+  tint: TColor);
+var
+  tex: PSDL_Texture;
+  sm: cint;
+  srcF, dstF: TSDL_FRect;
+begin
+  if img = nil then exit;
+  if (img.W <= 0) or (img.H <= 0) or (Length(img.Pixels) = 0) then exit;
+
+  { upload the pixels once as an ARGB8888 texture, the TColor layout, and cache
+    it in the image. Tinting is SDL colour and alpha modulation, as for a glyph,
+    so one upload serves every tint and fade. }
+  if img.Backend = nil then begin
+    tex := SDL_CreateTexture(FRen, SDL_PIXELFORMAT_ARGB8888,
+      SDL_TEXTUREACCESS_STATIC, img.W, img.H);
+    if tex = nil then exit;
+    SDL_UpdateTexture(tex, nil, @img.Pixels[0], img.W * 4);
+    if img.Filter = ifLinear then sm := SDL_SCALEMODE_LINEAR
+    else sm := SDL_SCALEMODE_NEAREST;
+    SDL_SetTextureScaleMode(tex, sm);
+    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    img.Backend := tex;
+    TrackImage(img);
+  end else
+    tex := PSDL_Texture(img.Backend);
+
+  SDL_SetTextureColorMod(tex, (tint shr 16) and $FF, (tint shr 8) and $FF,
+    tint and $FF);
+  SDL_SetTextureAlphaMod(tex, (tint shr 24) and $FF);
+  srcF := SdlFRect(src.Left, src.Top, RectW(src), RectH(src));
+  dstF := SdlFRect(dst.Left, dst.Top, RectW(dst), RectH(dst));
+  SDL_RenderTexture(FRen, tex, @srcF, @dstF);
 end;
 
 end.
