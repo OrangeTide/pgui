@@ -390,6 +390,55 @@ with a rendered pixel test, then `pgimage` and the stb glue, then
 `TSdlCanvas.DrawImage`. The draw-list command extension, the GL image program,
 and the matching Vulkan pipeline are a later pass that does not change the API.
 
+## Fonts by Role
+
+A game wants more than one font: a thematic, hard-to-read display face for the
+window title and section headings, and a plain readable face for the data a
+player reads and types. The toolkit carries this as a small set of text roles on
+the drawing seam, not as a font argument threaded through every widget.
+
+### The role seam
+
+`TFontRole` names five roles: `frBody` (the readable default, for data and entry
+text), `frLabel` (control labels), `frHeading` (section and group captions),
+`frTitle` (the window title bar) and `frMono` (fixed pitch). `TCanvas` gains an
+overloaded `DrawText`, `TextWidth` and `TextHeight` that take a role; the no-role
+versions stay and mean `frBody`. The role overloads are virtual with a default
+that forwards to the no-role version, so a canvas that knows nothing of roles,
+and every existing stub canvas, keeps one font with no change. `TFontCanvas`
+overrides them: it holds a face and glyph cache per role, and a role with no
+face bound falls back to `frBody`. A measurement and the draw it positions must
+pass the same role, or centring drifts.
+
+Overloading rather than a defaulted parameter is deliberate. A derived canvas
+overrides the no-role method with `override` and no `overload` keyword, the
+existing stub style, and still compiles when the base gains the overloaded
+sibling. So the seam widened without touching the twenty-odd canvases that
+implement it.
+
+### Who names the role
+
+The theme names a role at each chrome text site: the title in `frTitle`, group
+and header captions in `frHeading`, menu, button, tab and tile text in
+`frLabel`. The widgets do the same for their own text: `TLabel` carries a `Role`
+property (default `frLabel`) so a plain label is promoted to a heading by
+setting it to `frHeading`, check-box and radio captions draw in `frLabel`, and
+data text (entries, list and table rows, spinners, badges) stays on the no-role
+path, which is `frBody`. Menu and popup layout measure captions in `frLabel` so
+their widths match what the theme draws.
+
+### Who binds the font
+
+A native host owns its faces, so it owns the role fonts too.
+`TWindowHost.SetRoleFont(role, path, size)` records a font per role; the
+`pgrolefont.TRoleFontSet` helper opens each face at a canvas's device scale and
+binds it, and the four native hosts apply it to every canvas they create, a
+resize rebuild included, so the fonts survive. The faces are the host's for its
+lifetime. The abstract host and the embedded host stay free of the font backend:
+the base `SetRoleFont` is a no-op, and an embedded game, which owns the base
+canvas, calls that canvas's own `SetRoleFont` instead. Set the roles before a
+window opens; a window picks up the roles in force when its canvas is built.
+
 ## Internal Architecture
 
 ### Three seams
@@ -399,9 +448,9 @@ abstract classes carry everything platform-specific, and each has swappable
 implementations.
 
 1. **`TCanvas` -- the drawing seam.** Rectangles, framed rectangles, lines,
-   text, 1-bit bitmaps, colour images (with a 9-slice helper), and a clip
-   rectangle. The widget tree draws only through this. The SDL3 renderer backs
-   it.
+   text (in a font per role, so the title, headings, labels and body can differ),
+   1-bit bitmaps, colour images (with a 9-slice helper), and a clip rectangle.
+   The widget tree draws only through this. The SDL3 renderer backs it.
 2. **`TTheme` -- the chrome seam.** Every border, title bar, button face, slot,
    tab, and scrollbar is drawn here, never by the widget. This is also what
    draws window decorations, so client-side chrome is just the theme drawing a
