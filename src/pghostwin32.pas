@@ -26,7 +26,7 @@ interface
 
 uses
   pgcanvas, pghost
-  {$IFDEF WINDOWS}, windows, pgfont, pgcanvasmem{$ENDIF};
+  {$IFDEF WINDOWS}, windows, pgfont, pgcanvasmem, pgrolefont{$ENDIF};
 
 {$IFDEF WINDOWS}
 type
@@ -50,6 +50,7 @@ type
     {$IFDEF WINDOWS}
     FInst:    HINST;
     FFace:    TFontFace;
+    FRoles:   TRoleFontSet;
     FWindows: array of TWin32WindowRec;
     FNextId:  TPgWindowId;
     function DetectScale: LongInt;
@@ -73,6 +74,7 @@ type
     { device pixels per logical pixel, at least 1. }
     property Scale: LongInt read FScale;
 
+    procedure SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt); override;
     function OpenWindow(const title: String; w, h: LongInt): TPgWindowId; override;
     procedure CloseWindow(id: TPgWindowId); override;
     function CanvasOf(id: TPgWindowId): TCanvas; override;
@@ -240,6 +242,7 @@ begin
     The face is opened at the device size so glyphs are crisp, and the canvas
     reports logical metrics. }
   FScale := PgResolveScale(DetectScale);
+  FRoles := TRoleFontSet.Create;
   FFace := PgOpenFace(fontPath, fontSize * FScale);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open a font (tried ' + fontPath + ')';
@@ -290,12 +293,18 @@ begin
       FWindows[i].InUse := False;
     end;
   FFace.Free;
+  FRoles.Free;
   if gWin32Host = Self then begin
     gWin32Host := nil;
     if PgClipGetHook = @Win32ClipGet then PgClipGetHook := nil;
     if PgClipSetHook = @Win32ClipSet then PgClipSetHook := nil;
   end;
   inherited Destroy;
+end;
+
+procedure TWin32Host.SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt);
+begin
+  FRoles.SetRole(role, fontPath, fontSize);
 end;
 
 { ---- the window list ---- }
@@ -391,6 +400,7 @@ begin
     exit;
   end;
   rec.Canvas := TMemCanvas.Create(FFace, w, h, FScale);
+  FRoles.Apply(rec.Canvas);
   rec.Id := FNextId;
   Inc(FNextId);
   rec.W := w;
@@ -457,6 +467,7 @@ begin
   if (w <= 0) or (h <= 0) then exit;
   FWindows[i].Canvas.Free;
   FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h, FScale);
+  FRoles.Apply(FWindows[i].Canvas);
   FWindows[i].W := w;
   FWindows[i].H := h;
   { the client fills the whole borderless window, so the outer size is the device
@@ -667,6 +678,7 @@ begin
              and ((nw <> FWindows[i].W) or (nh <> FWindows[i].H)) then begin
             FWindows[i].Canvas.Free;
             FWindows[i].Canvas := TMemCanvas.Create(FFace, nw, nh, FScale);
+            FRoles.Apply(FWindows[i].Canvas);
             FWindows[i].W := nw;
             FWindows[i].H := nh;
             FillChar(ev, SizeOf(ev), 0);
@@ -902,6 +914,10 @@ end;
 destructor TWin32Host.Destroy;
 begin
   inherited Destroy;
+end;
+
+procedure TWin32Host.SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt);
+begin
 end;
 
 function TWin32Host.OpenWindow(const title: String; w, h: LongInt): TPgWindowId;

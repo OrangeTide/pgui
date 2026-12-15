@@ -538,7 +538,7 @@ menuapp: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 # Hand-run examples. Add a name here and drop examples/<name>.pas in to get it.
 # `make examples` builds them all; `make run-<name>` builds and launches one on
 # the caller's DISPLAY (use your own X server, e.g. Xephyr; never screen :0).
-EXAMPLES := hello counter form browser gallery gamebars embedded enginedemo enginegl enginevk inventory vecicons
+EXAMPLES := hello counter form browser gallery gamebars fonts embedded enginedemo enginegl enginevk inventory vecicons
 
 examples: $(EXAMPLES:%=example-%)
 
@@ -851,6 +851,7 @@ check: version smoke config menumode macmenu cocoa cocoaapp macapp x11 x11app wi
 	$(XVFB) $(BUILDDIR)/gallery frame --shot
 	$(XVFB) $(BUILDDIR)/gallery top --shot
 	$(XVFB) $(BUILDDIR)/gamebars --shot
+	$(XVFB) $(BUILDDIR)/fonts --shot
 	$(XVFB) $(BUILDDIR)/embedded --shot
 	@$(BUILDDIR)/enginedemo --shot; s=$$?; if [ $$s -eq 77 ]; then echo "enginedemo: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@$(XVFB) env LIBGL_ALWAYS_SOFTWARE=1 $(BUILDDIR)/enginegl --shot; s=$$?; if [ $$s -eq 77 ]; then echo "enginegl: skipped (no GL or no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi

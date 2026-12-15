@@ -23,7 +23,8 @@ unit pghostsdl;
 interface
 
 uses
-  ctypes, sdl3, sdl3util, pgcanvas, pgfont, pgcanvassdl, pghost, pgfontfind, pgclip;
+  ctypes, sdl3, sdl3util, pgcanvas, pgfont, pgcanvassdl, pghost, pgfontfind, pgclip,
+  pgrolefont;
 
 type
   TSdlWindowRec = record
@@ -43,6 +44,7 @@ type
     FReady: Boolean;
     FLastError: String;
     FFace:  TFontFace;
+    FRoles: TRoleFontSet;
     FWindows: array of TSdlWindowRec;
     function IndexById(id: TPgWindowId): LongInt;
     function IndexBySdl(win: PSDL_Window): LongInt;
@@ -63,6 +65,7 @@ type
       say) SDL cannot make a window or renderer, and this carries that reason. }
     property LastError: String read FLastError;
 
+    procedure SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt); override;
     function OpenWindow(const title: String; w, h: LongInt): TPgWindowId; override;
     procedure CloseWindow(id: TPgWindowId); override;
     function CanvasOf(id: TPgWindowId): TCanvas; override;
@@ -155,6 +158,7 @@ begin
     exUnderflow, exPrecision]);
   FReady := SDL_Init(SDL_INIT_VIDEO);
   if not FReady then FLastError := 'SDL_Init failed: ' + SdlError;
+  FRoles := TRoleFontSet.Create;
   FFace := PgOpenFace(fontPath, fontSize);
   if FReady and not ((FFace <> nil) and FFace.IsValid) then begin
     FReady := False;
@@ -185,8 +189,14 @@ begin
       FWindows[i].InUse := False;
     end;
   FFace.Free;
+  FRoles.Free;
   if FReady then SDL_Quit;
   inherited Destroy;
+end;
+
+procedure TSdlHost.SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt);
+begin
+  FRoles.SetRole(role, fontPath, fontSize);
 end;
 
 { ---- the window list ---- }
@@ -280,6 +290,7 @@ begin
     exit;
   end;
   rec.Canvas := TSdlCanvas.Create(rec.Ren, FFace);
+  FRoles.Apply(rec.Canvas);
   rec.Id := SDL_GetWindowID(rec.Win);
   rec.W := w;
   rec.H := h;

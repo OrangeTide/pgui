@@ -24,7 +24,7 @@ interface
 
 uses
   pgcanvas, pghost
-  {$IFDEF LINUX}, x, xlib, xutil, xatom, keysym, pgfont, pgcanvasmem{$ENDIF};
+  {$IFDEF LINUX}, x, xlib, xutil, xatom, keysym, pgfont, pgcanvasmem, pgrolefont{$ENDIF};
 
 {$IFDEF LINUX}
 type
@@ -56,6 +56,7 @@ type
     FDepth:   LongInt;
     FXim:     PXIM;         { the input method, or nil if none could be opened }
     FFace:    TFontFace;
+    FRoles:   TRoleFontSet;
     FWindows: array of TX11WindowRec;
     FNextId:  TPgWindowId;
     FWmProtocols: TAtom;   { the WM_PROTOCOLS message type }
@@ -114,6 +115,7 @@ type
       bitmaps at the display resolution reads this; the widgets do not need it. }
     property Scale: LongInt read FScale;
 
+    procedure SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt); override;
     function OpenWindow(const title: String; w, h: LongInt): TPgWindowId; override;
     procedure CloseWindow(id: TPgWindowId); override;
     function CanvasOf(id: TPgWindowId): TCanvas; override;
@@ -244,6 +246,7 @@ begin
     set; PGUI_SCALE overrides. The face is opened at the device size so glyphs are
     crisp, and the canvas divides the metrics back to logical pixels. }
   FScale := PgResolveScale(DetectScale);
+  FRoles := TRoleFontSet.Create;
   FFace := PgOpenFace(fontPath, fontSize * FScale);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open a font (tried ' + fontPath + ')';
@@ -298,12 +301,18 @@ begin
     XCloseDisplay(FDisplay);
     FDisplay := nil;
   end;
+  FRoles.Free;
   if gX11Host = Self then begin
     gX11Host := nil;
     if PgClipGetHook = @X11ClipGet then PgClipGetHook := nil;
     if PgClipSetHook = @X11ClipSet then PgClipSetHook := nil;
   end;
   inherited Destroy;
+end;
+
+procedure TX11Host.SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt);
+begin
+  FRoles.SetRole(role, fontPath, fontSize);
 end;
 
 { ---- the window list ---- }
@@ -379,6 +388,7 @@ begin
   DropImage(i);
   FWindows[i].Canvas.Free;
   FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h, FScale);
+  FRoles.Apply(FWindows[i].Canvas);
   FWindows[i].W := w;
   FWindows[i].H := h;
   MakeImage(i);
@@ -740,6 +750,7 @@ begin
   XMapWindow(FDisplay, rec.Win);
   rec.Gc := XCreateGC(FDisplay, rec.Win, 0, nil);
   rec.Canvas := TMemCanvas.Create(FFace, w, h, FScale);
+  FRoles.Apply(rec.Canvas);
   rec.Id := FNextId;
   Inc(FNextId);
   rec.W := w;
@@ -1194,6 +1205,10 @@ end;
 destructor TX11Host.Destroy;
 begin
   inherited Destroy;
+end;
+
+procedure TX11Host.SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt);
+begin
 end;
 
 function TX11Host.OpenWindow(const title: String; w, h: LongInt): TPgWindowId;

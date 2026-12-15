@@ -14,7 +14,8 @@ program fontrole;
 {$mode objfpc}{$H+}
 
 uses
-  pgcanvas, pgfont, pgfontembed, pgfontfind, pgcanvasmem, pgui, SysUtils;
+  pgcanvas, pgfont, pgfontembed, pgfontfind, pgcanvasmem, pgrolefont, pgui,
+  SysUtils;
 
 var
   failures: LongInt = 0;
@@ -68,6 +69,28 @@ begin
   Check(asHeading.X > asLabel.X, 'a label as a heading measures wider');
   root.Free;
   cv.SetRoleFont(frHeading, nil);
+end;
+
+procedure TestRoleFontSet;
+var
+  roles: TRoleFontSet;
+  cv2: TMemCanvas;
+begin
+  { the host's role-font set opens a face from a path at the canvas's scale and
+    binds it, so a larger heading font makes frHeading measure taller. }
+  roles := TRoleFontSet.Create;
+  roles.SetRole(frHeading, path, 28);
+  cv2 := TMemCanvas.Create(bodyFace, 80, 40);
+  roles.Apply(cv2);
+  Check(cv2.TextHeight(frHeading) > cv2.TextHeight, 'a role-font set binds a bigger heading');
+  { the body font is untouched by the set. }
+  Check(cv2.TextHeight(frBody) = cv2.TextHeight, 'the set leaves the body font alone');
+  { clearing the role and re-applying restores the body fallback. }
+  roles.SetRole(frHeading, '', 0);
+  roles.Apply(cv2);
+  Check(cv2.TextHeight(frHeading) = cv2.TextHeight, 'clearing the set restores the fallback');
+  cv2.Free;
+  roles.Free;
 end;
 
 const
@@ -129,6 +152,9 @@ begin
   { a widget honours its role: a label promoted to frHeading measures in the
     bound heading face, not the body face. }
   TestLabelRole;
+
+  { the host-side role-font set opens faces by path and binds them. }
+  TestRoleFontSet;
 
   cv.Free;
   bodyFace.Free;

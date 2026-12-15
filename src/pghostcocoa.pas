@@ -26,7 +26,7 @@ interface
 
 uses
   pgcanvas, pghost
-  {$IFDEF DARWIN}, CocoaAll, MacOSAll, pgfont, pgcanvasmem{$ENDIF};
+  {$IFDEF DARWIN}, CocoaAll, MacOSAll, pgfont, pgcanvasmem, pgrolefont{$ENDIF};
 
 {$IFDEF DARWIN}
 type
@@ -91,6 +91,7 @@ type
     {$IFDEF DARWIN}
     FApp:   NSApplication;
     FFace:  TFontFace;
+    FRoles: TRoleFontSet;
     FWindows: array of TCocoaWindowRec;
     FNextId: TPgWindowId;
     { a manual move or resize in progress: AppKit exposes no borderless move or
@@ -128,6 +129,7 @@ type
     { device pixels per logical point, at least 1. }
     property Scale: LongInt read FScale;
 
+    procedure SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt); override;
     function OpenWindow(const title: String; w, h: LongInt): TPgWindowId; override;
     procedure CloseWindow(id: TPgWindowId); override;
     function CanvasOf(id: TPgWindowId): TCanvas; override;
@@ -509,6 +511,7 @@ begin
     metrics. Cocoa already gives input in logical points, so only the buffer, the
     image, and the font scale. }
   FScale := PgResolveScale(DetectScale);
+  FRoles := TRoleFontSet.Create;
   FFace := PgOpenFace(fontPath, fontSize * FScale);
   FReady := (FFace <> nil) and FFace.IsValid;
   if not FReady then FLastError := 'could not open a font (tried ' + fontPath + ')';
@@ -551,8 +554,14 @@ begin
       FWindows[i].InUse := False;
     end;
   FFace.Free;
+  FRoles.Free;
   if gHost = Self then gHost := nil;
   inherited Destroy;
+end;
+
+procedure TCocoaHost.SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt);
+begin
+  FRoles.SetRole(role, fontPath, fontSize);
 end;
 
 { ---- the window list ---- }
@@ -637,6 +646,7 @@ begin
   rec.Delegate := d;
 
   rec.Canvas := TMemCanvas.Create(FFace, w, h, FScale);
+  FRoles.Apply(rec.Canvas);
   rec.W := w;
   rec.H := h;
   rec.InUse := True;
@@ -720,6 +730,7 @@ begin
   FWindows[i].View.setFrame(NSMakeRect(0, 0, w, h));
   FWindows[i].Canvas.Free;
   FWindows[i].Canvas := TMemCanvas.Create(FFace, w, h, FScale);
+  FRoles.Apply(FWindows[i].Canvas);
   FWindows[i].W := w;
   FWindows[i].H := h;
   FillChar(ev, SizeOf(ev), 0);
@@ -989,6 +1000,10 @@ end;
 destructor TCocoaHost.Destroy;
 begin
   inherited Destroy;
+end;
+
+procedure TCocoaHost.SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt);
+begin
 end;
 
 function TCocoaHost.OpenWindow(const title: String; w, h: LongInt): TPgWindowId;

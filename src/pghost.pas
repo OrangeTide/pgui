@@ -91,6 +91,17 @@ type
   {** The abstract window host. }
   TWindowHost = class
   public
+    {** bind a font to a text role for every window this host draws. fontPath is
+      a TrueType file and fontSize is the logical point size; a native host opens
+      the face at the device size and keeps it for its own lifetime, so the role
+      fonts survive a window resize. Set the roles before opening windows: a
+      window picks up the roles in force when its canvas is built, so a window
+      already open takes a change only when it is next rebuilt, as on a resize.
+      Passing an empty path clears the role. The default does nothing, for a host
+      without its own fonts: the embedded host is one, where the game owns the
+      base canvas and calls that canvas's own SetRoleFont instead. }
+    procedure SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt); virtual;
+
     {** open a window and return its id, or 0 on failure. }
     function OpenWindow(const title: String; w, h: LongInt): TPgWindowId; virtual; abstract;
     procedure CloseWindow(id: TPgWindowId); virtual; abstract;
@@ -143,6 +154,11 @@ uses
 function TWindowHost.PaintOrder: TPgWindowIdArray;
 begin
   PaintOrder := nil;
+end;
+
+procedure TWindowHost.SetRoleFont(role: TFontRole; const fontPath: String; fontSize: LongInt);
+begin
+  { a host without its own fonts ignores this; a native host overrides it }
 end;
 
 function PgResolveScale(detected: LongInt): LongInt;

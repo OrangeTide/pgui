@@ -48,6 +48,13 @@ project `Makefile` from the repository root.
   Pass `--shot` to render one frame (with the motion frozen) to
   `build/gamebars.bmp`, `--out path` to direct it, `--theme system7|winxp` for the
   chrome.
+- `fonts.pas` - per-role fonts. A canvas maps a text role (title, heading,
+  label, body) to a face, and the host binds a font to each role with
+  `SetRoleFont`, so the chrome and widgets draw in different fonts: a blocky CC0
+  display face for the title and headings, a pixel face for labels, and a plain
+  readable face for body text. A role with no face falls back to the body font.
+  Pass `--shot` to render one frame to `build/fonts.bmp`, `--theme winxp|sprite`
+  for the chrome.
 - `vecicons.pas` - the vector icon set (`pgvec`): a labeled catalog of every
   built-in icon, each drawn and named, so one glance shows the whole CC0 set and
   that the strokes stay crisp. It links the icon-art object. Pass `--shot` to render
