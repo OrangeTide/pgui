@@ -25,8 +25,12 @@ CC=${CC:-cc}
 FPC=${FPC:-fpc}
 SDL_LIBDIR=${SDL_LIBDIR:-$(pkg-config --variable=libdir sdl3 2>/dev/null || true)}
 
-$CC -c -O2 -I. pgfont_stb.c -o pgfont_stb.o
-$CC -c -O2 -I. pgvec_art.c  -o pgvec_art.o
+$CC -c -O2 -I. pgfont_stb.c  -o pgfont_stb.o
+$CC -c -O2 -I. pgvec_art.c   -o pgvec_art.o
+# pgimage_stb.o backs pgimage (colour-image loading and drawing); none of the
+# three examples use it, but it is built so a program that uses pgimage, or the
+# pgthemesprite sprite theme, links.
+$CC -c -O2 -I. pgimage_stb.c -o pgimage_stb.o
 
 FLAGS="-Mobjfpc -Sh -O2 -Fu. -Fo."
 if [ -n "$SDL_LIBDIR" ]; then

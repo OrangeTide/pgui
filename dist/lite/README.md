@@ -23,19 +23,30 @@ and index buffer against a glyph atlas, and a small backend replays it.
   This example runs headless, with no SDL, and writes its frame to a PPM, so it
   doubles as a self-contained proof that the seam is API-correct.
 
+The canvas draws colour images too: `TImage` with `DrawImage` and a 9-slice
+helper, loaded from PNG through `pgimage`, on the buffer and both GPU paths. The
+sprite theme (`pgthemesprite`) builds a whole themed look from a kit of PNGs, so
+a game skins the chrome with its own art; bring your own sprite kit, as this
+bundle ships no sprite assets. Fonts carry per-role faces, so the title,
+headings, labels and body text can each use a different font; an embedded game
+binds them by calling `SetRoleFont` on the base canvas it owns.
+
 This is one flat directory with no build system of its own. Add the files to your
 own build and point your compiler at this one directory.
 
 ## What is here
 
 - The Pascal units: the widget core and layout, the two themes (System 7 and
-  Windows XP), the embedded host and its window manager, the subcanvas, the
-  portable memory canvas and the direct OpenGL canvas with its runtime GL loader,
-  the input helpers and the embed facade, the SDL3 binding (used only by the
-  OpenGL example, for the window and context), and the stb_truetype font glue.
-- The C glue and its headers: `pgfont_stb.c` (stb_truetype) and `pgvec_art.c` (the
-  vector icon table), with `pgfont.h`, `pgvec.h`, and the vendored
-  `stb_truetype.h`.
+  Windows XP) plus the sprite theme (`pgthemesprite`), the embedded host and its
+  window manager, the subcanvas, the portable memory canvas and the direct
+  OpenGL canvas with its runtime GL loader, colour-image loading and drawing
+  (`pgimage`), the input helpers and the embed facade, the SDL3 binding (used
+  only by the OpenGL example, for the window and context), and the stb_truetype
+  font glue.
+- The C glue and its headers: `pgfont_stb.c` (stb_truetype), `pgvec_art.c` (the
+  vector icon table), and `pgimage_stb.c` (stb_image, for PNG loading), with
+  `pgfont.h`, `pgvec.h`, `pgimage.h`, and the vendored `stb_truetype.h` and
+  `stb_image.h`.
 - The baked assets: `pgfont_fallback.h`, a small font compiled in as a last
   resort, and the `.xvh` icon headers the vector table includes.
 - Three worked examples and `build.sh`, which builds them. `enginedemo.pas`
@@ -66,8 +77,9 @@ those.
 Run `./build.sh`, which builds all three examples. It compiles the two C files
 to objects and then compiles each program with everything in this directory:
 
-    cc -c -O2 -I. pgfont_stb.c -o pgfont_stb.o
-    cc -c -O2 -I. pgvec_art.c  -o pgvec_art.o
+    cc -c -O2 -I. pgfont_stb.c  -o pgfont_stb.o
+    cc -c -O2 -I. pgvec_art.c   -o pgvec_art.o
+    cc -c -O2 -I. pgimage_stb.c -o pgimage_stb.o
     fpc -Mobjfpc -Sh -O2 -Fu. -Fo. -Fl<sdl3-libdir> enginedemo.pas
     fpc -Mobjfpc -Sh -O2 -Fu. -Fo. -Fl<sdl3-libdir> enginegl.pas
     fpc -Mobjfpc -Sh -O2 -Fu. -Fo. enginevk.pas

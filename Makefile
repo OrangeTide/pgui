@@ -254,14 +254,18 @@ font-cook: $(BUILDDIR)/bin2c
 # here, so drift is caught.
 LITE_UNITS := pgapp pgbackendgl pgbackendvk pgcanvas pgcanvasmem pgclip pgconfig \
               pgcontainer pgcontrols pgdataview pgdrawlist pgembed pgfont \
-              pgfontcanvas pgfontembed pgfontfind pghost pghostembed pginput \
-              pgmenu pgopengl pgscroll pgsubcanvas pgtextedit pgtextentry \
-              pgtextview pgtheme pgui pgvec pgvulkan pgwidget pgwindow pgwm \
-              sdl3 sdl3util
+              pgfontcanvas pgfontembed pgfontfind pghost pghostembed pgimage \
+              pginput pgmenu pgopengl pgscroll pgsubcanvas pgtextedit \
+              pgtextentry pgtextview pgtheme pgthemesprite pgui pgvec pgvulkan \
+              pgwidget pgwindow pgwm sdl3 sdl3util
 # The baked SPIR-V the Vulkan backend includes, copied alongside the units.
 LITE_INC   := pgvkshaders.inc
-# The C glue those units link ({$L} directives) and its headers.
-LITE_CGLUE := pgfont_stb.c pgfont.h stb_truetype.h pgvec_art.c pgvec.h
+# The C glue those units link ({$L} directives) and its headers. pgimage_stb.c
+# backs pgimage (colour-image loading and drawing, which pgthemesprite builds a
+# sprite theme on); it is not used by the three engine examples but ships so a
+# user can draw images and use a sprite theme.
+LITE_CGLUE := pgfont_stb.c pgfont.h stb_truetype.h pgvec_art.c pgvec.h \
+              pgimage_stb.c pgimage.h stb_image.h
 LITE_STAGE := $(BUILDDIR)/lite/pgui-lite
 LITE_TAR   := $(BUILDDIR)/lite/pgui-lite-$(VERSION).tar.gz
 
@@ -279,6 +283,10 @@ lite: $(FALLBACK_HDR)
 	@echo "verifying the lite bundle builds on its own (no src/ in reach)..."
 	@rm -rf $(BUILDDIR)/lite/verify && cp -r $(LITE_STAGE) $(BUILDDIR)/lite/verify
 	@cd $(BUILDDIR)/lite/verify && sh build.sh >/dev/null
+	@# pgimage and pgthemesprite are in the bundle but used by none of the three
+	@# examples, so compile pgthemesprite (which pulls in pgimage) here to catch a
+	@# uses-closure file the bundle misses.
+	@cd $(BUILDDIR)/lite/verify && $(FPC) -Mobjfpc -Sh -O2 -Fu. -Fo. -FU. pgthemesprite.pas >/dev/null
 	@rm -rf $(BUILDDIR)/lite/verify
 	@tar czf $(LITE_TAR) -C $(BUILDDIR)/lite pgui-lite
 	@echo "lite bundle ok: $(LITE_STAGE)"
