@@ -5,6 +5,27 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-16
+
+### Changed
+
+- Runtime PNG loading is now pure Pascal. `pgimage` decodes through the vendored
+  `ppng` unit, a single-file baseline PNG decoder with its own inflate, in place
+  of the `pgimage_stb.c` glue over `stb_image.h`. PNG loading no longer needs a C
+  toolchain, and it can no longer clash at link with a consumer that embeds its
+  own stb_image (a mesh or texture loader often does), so the `STB_IMAGE_STATIC`
+  workaround is gone. The `pgimage` API (`PgLoadPng`, `PgLoadPngFromMemory`) is
+  unchanged.
+- The remaining widgets that hardcoded their text ink now draw it through
+  `TTheme.TextInk`, so a dark theme controls it: the action bar's slot hotkey and
+  the captions of `TCheckBox`, `TRadioGroup`, and `TStepper`. They were black on
+  any theme before, unreadable on a dark panel.
+
+### Removed
+
+- `csrc/pgimage_stb.c`, `csrc/pgimage.h`, and the vendored `csrc/stb_image.h`,
+  replaced by the pure-Pascal `ppng` decoder.
+
 ## [0.5.3] - 2026-12-15
 
 ### Added
