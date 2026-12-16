@@ -42,6 +42,7 @@ var
   r, c, w, bpr, idx: LongInt;
   ch: Char;
 begin
+  g := Default(TIconGlyph);   { zero every field, so Img and any later field is nil }
   w := 0;
   for r := 0 to High(rows) do
     if Length(rows[r]) > w then w := Length(rows[r]);
@@ -77,6 +78,7 @@ function VecGlyph(const name: String): TIconGlyph;
 var
   g: TIconGlyph;
 begin
+  g := Default(TIconGlyph);   { zero every field, so Img and any later field is nil }
   g.W := 16; g.H := 16; g.RowBytes := 0;
   SetLength(g.Ink, 0);
   SetLength(g.Paper, 0);

@@ -56,6 +56,12 @@ type
       scalable vector art instead of the Ink/Paper bitmap. W and H still drive
       layout: the vector is scaled into a W*scale by H*scale box. }
     Vec:   PPgVecIcon;
+    { When Img is set, the item widgets (grid, slot, action bar) draw it as a
+      colour image scaled into the W*scale by H*scale box, in place of the vector
+      or bitmap, so an item icon can be a sprite from a kit. The image is drawn
+      with its own colours; tint a monochrome one into its pixels at load. The
+      caller owns the image and frees it after the canvas or backend. }
+    Img:   TImage;
   end;
 
   {** The abstract theme. The Draw methods paint; the Rect methods report where

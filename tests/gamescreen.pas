@@ -28,6 +28,7 @@ uses
 const
   AssetDir = 'assets/themes/darkfantasy';
   Sentinel = TColor($FFFF00FF);         { magenta: no kit sprite uses it }
+  Cyan     = TColor($FF55CCFF);         { a distinct item-image colour }
   W = 260;
   H = 420;
 
@@ -35,6 +36,7 @@ var
   failures: LongInt = 0;
   theme: TSpriteTheme;
   cv: TMemCanvas;
+  itemImg: TImage = nil;                { a colour image shown as one item icon }
 
 procedure Check(cond: Boolean; const label_: String);
 begin
@@ -55,6 +57,7 @@ var
   grid: TItemGrid;
   bar: TActionBar;
   lab: TLabel;
+  imgGlyph: TIconGlyph;
 
   function L(const s: String): TLabel;
   begin
@@ -72,6 +75,11 @@ begin
   grid.SetItem(0,  IconApp,      'Iron Sword',    1);
   grid.SetItem(1,  IconDisk,     'Gold Ring',     1);
   grid.SetItem(2,  IconDocument, 'Health Potion', 5);
+  if itemImg <> nil then begin          { an item whose icon is a colour image }
+    imgGlyph := Default(TIconGlyph);
+    imgGlyph.W := 16; imgGlyph.H := 16; imgGlyph.Img := itemImg;
+    grid.SetItem(3, imgGlyph, 'Emblem', 1, 0);
+  end;
   grid.SetItem(4,  IconFolder,   'Map',           1);
   grid.SetItem(5,  IconDocument, 'Scroll',        3);
   grid.SetItem(8,  IconApp,      'Dagger',        1);
@@ -134,20 +142,21 @@ end;
 procedure RunChecks;
 var
   x, y: LongInt;
-  left, gold, ivoryBody: LongInt;
+  left, gold, ivoryBody, cyan: LongInt;
   bodyTop: LongInt;
 begin
   cv.Clear(Sentinel);
   Compose;
 
   bodyTop := theme.TitleBarHeight + 4;
-  left := 0; gold := 0; ivoryBody := 0;
+  left := 0; gold := 0; ivoryBody := 0; cyan := 0;
   for y := 0 to H - 1 do
     for x := 0 to W - 1 do begin
       if IsSentinel(Px(x, y)) then Inc(left);
       if Near(Px(x, y), $FA, $E0, $96, 40) then Inc(gold);        { clGold accents }
       if (y >= bodyTop) and Near(Px(x, y), $EC, $E4, $D4, 24) then
         Inc(ivoryBody);                                           { light text/chrome }
+      if Near(Px(x, y), $55, $CC, $FF, 24) then Inc(cyan);        { the item image }
     end;
 
   { the overlay fills the window, so almost no sentinel should remain; allow a
@@ -155,6 +164,7 @@ begin
   Check(left < (W * H) div 50, 'the sprite overlay covers the background');
   Check(gold > 50, 'the theme draws its gold accents (light on dark)');
   Check(ivoryBody > 50, 'light body text and chrome render below the title bar');
+  Check(cyan > 50, 'an item icon drawn from a colour image renders');
 end;
 
 var
@@ -181,6 +191,10 @@ begin
   theme := TSpriteTheme.Create(AssetDir);
   cv := TMemCanvas.Create(face, W, H);
 
+  { a small solid-cyan image, to show an item icon drawn from a colour image }
+  itemImg := TImage.Create(16, 16);
+  for i := 0 to High(itemImg.Pixels) do itemImg.Pixels[i] := Cyan;
+
   if shot <> '' then begin
     cv.Clear(TColor($FF0B0A0C));         { near-black world behind the overlay }
     Compose;
@@ -189,7 +203,8 @@ begin
     RunChecks;
 
   theme.Free;
-  cv.Free;
+  cv.Free;                               { free the image after the canvas }
+  itemImg.Free;
   face.Free;
 
   if shot <> '' then Halt(0);

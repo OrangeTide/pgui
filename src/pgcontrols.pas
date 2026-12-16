@@ -981,13 +981,17 @@ begin
   ih := it.Glyph.H * ItemIconScale;
   ix := r.Left + (RectW(r) - iw) div 2;
   iy := r.Top + (RectH(r) - ih) div 2;
-  theme.DrawIcon(cv, ix, iy, it.Glyph, ItemIconScale, False);
+  if it.Glyph.Img <> nil then
+    cv.DrawImage(Rect(ix, iy, ix + iw, iy + ih), it.Glyph.Img,
+                 Rect(0, 0, it.Glyph.Img.W, it.Glyph.Img.H), clWhite)
+  else
+    theme.DrawIcon(cv, ix, iy, it.Glyph, ItemIconScale, False);
   if it.Count > 1 then begin
     s := IntToStr(it.Count);
     tw := cv.TextWidth(s, frBody);
     th := cv.TextHeight(frBody);
     if th <= 0 then th := 12;
-    cv.DrawText(r.Right - tw - 3, r.Bottom - th - 1, s, clBlack, frBody);
+    cv.DrawText(r.Right - tw - 3, r.Bottom - th - 1, s, theme.TextInk, frBody);
   end;
 end;
 
