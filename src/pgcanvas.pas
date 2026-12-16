@@ -262,7 +262,9 @@ end;
 
 function TCanvas.TextHeight(role: TFontRole): LongInt;
 begin
-  Result := TextHeight;
+  { Self. is required: a bare TextHeight here would name this function's own
+    result, not a call to the parameterless overload. }
+  Result := Self.TextHeight;
 end;
 
 procedure TCanvas.FillPoly(const pts: array of TPoint; c: TColor);
