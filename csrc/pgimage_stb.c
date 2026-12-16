@@ -12,6 +12,10 @@
 #define STBI_NO_STDIO
 #define STBI_NO_LINEAR
 #define STBI_NO_HDR
+/* Static so this embedded copy of stb_image never clashes at link time with a
+ * consumer that embeds its own (a model or texture loader often does): the stbi_*
+ * symbols become internal to this translation unit. */
+#define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 

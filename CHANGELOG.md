@@ -7,6 +7,13 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [0.5.1] - 2026-12-15
 
+### Fixed
+
+- The embedded stb_image in the `pgimage` C glue is now compiled static
+  (`STB_IMAGE_STATIC`), so it no longer clashes at link time with a consumer
+  that embeds its own copy of stb_image, as a model or texture loader often
+  does.
+
 ### Added
 
 - A theme default text ink. `TTheme.TextInk` returns the foreground colour for
