@@ -1288,7 +1288,7 @@ begin
     if i < 9 then key := IntToStr(i + 1)
     else if i = 9 then key := '0'
     else key := '';
-    if key <> '' then cv.DrawText(sr.Left + 2, sr.Top + 1, key, clDkGray, frBody);
+    if key <> '' then cv.DrawText(sr.Left + 2, sr.Top + 1, key, theme.TextInk, frBody);
   end;
   if IsFocused then theme.DrawFocusRing(cv, ar);
 end;
@@ -1396,7 +1396,7 @@ var
 begin
   r := AbsRect;
   theme.DrawCheckBox(cv, Rect(r.Left, r.Top + 1, r.Left + CheckBoxBox, r.Top + 1 + CheckBoxBox), FChecked);
-  cv.DrawText(r.Left + CheckBoxBox + 6, r.Top + 1, Caption, clBlack, frLabel);
+  cv.DrawText(r.Left + CheckBoxBox + 6, r.Top + 1, Caption, theme.TextInk, frLabel);
   { the ring wraps the box and label, so outset it past the control's tight bounds }
   if FEnabled and IsFocused then theme.DrawFocusRing(cv, Inset(r, -3));
 end;
@@ -1482,7 +1482,7 @@ begin
     y := r.Top + i * RadioRow;
     br := Rect(r.Left, y + 2, r.Left + RadioBox, y + 2 + RadioBox);
     theme.DrawRadio(cv, br, i = FSelected);
-    cv.DrawText(r.Left + RadioBox + 6, y + 2, FItems[i], clBlack, frLabel);
+    cv.DrawText(r.Left + RadioBox + 6, y + 2, FItems[i], theme.TextInk, frLabel);
   end;
   { the ring wraps every row and its label, so outset it past the tight bounds }
   if FEnabled and IsFocused then theme.DrawFocusRing(cv, Inset(r, -3));
@@ -1562,7 +1562,7 @@ begin
   r := AbsRect;
   fr := Rect(r.Left, r.Top, r.Right - SpinArrowW, r.Bottom);
   theme.DrawField(cv, fr, FEnabled and IsFocused);
-  cv.DrawText(fr.Left + 5, fr.Top + (RectH(fr) - cv.TextHeight(frBody)) div 2, IntToStr(FValue), clBlack, frBody);
+  cv.DrawText(fr.Left + 5, fr.Top + (RectH(fr) - cv.TextHeight(frBody)) div 2, IntToStr(FValue), theme.TextInk, frBody);
   theme.DrawStepper(cv, StepperRect, False, False);
 end;
 
