@@ -43,10 +43,10 @@ own build and point your compiler at this one directory.
   (`pgimage`), the input helpers and the embed facade, the SDL3 binding (used
   only by the OpenGL example, for the window and context), and the stb_truetype
   font glue.
-- The C glue and its headers: `pgfont_stb.c` (stb_truetype), `pgvec_art.c` (the
-  vector icon table), and `pgimage_stb.c` (stb_image, for PNG loading), with
-  `pgfont.h`, `pgvec.h`, `pgimage.h`, and the vendored `stb_truetype.h` and
-  `stb_image.h`.
+- The C glue and its headers: `pgfont_stb.c` (stb_truetype) and `pgvec_art.c`
+  (the vector icon table), with `pgfont.h`, `pgvec.h`, and the vendored
+  `stb_truetype.h`. PNG loading is pure Pascal (the `ppng` unit), so it needs no
+  C glue.
 - The baked assets: `pgfont_fallback.h`, a small font compiled in as a last
   resort, and the `.xvh` icon headers the vector table includes.
 - Three worked examples and `build.sh`, which builds them. `enginedemo.pas`
@@ -79,7 +79,6 @@ to objects and then compiles each program with everything in this directory:
 
     cc -c -O2 -I. pgfont_stb.c  -o pgfont_stb.o
     cc -c -O2 -I. pgvec_art.c   -o pgvec_art.o
-    cc -c -O2 -I. pgimage_stb.c -o pgimage_stb.o
     fpc -Mobjfpc -Sh -O2 -Fu. -Fo. -Fl<sdl3-libdir> enginedemo.pas
     fpc -Mobjfpc -Sh -O2 -Fu. -Fo. -Fl<sdl3-libdir> enginegl.pas
     fpc -Mobjfpc -Sh -O2 -Fu. -Fo. enginevk.pas

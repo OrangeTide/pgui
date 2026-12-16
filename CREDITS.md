@@ -39,3 +39,5 @@ added here with the author and source when their art lands.
   `svg2xvh` to parse SVG when cooking icons. Its own license header is kept intact.
 - `csrc/stb_truetype.h` - stb_truetype, by Sean Barrett, public domain. The
   embedded backend's font rasterizer.
+- `src/ppng.pas` - ppng, a single-file pure-Pascal PNG decoder, public domain.
+  Backs `pgimage`, so runtime PNG loading needs no C decoder.

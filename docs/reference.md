@@ -144,8 +144,8 @@ base canvas it owns.
 
 ## pgimage
 
-Load a `pgcanvas.TImage` from a PNG. The decode runs through stb_image, vendored
-as `pgimage_stb.c`, the same pattern the font stack uses.
+Load a `pgcanvas.TImage` from a PNG. The decode runs through the vendored `ppng`
+unit, a pure-Pascal single-file PNG decoder, so PNG loading needs no C glue.
 
 - `PgLoadPng(path): TImage` - decode a PNG file into a new image, or `nil` if it
   cannot be read or decoded. The caller frees the image.

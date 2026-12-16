@@ -174,10 +174,6 @@ $(BUILDDIR)/pgfont_stb.o: $(CSRCDIR)/pgfont_stb.c $(CSRCDIR)/pgfont.h \
                           $(CSRCDIR)/stb_truetype.h $(FALLBACK_HDR) | $(BUILDDIR)
 	$(CC) -c -O2 -Wall $(DARWIN_CC) -I$(CSRCDIR) -Iassets/fonts -o $@ $<
 
-$(BUILDDIR)/pgimage_stb.o: $(CSRCDIR)/pgimage_stb.c $(CSRCDIR)/pgimage.h \
-                           $(CSRCDIR)/stb_image.h | $(BUILDDIR)
-	$(CC) -c -O2 -Wall $(DARWIN_CC) -I$(CSRCDIR) -o $@ $<
-
 # svg2xvh: a host build tool that cooks an SVG into an .xvh stroke-vector header,
 # using the vendored nanosvg parser. The cooked .xvh art is committed, so this is
 # run only to recook when the source SVGs change (make icons-cook), not every
@@ -256,16 +252,14 @@ LITE_UNITS := pgapp pgbackendgl pgbackendvk pgcanvas pgcanvasmem pgclip pgconfig
               pgcontainer pgcontrols pgdataview pgdrawlist pgembed pgfont \
               pgfontcanvas pgfontembed pgfontfind pghost pghostembed pgimage \
               pginput pgmenu pgopengl pgscroll pgsubcanvas pgtextedit \
-              pgtextentry pgtextview pgtheme pgthemesprite pgui pgvec pgvulkan \
-              pgwidget pgwindow pgwm sdl3 sdl3util
+              pgtextentry pgtextview pgtheme pgthemesprite ppng pgui pgvec \
+              pgvulkan pgwidget pgwindow pgwm sdl3 sdl3util
 # The baked SPIR-V the Vulkan backend includes, copied alongside the units.
 LITE_INC   := pgvkshaders.inc
-# The C glue those units link ({$L} directives) and its headers. pgimage_stb.c
-# backs pgimage (colour-image loading and drawing, which pgthemesprite builds a
-# sprite theme on); it is not used by the three engine examples but ships so a
-# user can draw images and use a sprite theme.
-LITE_CGLUE := pgfont_stb.c pgfont.h stb_truetype.h pgvec_art.c pgvec.h \
-              pgimage_stb.c pgimage.h stb_image.h
+# The C glue those units link ({$L} directives) and its headers. PNG loading
+# (pgimage, which pgthemesprite builds a sprite theme on) is pure Pascal through
+# the ppng unit, so it needs no C glue here.
+LITE_CGLUE := pgfont_stb.c pgfont.h stb_truetype.h pgvec_art.c pgvec.h
 LITE_STAGE := $(BUILDDIR)/lite/pgui-lite
 LITE_TAR   := $(BUILDDIR)/lite/pgui-lite-$(VERSION).tar.gz
 
@@ -423,7 +417,7 @@ fontrole: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 image: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/image.pas
 
-imageload: $(BUILDDIR)/pgimage_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+imageload: | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/imageload.pas
 
 hidpi: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
@@ -456,10 +450,10 @@ glimage: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 vkimage: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/vkimage.pas
 
-sprite: $(BUILDDIR)/pgfont_stb.o $(BUILDDIR)/pgimage_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+sprite: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/sprite.pas
 
-gamescreen: $(BUILDDIR)/pgfont_stb.o $(BUILDDIR)/pgimage_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+gamescreen: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/gamescreen.pas
 
 hostwin: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o

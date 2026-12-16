@@ -331,15 +331,17 @@ one, edges stretched on one axis, centre on both.
 
 ### Where colour pixels come from
 
-There is no image decoder in the tree, only stb_truetype for fonts and nanosvg
-for the cook-time icon path. Runtime PNG decoding is added behind the same glue
-pattern the font stack already uses: a small `pgimage_stb.c` over a vendored
-`stb_image.h` built `STBI_ONLY_PNG`, with the FPU control-word guard the
-floating-point stb code needs on some targets. A `pgimage` unit wraps it as
-`PgLoadPng`, so a developer points the theme at the kit's `png/` folder and it
-loads, and parses the kit's `nine_slice_margins.json` through FPC's bundled
-`fpjson`. A `TImage` can also be built from a raw RGBA buffer, so compile-time
-embedding through `bin2c` stays available and the decoder stays optional.
+There is no C image decoder in the tree, only stb_truetype for fonts and nanosvg
+for the cook-time icon path. Runtime PNG decoding is pure Pascal: the vendored
+`ppng` unit, a single-file baseline PNG decoder with its own inflate, depending
+only on the RTL. A `pgimage` unit wraps it as `PgLoadPng` (asking ppng for RGBA
+and packing it into the canvas's `$AARRGGBB` words), so a developer points the
+theme at the kit's `png/` folder and it loads, and parses the kit's
+`nine_slice_margins.json` through FPC's bundled `fpjson`. Keeping the decoder in
+Pascal means PNG loading needs no C toolchain and cannot clash at link with a
+consumer that embeds its own stb_image (a mesh or texture loader often does). A
+`TImage` can also be built from a raw RGBA buffer, so compile-time embedding
+through `bin2c` stays available and the decoder stays optional.
 
 ### The two seam models carry it differently
 
