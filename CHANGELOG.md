@@ -5,6 +5,22 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-15
+
+### Added
+
+- Item icons from a colour image. `TIconGlyph` gains an optional `Img`
+  field; when set, the item widgets (`TItemGrid`, `TItemSlot`, `TActionBar`)
+  draw it through `DrawImage` scaled into the icon box, in place of the vector
+  or bitmap glyph, so an item icon can be a sprite from a kit. The stack-count
+  badge now draws in the theme's `TextInk` rather than a hardcoded `clBlack`,
+  so it reads on a dark theme.
+
+### Fixed
+
+- The `pgicons` glyph builders (`PgBuildGlyph`, `VecGlyph`) zero-init the glyph
+  record, so a new `TIconGlyph` field is nil rather than stack garbage.
+
 ## [0.5.1] - 2026-12-15
 
 ### Fixed
