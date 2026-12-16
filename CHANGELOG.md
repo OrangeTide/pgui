@@ -5,6 +5,18 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-15
+
+### Added
+
+- A crystal orb gauge. `TTheme.DrawOrb(cv, r, fillNum, fillDen, liquid)` draws a
+  round HUD fill meter (health, mana and the like) filled from the bottom in one
+  of four liquid colours (`TOrbLiquid`). The base theme draws a simple framed
+  gauge; `TSpriteTheme` composites the kit's layered globe art (socket, liquid
+  clipped to the fill level, glass overlay, ornate bezel), so the dark-fantasy
+  theme maps the kit's crystal orbs. The globe sprites ship under
+  `assets/themes/darkfantasy/hud_bars_globes`.
+
 ## [0.5.2] - 2026-12-15
 
 ### Added
