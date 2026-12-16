@@ -40,6 +40,8 @@ type
       Tried: Boolean;
     end;
     function  Slot(const id: String): LongInt;
+    { the loaded image for a sprite id, or nil when the sprite is missing }
+    function  SprImage(const id: String): TImage;
     { draw sprite id into r: 9-slice when it has margins, stretched whole when
       not, a flat fallback when the sprite is missing }
     procedure Spr(cv: TCanvas; const r: TRect; const id: String; tint: TColor);
@@ -98,6 +100,8 @@ type
     function ZoomBoxRect(const wc: TWindowChrome): TRect; override;
     function IconifyBoxRect(const wc: TWindowChrome): TRect; override;
     function TextInk: TColor; override;
+    procedure DrawOrb(cv: TCanvas; const r: TRect; fillNum, fillDen: LongInt;
+                      liquid: TOrbLiquid); override;
   end;
 
 implementation
@@ -149,6 +153,13 @@ const
   idSlotN    = 'slots_inventory/slot_normal';
   idSlotH    = 'slots_inventory/slot_hover';
   idSlotS    = 'slots_inventory/slot_selected';
+  idOrbBack  = 'hud_bars_globes/globe_socket_back';
+  idOrbGlass = 'hud_bars_globes/globe_glass_overlay';
+  idOrbBezel = 'hud_bars_globes/globe_bezel_ornate';
+  idLiqCrim  = 'hud_bars_globes/globe_liquid_crimson';
+  idLiqCob   = 'hud_bars_globes/globe_liquid_cobalt';
+  idLiqEmer  = 'hud_bars_globes/globe_liquid_emerald';
+  idLiqGold  = 'hud_bars_globes/globe_liquid_gold';
 
 { ---- lifetime and sprite cache ---- }
 
@@ -186,6 +197,14 @@ end;
 function TSpriteTheme.Has(const id: String): Boolean;
 begin
   Has := FSlots[Slot(id)].Img <> nil;
+end;
+
+function TSpriteTheme.SprImage(const id: String): TImage;
+var
+  s: LongInt;
+begin
+  s := Slot(id);   { Slot may grow FSlots, so resolve the index before indexing }
+  SprImage := FSlots[s].Img;
 end;
 
 procedure TSpriteTheme.Spr(cv: TCanvas; const r: TRect; const id: String;
@@ -605,6 +624,39 @@ end;
 function TSpriteTheme.TextInk: TColor;
 begin
   TextInk := clIvory;
+end;
+
+procedure TSpriteTheme.DrawOrb(cv: TCanvas; const r: TRect;
+  fillNum, fillDen: LongInt; liquid: TOrbLiquid);
+var
+  img: TImage;
+  liqId: String;
+  fh: LongInt;
+  dst, src: TRect;
+begin
+  if fillDen <= 0 then fillDen := 1;
+  if fillNum < 0 then fillNum := 0;
+  if fillNum > fillDen then fillNum := fillDen;
+  { the socket sits behind, the liquid fills from the base, the glass sheen and
+    the ornate bezel ride on top }
+  Spr(cv, r, idOrbBack, clWhite);
+  case liquid of
+    olCobalt:  liqId := idLiqCob;
+    olEmerald: liqId := idLiqEmer;
+    olGold:    liqId := idLiqGold;
+  else         liqId := idLiqCrim;
+  end;
+  img := SprImage(liqId);
+  if (img <> nil) and (fillNum > 0) then begin
+    fh := (RectH(r) * fillNum) div fillDen;
+    dst := Rect(r.Left, r.Bottom - fh, r.Right, r.Bottom);
+    { the matching bottom band of the liquid image, so the level rises from the
+      base rather than scaling the whole liquid into the band }
+    src := Rect(0, img.H - (img.H * fillNum) div fillDen, img.W, img.H);
+    cv.DrawImage(dst, img, src, clWhite);
+  end;
+  Spr(cv, r, idOrbGlass, clWhite);
+  Spr(cv, r, idOrbBezel, clWhite);
 end;
 
 end.

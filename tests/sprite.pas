@@ -132,6 +132,12 @@ begin
     'Cancel', False, False, True);
   theme.DrawButton(cv, Rect(cr.Right - 86, cr.Bottom - 34, cr.Right - 8, cr.Bottom - 8),
     'Accept', False, True, True);
+
+  { two crystal orbs: a near-full crimson health orb and a half cobalt mana orb }
+  theme.DrawOrb(cv, Rect(cr.Right - 74, cr.Top + 6, cr.Right - 6, cr.Top + 74),
+    5, 6, olCrimson);
+  theme.DrawOrb(cv, Rect(cr.Right - 74, cr.Top + 80, cr.Right - 6, cr.Top + 148),
+    1, 2, olCobalt);
 end;
 
 { ---- checks ---- }
@@ -161,6 +167,10 @@ begin
   cv.Clear(Sentinel);
   theme.DrawProgress(cv, Rect(10, 10, 160, 30), Rect(10, 10, 90, 30));
   Check(Drew(10, 10, 160, 30), 'a progress bar draws');
+
+  cv.Clear(Sentinel);
+  theme.DrawOrb(cv, Rect(10, 10, 74, 74), 3, 4, olCrimson);
+  Check(Drew(10, 10, 74, 74), 'a crystal orb draws');
 end;
 
 var

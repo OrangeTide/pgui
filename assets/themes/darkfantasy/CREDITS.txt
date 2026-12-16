@@ -11,5 +11,7 @@ appreciated.
 The kit also bundles the Cinzel and Crimson Text fonts under the SIL Open Font
 License 1.1; those fonts are not included here.
 
-Only the sprites the pgthemesprite theme draws were copied. The ids in
+Only the sprites the pgthemesprite theme draws were copied, including the HUD
+globe layers under hud_bars_globes (socket, liquid colours, glass overlay, and
+ornate bezel) that DrawOrb composites into a crystal orb gauge. The ids in
 nine_slice_margins.json still list the full kit, but unused entries are ignored.

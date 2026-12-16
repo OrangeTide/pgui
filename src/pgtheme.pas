@@ -64,6 +64,9 @@ type
     Img:   TImage;
   end;
 
+  {** The liquid in a crystal orb gauge, which picks its colour. }
+  TOrbLiquid = (olCrimson, olCobalt, olEmerald, olGold);
+
   {** The abstract theme. The Draw methods paint; the Rect methods report where
     parts sit, for hit testing and layout. }
   TTheme = class
@@ -159,6 +162,11 @@ type
       reads without the application colouring every label. The base is clBlack,
       right for the light themes; a dark theme overrides it. }
     function TextInk: TColor; virtual;
+    { a crystal orb gauge filling r, filled fillNum/fillDen from the bottom in the
+      liquid colour: a round HUD meter for health, mana and the like. The base
+      draws a simple framed gauge; a kit theme draws its layered globe art. }
+    procedure DrawOrb(cv: TCanvas; const r: TRect; fillNum, fillDen: LongInt;
+                      liquid: TOrbLiquid); virtual;
   end;
 
   {** The System 7 theme: white windows, a lined title bar with racing stripes
@@ -289,6 +297,28 @@ end;
 function TTheme.TextInk: TColor;
 begin
   TextInk := clBlack;
+end;
+
+procedure TTheme.DrawOrb(cv: TCanvas; const r: TRect; fillNum, fillDen: LongInt;
+  liquid: TOrbLiquid);
+var
+  col: TColor;
+  fh: LongInt;
+begin
+  if fillDen <= 0 then fillDen := 1;
+  if fillNum < 0 then fillNum := 0;
+  if fillNum > fillDen then fillNum := fillDen;
+  case liquid of
+    olCobalt:  col := TColor($FF2A5BCC);
+    olEmerald: col := TColor($FF2AAA55);
+    olGold:    col := TColor($FFD8B24A);
+  else         col := TColor($FFCC2A2A);   { olCrimson }
+  end;
+  cv.FillRect(r, clLtGray);                 { the socket behind the fill }
+  fh := (RectH(r) * fillNum) div fillDen;
+  if fh > 0 then
+    cv.FillRect(Rect(r.Left, r.Bottom - fh, r.Right, r.Bottom), col);
+  cv.FrameRect(r, clBlack);
 end;
 
 function TTheme.CloseBoxRect(const wc: TWindowChrome): TRect;
