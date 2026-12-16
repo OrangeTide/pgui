@@ -20,10 +20,12 @@ Conventions used below:
 
 | Unit | What it holds |
 |---|---|
-| `pgcanvas` | geometry (`TPoint`, `TRect`), colours, the `TCanvas` drawing surface |
-| `pgfontcanvas` | `TFontCanvas`, the reusable text layer a backend subclasses |
+| `pgcanvas` | geometry (`TPoint`, `TRect`), colours, text roles, the `TCanvas` drawing surface, `TImage` |
+| `pgfontcanvas` | `TFontCanvas`, the reusable text layer a backend subclasses, with a font per role |
 | `pgcanvasmem` | `TMemCanvas`, the portable software canvas into an RGBA buffer |
+| `pgimage` | `PgLoadPng`, `PgLoadPngFromMemory`, `PgReadNineMargins`: colour images from PNG |
 | `pgtheme` | `TTheme`, `TSystem7Theme`, `TWinXpTheme`, `PgMakeTheme`, window flags, icon glyph record |
+| `pgthemesprite` | `TSpriteTheme`, a theme drawn from a kit of PNG sprites |
 | `pghost` | `TWindowHost`, the window-host seam, and its event records |
 | `pghostsdl` | `TSdlHost`, the native SDL3 host |
 | `pghostembed` | `TEmbeddedHost`, the embedded host over one caller surface |
@@ -60,6 +62,17 @@ Types:
 - `TRect` = `record Left, Top, Right, Bottom: LongInt end`. Build with
   `Rect(l, t, r, b)`. Right and Bottom are exclusive.
 - `TColor` = `LongWord`, packed `$AARRGGBB`.
+- `TFontRole` = `(frBody, frLabel, frHeading, frTitle, frMono)`. A text role: the
+  canvas maps each to a font, so the title, headings, labels and body text can
+  differ. A role with no font bound falls back to `frBody`, so one font is the
+  default.
+- `TImage` - a colour image: `W, H`, a `Pixels` array of `$AARRGGBB` LongWords
+  (row-major, straight alpha), a `Filter` (`ifNearest` or `ifLinear`), and a
+  `Backend` slot a GPU backend caches a texture handle in. Build an empty one
+  with `TImage.Create(w, h)` and fill `Pixels`, or load one through `pgimage`.
+  Free it when done; the owner (a theme, say) frees its images.
+- `TNineMargins` = `record Left, Top, Right, Bottom: LongInt end`, the fixed-edge
+  insets of a 9-slice image.
 
 Rect helpers: `RectW(r)`, `RectH(r)` (width, height), `PtInRect(r, p)`,
 `Inset(r, d)`, `IntersectRect(a, b)`.
@@ -74,13 +87,21 @@ parchment background).
 | `FillRect(r, c)` | fill a rectangle |
 | `FrameRect(r, c)` | outline a rectangle |
 | `HLine(x1, x2, y, c)` / `VLine(x, y1, y2, c)` | a horizontal or vertical line |
-| `DrawText(x, y, s, c)` | draw a string with its top-left at (x, y) |
-| `TextWidth(s): LongInt` | the pixel width of a string |
-| `TextHeight: LongInt` | the line height |
+| `DrawText(x, y, s, c [, role])` | draw a string with its top-left at (x, y), in the body font or a named role |
+| `TextWidth(s [, role]): LongInt` | the pixel width of a string, in the body font or a named role |
+| `TextHeight([role]): LongInt` | the line height, of the body font or a named role |
 | `SetClip(r)` / `ClearClip` | push and pop a clip rectangle |
 | `DrawBitmap(...)` | blit a byte bitmap |
 | `FillPoly(pts, c)` | fill a polygon (even-odd), the default built on `HLine` |
 | `DrawCoverage(x, y, w, h, cov, ink)` | composite an 8-bit coverage mask tinted to ink (anti-aliased on a blending backend; the icons draw through it) |
+| `DrawImage(dst, img, src, tint)` | draw the `src` sub-rectangle of `img` into the `dst` rectangle, scaled, multiplied by `tint` (use `clWhite` for none) |
+| `DrawNineSlice(dst, img, m, tint)` | draw `img` into `dst` as a 9-slice: the `m` margins stay fixed and the centre and edges stretch |
+
+The role-aware text methods are overloads of the plain ones; a canvas that knows
+no roles uses its one font, and every role falls back to `frBody`. The image
+methods have a default built on `FillRect`, so every backend draws them; a real
+backend (`TMemCanvas`, the SDL canvas, the GPU draw-list) overrides `DrawImage`
+for sampling and tint.
 
 ## pgfontcanvas and pgcanvasmem
 
@@ -97,6 +118,21 @@ layer (glyph rasterizing, the glyph cache, and the `DrawText`/`TextWidth`/
   (a GPU texture) and release from `DoFreeGlyph`; a software backend reads
   `s^.Cov`.
 
+`TFontCanvas` carries a font per role. The constructor takes the body face; bind
+the others and query them with:
+
+- `SetRoleFont(role, face)` - give a role its face, opened at the device size
+  (the nominal size times `Scale`). The canvas frees no face; it owns only the
+  glyph caches. `nil` clears the role, so it falls back to the body font again;
+  `frBody` replaces the body font the no-role text methods use.
+- `RoleFace(role): TFontFace` - the face a role resolves to, its own or the body
+  face as fallback.
+
+The role-aware `DrawText`, `TextWidth` and `TextHeight` draw and measure in the
+role's face. An app rarely calls `SetRoleFont` on the canvas directly: a native
+host does it (see `pghost.SetRoleFont`), and an embedded game calls it on the
+base canvas it owns.
+
 `pgcanvasmem.TMemCanvas: TFontCanvas` is the portable reference backend, into a
 32-bit RGBA buffer with no SDL and no display:
 
@@ -105,6 +141,19 @@ layer (glyph rasterizing, the glyph cache, and the `DrawText`/`TextWidth`/
 - `Pixels: Pointer` - the buffer base: `w*h` LongWords, row-major, each
   `$AARRGGBB`. `Pitch: LongInt` is the row stride in bytes. A game uploads this as
   a texture each frame. `Width` and `Height` report the size.
+
+## pgimage
+
+Load a `pgcanvas.TImage` from a PNG. The decode runs through stb_image, vendored
+as `pgimage_stb.c`, the same pattern the font stack uses.
+
+- `PgLoadPng(path): TImage` - decode a PNG file into a new image, or `nil` if it
+  cannot be read or decoded. The caller frees the image.
+- `PgLoadPngFromMemory(buf, len): TImage` - the same from a buffer already in
+  memory, for an embedded or packed asset.
+- `PgReadNineMargins(jsonPath, id, out m): Boolean` - read a 9-slice sprite's
+  margins from a kit's `nine_slice_margins.json`, by the sprite's id. True on a
+  match. Pair it with `DrawNineSlice`.
 
 ## pgtheme
 
@@ -132,6 +181,14 @@ layer (glyph rasterizing, the glyph cache, and the `DrawText`/`TextWidth`/
   gives System 7. The caller frees the result. Typical use:
   `theme := PgMakeTheme(cfg.GetApp(PgAppName, 'theme', 'system7'));`.
 
+`pgthemesprite.TSpriteTheme: TTheme` draws the chrome from a kit of PNG sprites
+rather than with primitives, so a game skins the look with its own art. Create it
+with the asset directory: `theme := TSpriteTheme.Create(dir);`. It loads the
+sprites (and their 9-slice margins) from the directory and draws each chrome part
+by compositing them, 9-slicing a frame or a button so it stretches cleanly. The
+theme owns its images and frees them. The bundled `darkfantasy` asset set is one
+such kit; a game supplies its own.
+
 ## pghost and pghostsdl
 
 `pghost` is the native-window seam. `TWindowHost` is the abstract host: it opens
@@ -140,6 +197,15 @@ events through `PollEvent`, and runs hit testing for drag and resize. An app doe
 not call it directly; `TApp` drives it. A hit test returns a `TPgHitKind`: `phDrag`
 over the title, a `phResize*` over an edge or corner, `phIconify` over the iconify
 box, else `phNormal`.
+
+`TWindowHost` also binds fonts to text roles:
+
+- `SetRoleFont(role, fontPath, fontSize)` - give a role a font file and logical
+  size, for every window the host draws. A native host opens the face at the
+  device size and keeps it, so a resize does not lose it; an empty path clears
+  the role. Set the roles before opening a window, since a window takes the roles
+  in force when its canvas is built. The default (and the embedded host) does
+  nothing: an embedded game calls `SetRoleFont` on the base canvas it owns.
 
 `pghostsdl.TSdlHost: TWindowHost` is the SDL3 implementation:
 
@@ -303,7 +369,9 @@ own numbers.
 
 ### Simple controls
 
-- `TLabel` - static text. `Create(parent, caption, l, t)`; `Caption`, `TextColor`.
+- `TLabel` - static text. `Create(parent, caption, l, t)`; `Caption`, `TextColor`,
+  and `Role` (a `TFontRole`, `frLabel` by default; set it to `frHeading` for a
+  section title, so the label draws in the heading font).
 - `TButton` - `Create(parent, caption, l, t, w, h)`; `Caption`, `IsDefault`,
   `Tag`, `OnClick`, `Pressed`.
 - `TCheckBox` - `Create(parent, theme, caption, l, t)`; `Checked`, `OnChange`.

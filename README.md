@@ -51,8 +51,16 @@ alongside System 7. The code is machine-written and in the public domain (see
   window for each PGUI window, or embedded, compositing PGUI windows inside a
   game's surface with its own window manager (maximize, iconify, keyboard cycling,
   snap-to-edge).
-- Two themes: the classic System 7 look and a Windows XP (Luna) look, chosen at
-  startup from a config key.
+- Two primitive-drawn themes, the classic System 7 look and a Windows XP (Luna)
+  look, chosen at startup from a config key, plus a sprite theme (`TSpriteTheme`)
+  that skins the whole chrome from a kit of PNG sprites, so a game themes the UI
+  with its own art.
+- Colour images on the canvas: `TImage` with `DrawImage` and a 9-slice helper,
+  loaded from PNG, drawn on the software canvas, the SDL renderer, and the GPU
+  draw-list (OpenGL and Vulkan) alike. The sprite theme is built on these.
+- Fonts by role: the title, headings, labels and body text each draw in their own
+  font. A role with no font set falls back to the body font, so one font stays
+  the default; a native host binds them with `SetRoleFont`.
 - Scalable vector icons (`pgvec`): a monochrome stroke format (`.xvh`) cooked
   from CC0 line art, anti-aliased through the canvas so icons stay crisp at any size.
   The Finder, icon view, and file dialog draw from a 75-icon CC0 set.
