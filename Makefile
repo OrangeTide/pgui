@@ -106,7 +106,7 @@ NATIVE_FPCFLAGS := -Mobjfpc -Sh -O2 -Fu$(SRCDIR) -FU$(BUILDDIR) -FE$(BUILDDIR) \
 FPCFLAGS := $(NATIVE_FPCFLAGS) $(DARWIN_FPC)
 
 .PHONY: all check lite smoke config menumode macmenu cocoa cocoaapp macapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext sdlimage hostwin menubar \
-        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas fontrole image imageload sprite hidpi drawlist glimage vkimage input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook shaders-cook hooks version show-version wincross-versions release-check win-build win-gui-build wine-check install uninstall clean win-clean
+        widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas fontrole image imageload sprite gamescreen hidpi drawlist glimage vkimage input browse findbar items popup app menuapp examples run-themes gamebars-gif icons-cook shaders-cook hooks version show-version wincross-versions release-check win-build win-gui-build wine-check install uninstall clean win-clean
 
 # Print the resolved version string (the bare number, or a -dev build).
 show-version:
@@ -156,7 +156,7 @@ hooks:
 	git config core.hooksPath hooks
 	@echo "git hooks enabled from ./hooks"
 
-all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext sdlimage hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas fontrole image imageload sprite hidpi drawlist glimage vkimage input browse findbar items popup app menuapp examples
+all: version smoke config menumode macmenu cocoa cocoaapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext sdlimage hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas fontrole image imageload sprite gamescreen hidpi drawlist glimage vkimage input browse findbar items popup app menuapp examples
 
 # The committed fallback font, baked into a C header and compiled into each glue
 # object through -Iassets/fonts, so every font glue carries a last-resort font.
@@ -458,6 +458,9 @@ vkimage: $(BUILDDIR)/pgfont_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 
 sprite: $(BUILDDIR)/pgfont_stb.o $(BUILDDIR)/pgimage_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/sprite.pas
+
+gamescreen: $(BUILDDIR)/pgfont_stb.o $(BUILDDIR)/pgimage_stb.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
+	$(FPC) $(FPCFLAGS) tests/gamescreen.pas
 
 hostwin: $(BUILDDIR)/pgfont_ft.o | $(BUILDDIR) $(BUILDDIR)/pgvec_art.o
 	$(FPC) $(FPCFLAGS) tests/hostwin.pas
@@ -762,7 +765,7 @@ wine-check: win-build win-gui-build $(WINBUILDDIR)/SDL3.dll
 # The binding smoke test needs no display. The others need one; run them under a
 # virtual framebuffer so they work headless. hostwin --shot draws one frame and
 # exits instead of running its event loop.
-check: version smoke config menumode macmenu cocoa cocoaapp macapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext sdlimage hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas fontrole image imageload sprite hidpi drawlist glimage vkimage input browse findbar items popup app menuapp examples
+check: version smoke config menumode macmenu cocoa cocoaapp macapp x11 x11app win32 win32app fontfind fallbackfont menukbd focus destroy layout scrollbar slider progress textedit rendertext sdlimage hostwin menubar widgets winxp panels scroll textfield textarea controls list combo tabs split dialog iconcell table tree fs icons iconview finder filedlg editor hscroll wm fillpoly vecicon embed menunative fontstb memcanvas fontrole image imageload sprite gamescreen hidpi drawlist glimage vkimage input browse findbar items popup app menuapp examples
 	$(BUILDDIR)/version $(PGUI_VERSION)
 	$(BUILDDIR)/smoke
 	$(BUILDDIR)/config
@@ -816,6 +819,7 @@ check: version smoke config menumode macmenu cocoa cocoaapp macapp x11 x11app wi
 	$(BUILDDIR)/image
 	@$(BUILDDIR)/imageload; s=$$?; if [ $$s -eq 77 ]; then echo "imageload: skipped (no fixture)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@$(BUILDDIR)/sprite; s=$$?; if [ $$s -eq 77 ]; then echo "sprite: skipped (no sprite set)"; elif [ $$s -ne 0 ]; then exit $$s; fi
+	@$(BUILDDIR)/gamescreen; s=$$?; if [ $$s -eq 77 ]; then echo "gamescreen: skipped (no sprite set or font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	@$(BUILDDIR)/hidpi; s=$$?; if [ $$s -eq 77 ]; then echo "hidpi: skipped (no font)"; elif [ $$s -ne 0 ]; then exit $$s; fi
 	$(BUILDDIR)/drawlistatlas
 	$(BUILDDIR)/input
