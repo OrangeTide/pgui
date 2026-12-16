@@ -17,6 +17,9 @@ type
   TLabel = class(TWidget)
   public
     Caption:   String;
+    { the text colour. It defaults to clDefault, which draws in the theme's
+      TextInk, so a label reads on a dark theme without the application setting
+      a colour; set it to override the theme for one label. }
     TextColor: TColor;
     { which font the label draws in. It defaults to frLabel; set it to frHeading
       for a section title, or to any other role, and the canvas picks that font
@@ -414,7 +417,7 @@ constructor TLabel.Create(AParent: TWidget; const ACaption: String; l, t: LongIn
 begin
   inherited Create(AParent);
   Caption := ACaption;
-  TextColor := clBlack;
+  TextColor := clDefault;    { fall back to the theme's ink until the app sets one }
   Role := frLabel;
   SetBounds(l, t, l + 100, t + 16);
 end;
@@ -436,9 +439,11 @@ end;
 procedure TLabel.Draw(cv: TCanvas; theme: TTheme);
 var
   r: TRect;
+  ink: TColor;
 begin
   r := AbsRect;
-  cv.DrawText(r.Left, r.Top, Caption, TextColor, Role);
+  if TextColor = clDefault then ink := theme.TextInk else ink := TextColor;
+  cv.DrawText(r.Left, r.Top, Caption, ink, Role);
 end;
 
 { ---- TBox ---- }

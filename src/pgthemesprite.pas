@@ -97,6 +97,7 @@ type
     function CloseBoxRect(const wc: TWindowChrome): TRect; override;
     function ZoomBoxRect(const wc: TWindowChrome): TRect; override;
     function IconifyBoxRect(const wc: TWindowChrome): TRect; override;
+    function TextInk: TColor; override;
   end;
 
 implementation
@@ -599,6 +600,11 @@ begin
   cx := (b2.Left + b2.Right) div 2; cy := (b2.Top + b2.Bottom) div 2;
   if horiz then Tri(cv, cx, cy, 4, 3, clBrass) else Tri(cv, cx, cy, 4, 1, clBrass);
   Spr(cv, thumb, idSbGrab, clWhite);
+end;
+
+function TSpriteTheme.TextInk: TColor;
+begin
+  TextInk := clIvory;
 end;
 
 end.

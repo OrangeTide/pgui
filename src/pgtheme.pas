@@ -148,6 +148,11 @@ type
     function ZoomBoxRect(const wc: TWindowChrome): TRect; virtual;
     { the iconify box, or empty when the window has none }
     function IconifyBoxRect(const wc: TWindowChrome): TRect; virtual;
+    { the default ink for application text on the theme's content surface. A
+      widget whose text colour is left clDefault draws in this, so a dark theme
+      reads without the application colouring every label. The base is clBlack,
+      right for the light themes; a dark theme overrides it. }
+    function TextInk: TColor; virtual;
   end;
 
   {** The System 7 theme: white windows, a lined title bar with racing stripes
@@ -273,6 +278,11 @@ function TTheme.ContentRect(const wc: TWindowChrome): TRect;
 begin
   ContentRect := Rect(BorderWidth, TitleBarHeight + 1,
                       wc.W - BorderWidth, wc.H - BorderWidth);
+end;
+
+function TTheme.TextInk: TColor;
+begin
+  TextInk := clBlack;
 end;
 
 function TTheme.CloseBoxRect(const wc: TWindowChrome): TRect;

@@ -5,6 +5,17 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A theme default text ink. `TTheme.TextInk` returns the foreground colour for
+  application text on the theme's content surface, `clBlack` in the base and the
+  light themes and `clIvory` in the sprite theme. `TLabel` now defaults its
+  `TextColor` to the new `clDefault` sentinel, which draws in `TextInk`, so a
+  label reads on a dark theme without the application colouring each one; setting
+  `TextColor` still overrides the theme for a single label. A `tests/gamescreen`
+  shot test composes a game overlay (inventory grid, character panel, hotbar)
+  through the sprite theme and confirms the labels read from the theme ink.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added

@@ -161,6 +161,9 @@ const
   clGray   = TColor($FF909090);
   clDkGray = TColor($FF505050);
   clParch  = TColor($FFF3EEE2);
+  { a sentinel for "no colour chosen": a widget left this way asks the theme for
+    its default. It is fully transparent, so it is never a real draw colour. }
+  clDefault = TColor($00000000);
 
 implementation
 

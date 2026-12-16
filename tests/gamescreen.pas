@@ -11,13 +11,12 @@ program gamescreen;
   kit's PNGs, so a run proves the sprite theme and the game widgets compose into
   a full overlay.
 
-  The label text colour is the one thing an application sets itself: TLabel
-  defaults to clBlack, which is unreadable on this dark theme, so the character
-  labels are set to the kit's ivory, the same choice an embedder makes. The
-  checks confirm the overlay is opaque over a sentinel background and that both
-  the theme's gold accents and light body text render; `--shot FILE` instead
-  writes the scene as a PPM. Exits 77 (skip) when the sprite set or a font is
-  missing. }
+  The character labels set no colour: a TLabel left clDefault draws in the
+  theme's TextInk, which the sprite theme makes ivory, so the labels read on
+  the dark panel without the application colouring each one. The checks confirm
+  the overlay is opaque over a sentinel background and that both the theme's
+  gold accents and that ivory body text render; `--shot FILE` instead writes
+  the scene as a PPM. Exits 77 (skip) when the sprite set or a font is missing. }
 
 {$mode objfpc}{$H+}
 
@@ -29,7 +28,6 @@ uses
 const
   AssetDir = 'assets/themes/darkfantasy';
   Sentinel = TColor($FFFF00FF);         { magenta: no kit sprite uses it }
-  Ivory    = TColor($FFECE4D4);         { the kit's light body text }
   W = 260;
   H = 420;
 
@@ -60,8 +58,7 @@ var
 
   function L(const s: String): TLabel;
   begin
-    L := TLabel.Create(gb, s, 0, 0);
-    L.TextColor := Ivory;               { the app's choice, not the theme's }
+    L := TLabel.Create(gb, s, 0, 0);    { no colour set: draws in theme.TextInk }
   end;
 
 begin
