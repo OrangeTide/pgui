@@ -5,6 +5,8 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-15
+
 ### Added
 
 - A theme default text ink. `TTheme.TextInk` returns the foreground colour for
