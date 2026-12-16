@@ -5,6 +5,43 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+### Added
+
+- Colour images on the canvas. A `TImage` resource and `DrawImage` draw a
+  sub-rectangle of an image into a destination rectangle, scaled and tinted, and
+  a `DrawNineSlice` helper stretches a bordered image by fixed margins. They draw
+  on the portable software canvas, the SDL renderer, and the retained GPU
+  draw-list on both backends (OpenGL and Vulkan); the draw-list carries image
+  pixels on a second per-image texture path separate from the coverage atlas the
+  glyphs and icons share. The backends track their own GPU handles, so a theme
+  owns and frees its images independently. A new `pgimage` unit loads a PNG into
+  an image through stb_image (`PgLoadPng`, `PgLoadPngFromMemory`), and reads a
+  9-slice kit's margins (`PgReadNineMargins`).
+
+- A sprite theme, `pgthemesprite.TSpriteTheme`. It is a `TTheme` that draws the
+  whole chrome from a kit of PNG sprites, 9-slicing frames and buttons so they
+  stretch cleanly, so a game skins the interface with its own art rather than the
+  primitive-drawn looks. A CC0 dark-fantasy asset set ships under
+  `assets/themes/darkfantasy` as an example kit.
+
+- Fonts by role. A `TFontRole` (body, label, heading, title, mono) on the canvas,
+  with role-aware `DrawText`, `TextWidth` and `TextHeight` overloads that pick a
+  font per role; `TFontCanvas` holds a face and glyph cache per role and falls
+  back to the body font where a role is unset, so one font stays the default. The
+  three built-in themes and the sprite theme draw the window title in the title
+  role, captions in the heading role and menu, button and tab text in the label
+  role; `TLabel` gains a `Role` so a label can be promoted to a heading; and a
+  native host binds a font to a role for every window with
+  `TWindowHost.SetRoleFont`, backed by the new `pgrolefont` helper. A `fonts`
+  example shows the chrome and widgets in different CC0 Kenney fonts under any
+  theme.
+
+- The lite embedding bundle now includes `pgimage` and `pgthemesprite` and the
+  stb_image glue, so a game that embeds PGUI can draw images, use a 9-slice, and
+  skin the chrome from its own PNG kit.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

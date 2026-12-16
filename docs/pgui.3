@@ -1,4 +1,4 @@
-.TH PGUI 3 "2026" "PGUI 0.4.0" "PGUI Library Manual"
+.TH PGUI 3 "2026" "PGUI 0.5.0" "PGUI Library Manual"
 .SH NAME
 pgui \- retained-mode GUI toolkit for Free Pascal
 .SH SYNOPSIS
@@ -57,7 +57,11 @@ before use; it is false when SDL or the font failed to start.
 Geometry
 .RB ( TPoint ,
 .BR TRect ),
-colours, and the
+colours, text roles
+.RB ( TFontRole ),
+colour images
+.RB ( TImage ),
+and the
 .B TCanvas
 drawing surface.
 .TP
