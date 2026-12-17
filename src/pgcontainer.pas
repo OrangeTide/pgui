@@ -397,8 +397,7 @@ var
 begin
   r := AbsRect;
   cr := Rect(r.Left, r.Top + TabH - 1, r.Right, r.Bottom);
-  cv.FillRect(cr, clWhite);
-  cv.FrameRect(cr, clBlack);
+  theme.DrawPanel(cv, cr);
 end;
 
 { ---- TSplit ---- }
