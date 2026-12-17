@@ -5,6 +5,26 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-16
+
+### Added
+
+- `TTheme.SelectionBg` and `TTheme.SelectedTextInk`: the fill behind a selected
+  run of text or a selected row, and the ink for text drawn on it. Widgets that
+  highlight a selection draw through them, so a theme controls its own selection
+  colour. The base is a black fill with white text (unchanged for the light
+  themes); `TSpriteTheme` uses a brass highlight with dark ink.
+
+### Changed
+
+- The text-bearing widgets that still hardcoded their ink and selection colour
+  now draw through the theme: `TCombo`, `TTextField`, `TList`, `TTable`, and
+  `TTree` (and the multi-line `TTextArea`). They route body text through
+  `TTheme.TextInk` and the selection highlight through the new `SelectionBg` /
+  `SelectedTextInk`, so a dark theme renders a readable field, list, and
+  selection. The light themes are unchanged, since the base colours match the
+  former hardcoded values.
+
 ## [0.5.4] - 2026-12-16
 
 ### Changed
