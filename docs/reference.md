@@ -171,7 +171,10 @@ unit, a pure-Pascal single-file PNG decoder, so PNG loading needs no C glue.
   widget calls these so it matches the toolkit. Title-bar box geometry comes from
   `CloseBoxRect`, `ZoomBoxRect`, and `IconifyBoxRect`, each empty unless the
   window carries the matching flag. `TextInk` gives the default colour for
-  application text on the theme's content surface, which a dark theme overrides.
+  application text on the theme's content surface, and `SelectionBg` with
+  `SelectedTextInk` give the highlight fill and ink for a selected run of text or
+  a selected row (text entry, combo, list, table, tree), which a dark theme
+  overrides.
 - `TSystem7Theme: TTheme` - the classic System 7 look. Create one and hand it to
   the app: `theme := TSystem7Theme.Create;`.
 - `TWinXpTheme: TTheme` - the Windows XP (Luna) look: a blue gradient title bar

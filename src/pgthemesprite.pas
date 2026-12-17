@@ -100,6 +100,8 @@ type
     function ZoomBoxRect(const wc: TWindowChrome): TRect; override;
     function IconifyBoxRect(const wc: TWindowChrome): TRect; override;
     function TextInk: TColor; override;
+    function SelectionBg: TColor; override;
+    function SelectedTextInk: TColor; override;
     procedure DrawOrb(cv: TCanvas; const r: TRect; fillNum, fillDen: LongInt;
                       liquid: TOrbLiquid); override;
   end;
@@ -624,6 +626,16 @@ end;
 function TSpriteTheme.TextInk: TColor;
 begin
   TextInk := clIvory;
+end;
+
+function TSpriteTheme.SelectionBg: TColor;
+begin
+  SelectionBg := clBrassMid;
+end;
+
+function TSpriteTheme.SelectedTextInk: TColor;
+begin
+  SelectedTextInk := clInk;
 end;
 
 procedure TSpriteTheme.DrawOrb(cv: TCanvas; const r: TRect;

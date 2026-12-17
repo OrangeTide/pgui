@@ -162,6 +162,13 @@ type
       reads without the application colouring every label. The base is clBlack,
       right for the light themes; a dark theme overrides it. }
     function TextInk: TColor; virtual;
+    { the fill behind a selected run of text or a selected list row, and the ink
+      for text drawn on it. A widget that highlights a selection (text entry,
+      combo, list) draws through these so a theme controls its own selection
+      colour. The base is a black fill with white text, right for the light
+      themes; a dark theme overrides them. }
+    function SelectionBg: TColor; virtual;
+    function SelectedTextInk: TColor; virtual;
     { a crystal orb gauge filling r, filled fillNum/fillDen from the bottom in the
       liquid colour: a round HUD meter for health, mana and the like. The base
       draws a simple framed gauge; a kit theme draws its layered globe art. }
@@ -297,6 +304,16 @@ end;
 function TTheme.TextInk: TColor;
 begin
   TextInk := clBlack;
+end;
+
+function TTheme.SelectionBg: TColor;
+begin
+  SelectionBg := clBlack;
+end;
+
+function TTheme.SelectedTextInk: TColor;
+begin
+  SelectedTextInk := clWhite;
 end;
 
 procedure TTheme.DrawOrb(cv: TCanvas; const r: TRect; fillNum, fillDen: LongInt;

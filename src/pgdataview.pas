@@ -370,10 +370,10 @@ begin
     if rowY + FRowH < vp.Top then continue;
     if rowY > vp.Bottom then break;
     if i = FSelected then begin
-      cv.FillRect(Rect(vp.Left, rowY, vp.Right, rowY + FRowH), clBlack);
-      cv.DrawText(textLeft, rowY + (FRowH - th) div 2, FItems[i], clWhite);
+      cv.FillRect(Rect(vp.Left, rowY, vp.Right, rowY + FRowH), theme.SelectionBg);
+      cv.DrawText(textLeft, rowY + (FRowH - th) div 2, FItems[i], theme.SelectedTextInk);
     end else
-      cv.DrawText(textLeft, rowY + (FRowH - th) div 2, FItems[i], clBlack);
+      cv.DrawText(textLeft, rowY + (FRowH - th) div 2, FItems[i], theme.TextInk);
   end;
 end;
 
@@ -580,10 +580,10 @@ begin
     if rowY + FRowH < vp.Top then continue;
     if rowY > vp.Bottom then break;
     if i = sel then begin
-      cv.FillRect(Rect(vp.Left, rowY, vp.Right, rowY + FRowH), clBlack);
-      ink := clWhite;
+      cv.FillRect(Rect(vp.Left, rowY, vp.Right, rowY + FRowH), theme.SelectionBg);
+      ink := theme.SelectedTextInk;
     end else
-      ink := clBlack;
+      ink := theme.TextInk;
     for c := 0 to High(FCols) do begin
       if c > High(FRows[i].Cells) then break;
       txt := FRows[i].Cells[c];
@@ -897,10 +897,10 @@ begin
     x := vp.Left + TreePad + FDepth[i] * FIndent;
     textLeft := x + FTwistW + 2;
     if i = sel then begin
-      cv.FillRect(Rect(vp.Left, rowY, vp.Right, rowY + FRowH), clBlack);
-      ink := clWhite;
+      cv.FillRect(Rect(vp.Left, rowY, vp.Right, rowY + FRowH), theme.SelectionBg);
+      ink := theme.SelectedTextInk;
     end else
-      ink := clBlack;
+      ink := theme.TextInk;
     if n.HasChildren then
       theme.DrawTwisty(cv, Rect(x, rowY, x + FTwistW, rowY + FRowH), n.Expanded, ink);
     cv.DrawText(textLeft, rowY + (FRowH - th) div 2, n.Caption, ink);

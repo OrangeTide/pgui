@@ -206,7 +206,7 @@ begin
   br := Rect(r.Right - ComboArrowW, r.Top, r.Right, r.Bottom);
   theme.DrawDropArrow(cv, br);
   if (FSelected >= 0) and (FSelected <= High(FItems)) then s := FItems[FSelected] else s := '';
-  cv.DrawText(r.Left + 5, r.Top + (RectH(r) - cv.TextHeight) div 2, s, clBlack);
+  cv.DrawText(r.Left + 5, r.Top + (RectH(r) - cv.TextHeight) div 2, s, theme.TextInk);
 end;
 
 procedure TCombo.OnMouseDown(var e: TUIEvent);

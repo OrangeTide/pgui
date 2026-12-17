@@ -517,7 +517,7 @@ var
       baseY := ly + 1;
       if cur.Bg <> 0 then cv.FillRect(Rect(textLeft + segX, ly, textLeft + segX + sw, ly + FLineH), cur.Bg);
       fg := cur.Fg;
-      if fg = 0 then fg := clBlack;
+      if fg = 0 then fg := theme.TextInk;
       cv.DrawText(textLeft + segX, baseY, seg, fg);
       if cur.Bold then cv.DrawText(textLeft + segX + 1, baseY, seg, fg);   { faux bold }
       if cur.Underline then cv.HLine(textLeft + segX, textLeft + segX + sw - 1, baseY + th, fg);
@@ -565,14 +565,14 @@ begin
       if segA < segB then begin
         xA := cv.TextWidth(System.Copy(s, FLines[i].Start + 1, segA - FLines[i].Start));
         xB := cv.TextWidth(System.Copy(s, FLines[i].Start + 1, segB - FLines[i].Start));
-        cv.FillRect(Rect(textLeft + xA, lineY, textLeft + xB, lineY + FLineH), clBlack);
-        cv.DrawText(textLeft + xA, lineY + 1, System.Copy(s, segA + 1, segB - segA), clWhite);
+        cv.FillRect(Rect(textLeft + xA, lineY, textLeft + xB, lineY + FLineH), theme.SelectionBg);
+        cv.DrawText(textLeft + xA, lineY + 1, System.Copy(s, segA + 1, segB - segA), theme.SelectedTextInk);
       end;
     end;
     { caret }
     if foc and (not FEdit.HasSelection) and (i = caretLine) then begin
       cx := textLeft + CaretXInLine(cv, i, FEdit.Caret);
-      cv.VLine(cx, lineY, lineY + FLineH - 2, clBlack);
+      cv.VLine(cx, lineY, lineY + FLineH - 2, theme.TextInk);
     end;
   end;
 end;

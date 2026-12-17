@@ -290,13 +290,13 @@ begin
     FEdit.SelectionRange(a, b);
     xa := PixelAt(a);
     xb := PixelAt(b);
-    cv.FillRect(Rect(tx + xa, ir.Top, tx + xb, ir.Bottom), clBlack);
-    cv.DrawText(tx, ty, s, clBlack);
-    cv.DrawText(tx + xa, ty, DisplaySlice(a, b), clWhite);
+    cv.FillRect(Rect(tx + xa, ir.Top, tx + xb, ir.Bottom), theme.SelectionBg);
+    cv.DrawText(tx, ty, s, theme.TextInk);
+    cv.DrawText(tx + xa, ty, DisplaySlice(a, b), theme.SelectedTextInk);
   end else begin
-    cv.DrawText(tx, ty, s, clBlack);
+    cv.DrawText(tx, ty, s, theme.TextInk);
     if foc then
-      cv.VLine(tx + CaretPixel, ir.Top + 1, ir.Bottom - 2, clBlack);
+      cv.VLine(tx + CaretPixel, ir.Top + 1, ir.Bottom - 2, theme.TextInk);
   end;
   cv.ClearClip;
 end;
