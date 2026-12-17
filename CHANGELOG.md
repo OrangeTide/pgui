@@ -5,6 +5,16 @@ All notable changes to PGUI are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-16
+
+### Changed
+
+- `TTabView` draws its content panel through `TTheme.DrawPanel` instead of a
+  hardcoded white fill with a black frame, so a theme controls the tab body
+  surface. The light themes render their panel colour (System 7 light gray, XP
+  beige) and the sprite theme its stone well, so a dark theme no longer shows a
+  white panel under the tabs.
+
 ## [0.5.5] - 2026-12-16
 
 ### Added
